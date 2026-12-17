@@ -47,4 +47,5 @@ dependencies {
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.androidx.sqlite.framework)
     testImplementation(libs.androidx.work.testing)
+    androidTestImplementation(libs.androidx.test.rules)
 }
