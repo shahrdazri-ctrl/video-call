@@ -1,0 +1,94 @@
+package com.aether.core.network.heartbeat
+
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.common.time.Clock
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Inputs the heartbeat needs from its environment. */
+interface HeartbeatEnvironment {
+    /** Current base interval (profile, transport, Doze) — see [HeartbeatPolicy.baseInterval]. */
+    fun baseInterval(): Long
+
+    val networkId: Long
+
+    /** Sends a Ping and suspends until its Pong; returns false (or throws) when the connection failed. */
+    suspend fun ping(): Boolean
+}
+
+/**
+ * Phase 065 — adaptive keep-alive for one relay connection.
+ *
+ * Pings only after the connection has been idle (no frame in either direction) for the current interval, so an
+ * active chat never pays for keep-alives. A missing pong within [HeartbeatPolicy.pongTimeout] declares the
+ * connection dead via [onDead]. Idle deaths feed the [NatTimeoutProber]; RTTs of pongs go to [onRtt].
+ */
+class HeartbeatController(
+    private val env: HeartbeatEnvironment,
+    private val prober: NatTimeoutProber,
+    private val clock: Clock,
+    private val onDead: () -> Unit,
+    private val onRtt: (Long) -> Unit = {},
+) {
+    private val lastActivity = AtomicLong(nowMillis())
+
+    /** Call for every frame sent or received. */
+    fun onActivity() = lastActivity.set(nowMillis())
+
+    fun idleMillis(): Long = nowMillis() - lastActivity.get()
+
+    /** Current effective interval (NAT-probed). */
+    fun interval(): Long = prober.interval(env.networkId, env.baseInterval())
+
+    /** The connection broke for a reason other than a pong timeout: teach the prober if it was an idle death. */
+    fun onConnectionLost(networkStillUp: Boolean) {
+        val idle = idleMillis()
+        if (networkStillUp && idle >= HeartbeatPolicy.MIN_MILLIS) {
+            SafeLogger.i(TAG) { "connection died after ${idle}ms idle; shortening keep-alive" }
+            prober.onIdleDeath(env.networkId, env.baseInterval(), idle)
+        }
+    }
+
+    fun start(scope: CoroutineScope): Job = scope.launch {
+        onActivity()
+        while (isActive) {
+            val interval = interval()
+            val wait = interval - idleMillis()
+            if (wait > 0) {
+                delay(wait)
+                continue
+            }
+            val idleBefore = idleMillis()
+            val started = nowMillis()
+            val ok = try {
+                withTimeoutOrNull(HeartbeatPolicy.pongTimeout(interval)) { env.ping() } ?: false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: java.io.IOException) {
+                SafeLogger.d(TAG) { "ping failed: ${e.javaClass.simpleName}" }
+                false
+            }
+            if (!ok) {
+                SafeLogger.i(TAG) { "no pong within ${HeartbeatPolicy.pongTimeout(interval)}ms; connection is dead" }
+                onDead()
+                return@launch
+            }
+            onRtt(nowMillis() - started)
+            prober.onHealthyIdle(env.networkId, env.baseInterval(), idleBefore)
+            onActivity()
+        }
+    }
+
+    private fun nowMillis(): Long = clock.monotonicNanos() / NANOS_PER_MILLI
+
+    private companion object {
+        const val TAG = "Heartbeat"
+        const val NANOS_PER_MILLI = 1_000_000L
+    }
+}
