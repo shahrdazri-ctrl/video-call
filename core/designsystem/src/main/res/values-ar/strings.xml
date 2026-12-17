@@ -13,4 +13,9 @@
         <item quantity="other">%d رسالة غير مقروءة</item>
     </plurals>
     <string name="aether_badge_overflow">+99</string>
+    <string name="aether_audio_play">تشغيل الرسالة الصوتية</string>
+    <string name="aether_audio_pause">إيقاف الرسالة الصوتية مؤقتًا</string>
+    <string name="aether_audio_speed">سرعة التشغيل %1$s</string>
+    <string name="aether_audio_scrubber">موضع الرسالة الصوتية</string>
+    <string name="aether_audio_recording">جارٍ تسجيل رسالة صوتية</string>
 </resources>

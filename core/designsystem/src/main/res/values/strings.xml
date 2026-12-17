@@ -9,4 +9,9 @@
         <item quantity="other">%d unread</item>
     </plurals>
     <string name="aether_badge_overflow">99+</string>
+    <string name="aether_audio_play">Play voice message</string>
+    <string name="aether_audio_pause">Pause voice message</string>
+    <string name="aether_audio_speed">Playback speed %1$s</string>
+    <string name="aether_audio_scrubber">Voice message position</string>
+    <string name="aether_audio_recording">Recording voice message</string>
 </resources>
