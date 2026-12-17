@@ -1,0 +1,207 @@
+// Package store defines the gateway's persistence interfaces. Implementations: store/memory (tests and
+// single-process development) and store/postgres (PostgreSQL 16). A conformance suite in store/storetest runs
+// against both.
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/aether/backend/internal/ulid"
+)
+
+var (
+	ErrNotFound     = errors.New("store: not found")
+	ErrConflict     = errors.New("store: conflict")
+	ErrDeviceLimit  = errors.New("store: companion device limit reached")
+	ErrIdentityKey  = errors.New("store: identity key mismatch")
+	ErrInvalidInput = errors.New("store: invalid input")
+)
+
+// MaxDevices is the primary device plus five companions.
+const MaxDevices = 6
+
+// PrimaryDevice is the device id of the registering (primary) device.
+const PrimaryDevice uint8 = 1
+
+type User struct {
+	ID                  ulid.ID
+	PhoneHash           []byte // nil for passkey-only accounts
+	PasskeyCredentialID []byte
+	PasskeyPublicKey    []byte // PKIX DER
+	PasskeySignCount    uint32
+	CreatedAt           time.Time
+}
+
+type Device struct {
+	UserID         ulid.ID
+	DeviceID       uint8
+	AuthKey        []byte // Ed25519 public key
+	RegistrationID uint32
+	EncryptedName  []byte
+	CreatedAt      time.Time
+	LastSeenAt     time.Time
+}
+
+type VerificationSession struct {
+	ID        ulid.ID
+	PhoneHash []byte
+	CodeHash  []byte
+	Attempts  int
+	ExpiresAt time.Time
+}
+
+type ChallengePurpose string
+
+const (
+	PurposeDevice  ChallengePurpose = "device"
+	PurposePasskey ChallengePurpose = "passkey"
+)
+
+type Challenge struct {
+	Nonce     []byte // 32 bytes
+	Purpose   ChallengePurpose
+	UserID    ulid.ID // device: the authenticating user; passkey registration: the pre-allocated user id
+	DeviceID  uint8
+	ExpiresAt time.Time
+}
+
+// Registration describes a (re-)registration of an account's primary device. Re-registering an existing
+// account replaces its identity key and removes every device (with their keys and mailboxes).
+type Registration struct {
+	User        User
+	IdentityKey []byte
+	Primary     Device
+}
+
+// AccountStore holds users, devices, identity keys and short-lived auth state.
+type AccountStore interface {
+	CreateVerification(ctx context.Context, s VerificationSession) error
+	GetVerification(ctx context.Context, id ulid.ID) (VerificationSession, error)
+	// BumpVerificationAttempts increments and returns the attempt counter.
+	BumpVerificationAttempts(ctx context.Context, id ulid.ID) (int, error)
+	DeleteVerification(ctx context.Context, id ulid.ID) error
+
+	PutChallenge(ctx context.Context, c Challenge) error
+	// TakeChallenge atomically removes and returns an unexpired challenge (single use).
+	TakeChallenge(ctx context.Context, nonce []byte, now time.Time) (Challenge, error)
+
+	// Register creates the account, or resets an existing one with the same phone hash / passkey credential.
+	// It returns the stored user (whose ID is the existing one on re-registration).
+	Register(ctx context.Context, r Registration) (User, error)
+	UserByPhoneHash(ctx context.Context, phoneHash []byte) (User, error)
+	UserByPasskey(ctx context.Context, credentialID []byte) (User, error)
+	UpdatePasskeySignCount(ctx context.Context, userID ulid.ID, count uint32) error
+	IdentityKey(ctx context.Context, userID ulid.ID) ([]byte, error)
+
+	GetDevice(ctx context.Context, userID ulid.ID, deviceID uint8) (Device, error)
+	ListDevices(ctx context.Context, userID ulid.ID) ([]Device, error)
+	// AddDevice assigns the lowest free companion id (2..6) atomically; ErrDeviceLimit when all are taken.
+	AddDevice(ctx context.Context, d Device) (Device, error)
+	RemoveDevice(ctx context.Context, userID ulid.ID, deviceID uint8) error
+	TouchDevice(ctx context.Context, userID ulid.ID, deviceID uint8, at time.Time) error
+}
+
+type SignedPreKey struct {
+	KeyID     uint32
+	PublicKey []byte
+	Signature []byte
+}
+
+type OneTimePreKey struct {
+	KeyID     uint32
+	PublicKey []byte
+}
+
+type PQPreKey struct {
+	KeyID      uint32
+	PublicKey  []byte
+	Signature  []byte
+	LastResort bool
+}
+
+// PreKeyUpload replaces the signed prekey / last-resort key (when set) and appends one-time keys.
+type PreKeyUpload struct {
+	SignedPreKey  *SignedPreKey
+	OneTimePreKey []OneTimePreKey
+	PQPreKeys     []PQPreKey
+	LastResortPQ  *PQPreKey
+}
+
+// Bundle is everything an initiator needs for PQXDH with one device.
+type Bundle struct {
+	UserID         ulid.ID
+	DeviceID       uint8
+	RegistrationID uint32
+	IdentityKey    []byte
+	SignedPreKey   SignedPreKey
+	OneTimePreKey  *OneTimePreKey // nil when exhausted
+	PQPreKey       *PQPreKey      // a one-time PQ key, else the last-resort key
+}
+
+type PreKeyCounts struct {
+	OneTime int
+	PQ      int // one-time PQ keys, excluding the last-resort key
+}
+
+// KeyStore holds PQXDH prekeys.
+type KeyStore interface {
+	PutPreKeys(ctx context.Context, userID ulid.ID, deviceID uint8, up PreKeyUpload) error
+	// TakeBundle consumes one one-time prekey and one one-time PQ prekey atomically.
+	TakeBundle(ctx context.Context, userID ulid.ID, deviceID uint8) (Bundle, error)
+	PreKeyCounts(ctx context.Context, userID ulid.ID, deviceID uint8) (PreKeyCounts, error)
+}
+
+// Envelope is an opaque, end-to-end encrypted message queued for one device.
+type Envelope struct {
+	UserID    ulid.ID
+	DeviceID  uint8
+	MessageID ulid.ID
+	// Seq is the server-assigned, per-store monotonically increasing arrival sequence (set by Enqueue).
+	Seq       int64
+	Payload   []byte // serialized EncryptedMessage (ciphertext inside)
+	ServerTS  time.Time
+	DeliverAt time.Time // zero = immediately
+}
+
+// MailboxStore persists envelopes for offline devices until acknowledged.
+type MailboxStore interface {
+	// Enqueue stores envelopes; duplicates (same device + message id) are ignored.
+	Enqueue(ctx context.Context, envs []Envelope) error
+	// Pending returns up to limit deliverable envelopes with Seq > afterSeq, in arrival order, for one device.
+	Pending(ctx context.Context, userID ulid.ID, deviceID uint8, afterSeq int64, now time.Time, limit int) ([]Envelope, error)
+	// Ack deletes acknowledged envelopes and returns how many existed.
+	Ack(ctx context.Context, userID ulid.ID, deviceID uint8, messageIDs []ulid.ID) (int, error)
+}
+
+type MediaObject struct {
+	ID          ulid.ID
+	OwnerID     ulid.ID
+	TotalSize   int64
+	ChunkSize   int
+	ChunkCount  int
+	Received    int64
+	CompletedAt time.Time
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+}
+
+type MediaChunk struct {
+	MediaID   ulid.ID
+	Index     int
+	Size      int
+	SHA256    []byte
+	ObjectKey string
+}
+
+// MediaStore tracks resumable uploads and their chunks (bytes live in the BlobStore).
+type MediaStore interface {
+	CreateMedia(ctx context.Context, m MediaObject) error
+	GetMedia(ctx context.Context, id ulid.ID) (MediaObject, error)
+	// PutChunk records a chunk (idempotent for an identical digest; ErrConflict for a different one) and
+	// returns the updated object (received bytes, completion).
+	PutChunk(ctx context.Context, c MediaChunk, now time.Time) (MediaObject, error)
+	Chunks(ctx context.Context, id ulid.ID) ([]MediaChunk, error)
+	DeleteMedia(ctx context.Context, id ulid.ID) error
+}

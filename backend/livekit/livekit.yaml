@@ -1,0 +1,30 @@
+# LiveKit SFU for 64-way group calls. API keys come from the LIVEKIT_KEYS environment variable
+# ("<key>: <secret>") set in docker-compose.yml, never from this file.
+port: 7880
+bind_addresses:
+  - "0.0.0.0"
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50060
+  use_external_ip: false
+  # Relay through the dedicated Coturn instead of LiveKit's embedded TURN.
+  enable_loopback_candidate: false
+redis:
+  address: redis:6379
+room:
+  max_participants: 64
+  empty_timeout: 300
+  departure_timeout: 20
+  enabled_codecs:
+    - mime: audio/opus
+    - mime: audio/red
+    - mime: video/vp8
+    - mime: video/vp9
+    - mime: video/h264
+    - mime: video/av1
+turn:
+  enabled: false
+logging:
+  level: info
+  json: true
