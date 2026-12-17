@@ -32,3 +32,9 @@ Source of truth for scope: `docs/MASTER_PROMPT.md` (the 200-phase spec). Progres
 - In the same commit, append a row to `PHASE_LEDGER.md`:
   `| NNN | Title | DONE | key files | verification command → result | pending |`
   (`pending` is resolved to the commit hash by `scripts/ledger_backfill.sh`).
+
+## Hand-off (start here if you are continuing the project)
+- `docs/HANDOFF.md` has the current state, the 73 remaining phases, the ordered work packages
+  WP1–WP7 with a ready-to-paste agent prompt for each, the `:app` bindings still missing, and the known gaps.
+- `handoff/wip-*` branches are **unverified** snapshots. Rebase each onto `main`, build it and test it
+  before committing any `phase-NNN` work from it.
