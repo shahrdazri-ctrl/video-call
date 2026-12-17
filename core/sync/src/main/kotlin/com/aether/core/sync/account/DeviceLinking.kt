@@ -53,13 +53,27 @@ fun interface NewDeviceAlerts {
     fun deviceLinked(deviceId: Int, label: String?)
 }
 
+/** A companion approved on the primary: [verificationCode] to show, [transferId] for the history transfer. */
+class ApprovedCompanion(val verificationCode: String, private val provisioningId: ByteArray) {
+    val transferId: ByteArray get() = provisioningId.copyOf()
+
+    override fun toString() = "ApprovedCompanion(code=[REDACTED])"
+}
+
 /** A companion waiting for the primary: [qrContent] goes into the QR code it shows. */
 class CompanionLink internal constructor(internal val session: ProvisioningSession) {
     val qrContent: String get() = session.qrContent
 }
 
 /** The primary's provisioning message, opened; [verificationCode] must match the code on the primary's screen. */
-class PendingProvision internal constructor(internal val message: ProvisionMessage, val verificationCode: String) {
+class PendingProvision internal constructor(
+    internal val message: ProvisionMessage,
+    val verificationCode: String,
+    private val provisioningId: ByteArray,
+) {
+    /** The history transfer that follows this link (Phase 165) is addressed by the linking session's id. */
+    val transferId: ByteArray get() = provisioningId.copyOf()
+
     override fun toString() = "PendingProvision(code=[REDACTED])"
 }
 
@@ -98,7 +112,7 @@ class DeviceLinkManager(
     val isPrimary: Flow<Boolean> = accounts.state.map { (it as? AccountState.Registered)?.isPrimary == true }
 
     /** Primary side. @throws com.aether.core.crypto.MalformedDataException when [qr] is not a companion link code. */
-    suspend fun approveCompanion(qr: String): String = withContext(dispatchers.default) {
+    suspend fun approveCompanion(qr: String): ApprovedCompanion = withContext(dispatchers.default) {
         val record = accounts.current() ?: throw NotRegisteredException()
         check(record.isPrimary) { "only the primary device links companions" }
         val request = LinkRequest.parse(qr)
@@ -124,7 +138,7 @@ class DeviceLinkManager(
         withContext(dispatchers.io) { gateway.putProvisioning(request.provisioningId, envelope) }
         approvedHere.incrementAndGet()
         SafeLogger.i(TAG) { "companion approved; waiting for it to redeem the link code" }
-        verification
+        ApprovedCompanion(verification, request.provisioningId)
     }
 
     fun startCompanionLink(): CompanionLink = CompanionLink(ProvisioningSession.create(random))
@@ -142,7 +156,7 @@ class DeviceLinkManager(
         }
         val (message, code) = withContext(dispatchers.default) { link.session.open(envelope) }
         link.session.destroy()
-        PendingProvision(message, code)
+        PendingProvision(message, code, link.session.provisioningId)
     }
 
     private suspend fun take(link: CompanionLink) = withContext(dispatchers.io) { gateway.takeProvisioning(link.session.provisioningId) }

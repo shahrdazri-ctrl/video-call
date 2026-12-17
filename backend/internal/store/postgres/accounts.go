@@ -419,3 +419,25 @@ func (s *Store) TakeProvisioning(ctx context.Context, id []byte, now time.Time) 
 	}
 	return envelope, nil
 }
+
+func (s *Store) PutHistoryChunk(ctx context.Context, user ulid.ID, transfer []byte, index int, data []byte, expiresAt time.Time) error {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM history_chunks WHERE expires_at <= now()`); err != nil {
+		return mapErr(err)
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO history_chunks (user_id, transfer_id, idx, data, expires_at) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (user_id, transfer_id, idx) DO UPDATE SET data = EXCLUDED.data, expires_at = EXCLUDED.expires_at`,
+		user[:], transfer, index, data, expiresAt)
+	return mapErr(err)
+}
+
+func (s *Store) GetHistoryChunk(ctx context.Context, user ulid.ID, transfer []byte, index int, now time.Time) ([]byte, error) {
+	var data []byte
+	err := s.pool.QueryRow(ctx, `SELECT data FROM history_chunks WHERE user_id = $1 AND transfer_id = $2 AND idx = $3 AND expires_at > $4`,
+		user[:], transfer, index, now).Scan(&data)
+	return data, mapErr(err)
+}
+
+func (s *Store) DeleteHistory(ctx context.Context, user ulid.ID, transfer []byte) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM history_chunks WHERE user_id = $1 AND transfer_id = $2`, user[:], transfer)
+	return mapErr(err)
+}

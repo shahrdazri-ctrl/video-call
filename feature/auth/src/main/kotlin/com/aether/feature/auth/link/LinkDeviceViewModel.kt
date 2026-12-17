@@ -9,6 +9,7 @@ import com.aether.core.crypto.CryptoException
 import com.aether.core.sync.account.CompanionLink
 import com.aether.core.sync.account.DeviceLinkManager
 import com.aether.core.sync.account.PendingProvision
+import com.aether.core.sync.history.HistoryTransferService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import javax.inject.Inject
@@ -33,14 +34,15 @@ interface LinkFlow {
     suspend fun confirm()
 }
 
-class ManagedLinkFlow @Inject constructor(private val manager: DeviceLinkManager) : LinkFlow {
+class ManagedLinkFlow @Inject constructor(private val manager: DeviceLinkManager, private val history: HistoryTransferService) : LinkFlow {
     private var link: CompanionLink? = null
     private var pending: PendingProvision? = null
 
     override suspend fun approve(qr: String): String {
-        val code = manager.approveCompanion(qr)
+        val approved = manager.approveCompanion(qr)
+        history.startSending(approved.transferId)
         manager.refresh(alert = false)
-        return code
+        return approved.verificationCode
     }
 
     override fun newCompanionQr(): String = manager.startCompanionLink().also { link = it }.qrContent
@@ -51,7 +53,9 @@ class ManagedLinkFlow @Inject constructor(private val manager: DeviceLinkManager
     }
 
     override suspend fun confirm() {
-        manager.completeCompanionLink(checkNotNull(pending) { "nothing to confirm" })
+        val provision = checkNotNull(pending) { "nothing to confirm" }
+        manager.completeCompanionLink(provision)
+        history.startReceiving(provision.transferId)
     }
 }
 

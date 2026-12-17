@@ -88,6 +88,10 @@ abstract class ChatDao {
     @Query("SELECT id FROM chats WHERE is_locked = 1")
     abstract suspend fun lockedIds(): List<Ulid>
 
+    /** History transfer (Phase 165): every chat outside the Vault, oldest first. */
+    @Query("SELECT * FROM chats WHERE is_locked = 0 ORDER BY created_at, id")
+    abstract suspend fun transferable(): List<ChatEntity>
+
     /** Hidden Vault contents (Phase 054). */
     @Transaction
     @Query("SELECT * FROM chats WHERE is_locked = 1 ORDER BY COALESCE(last_message_at, created_at) DESC")

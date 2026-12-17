@@ -172,6 +172,14 @@ type AccountStore interface {
 	PutProvisioning(ctx context.Context, id, envelope []byte, expiresAt time.Time) error
 	// TakeProvisioning atomically removes and returns an unexpired envelope (single use); ErrNotFound otherwise.
 	TakeProvisioning(ctx context.Context, id []byte, now time.Time) ([]byte, error)
+
+	// PutHistoryChunk stores one sealed history-transfer chunk between two devices of userID (Phase 165);
+	// index -1 is the transfer manifest. Re-putting the same index replaces it.
+	PutHistoryChunk(ctx context.Context, userID ulid.ID, transfer []byte, index int, data []byte, expiresAt time.Time) error
+	// GetHistoryChunk returns an unexpired chunk; ErrNotFound when it is absent.
+	GetHistoryChunk(ctx context.Context, userID ulid.ID, transfer []byte, index int, now time.Time) ([]byte, error)
+	// DeleteHistory removes every chunk of a transfer.
+	DeleteHistory(ctx context.Context, userID ulid.ID, transfer []byte) error
 }
 
 type SignedPreKey struct {

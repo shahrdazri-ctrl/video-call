@@ -128,9 +128,11 @@ class DeviceLinkManagerTest {
         val link = companion.manager.startCompanionLink()
         val waiting = async { companion.manager.awaitProvision(link, pollMillis = 5) }
 
-        val shownOnPrimary = primary.manager.approveCompanion(link.qrContent)
+        val approved = primary.manager.approveCompanion(link.qrContent)
+        val shownOnPrimary = approved.verificationCode
         val pending = checkNotNull(waiting.await())
         assertEquals(shownOnPrimary, pending.verificationCode)
+        assertArrayEquals("both sides address the same history transfer", approved.transferId, pending.transferId)
 
         clock.advanceBy(1_000)
         val state = companion.manager.completeCompanionLink(pending)

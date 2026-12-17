@@ -9,7 +9,10 @@ import com.aether.core.crypto.identity.PreKeyStore
 import com.aether.core.crypto.keystore.SecureBlobStore
 import com.aether.core.crypto.prekey.PreKeyServerApi
 import com.aether.core.crypto.session.SessionManager
+import com.aether.core.database.DatabaseTransactionRunner
+import com.aether.core.database.dao.ChatDao
 import com.aether.core.database.dao.DeviceDao
+import com.aether.core.database.dao.MessageDao
 import com.aether.core.database.dao.UserDao
 import com.aether.core.network.http.AetherHttpStack
 import com.aether.core.network.http.AuthenticatedHttp
@@ -28,6 +31,9 @@ import com.aether.core.sync.calls.CallKeySender
 import com.aether.core.sync.calls.GroupCallRooms
 import com.aether.core.sync.discovery.DiscoveryApi
 import com.aether.core.sync.discovery.HttpDiscoveryApi
+import com.aether.core.sync.history.HistoryStoreHandle
+import com.aether.core.sync.history.HistoryTransferService
+import com.aether.core.sync.history.HttpHistoryRelay
 import com.aether.core.sync.outbox.OutboxProcessor
 import com.aether.core.sync.prekey.PreKeyBundleSource
 import com.aether.core.sync.prekey.SessionBootstrapper
@@ -87,6 +93,27 @@ abstract class AccountModule {
             dispatchers: AetherDispatchers,
             random: SecureRandom,
         ): AccountManager = AccountManager(store, api, identityStore, preKeyStore, preKeyApi, users, clock, dispatchers, random)
+
+        @Provides
+        @Singleton
+        fun provideHistoryTransferService(
+            chats: ChatDao,
+            messages: MessageDao,
+            users: UserDao,
+            transaction: DatabaseTransactionRunner,
+            identityStore: IdentityStore,
+            http: AuthenticatedHttp,
+            clock: Clock,
+            dispatchers: AetherDispatchers,
+            random: SecureRandom,
+        ): HistoryTransferService = HistoryTransferService(
+            HistoryStoreHandle.of(chats, messages, users, transaction),
+            identityStore,
+            HttpHistoryRelay(http),
+            clock,
+            dispatchers,
+            random,
+        )
 
         @Provides
         @Singleton

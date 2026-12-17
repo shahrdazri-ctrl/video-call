@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -367,6 +368,69 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		}
 		httpx.WriteJSON(w, http.StatusCreated, registeredResponse{UserID: d.UserID.String(), DeviceID: d.DeviceID})
 	})
+
+	historyAddress := func(r *http.Request) ([]byte, int, error) {
+		transfer, err := base64.RawURLEncoding.DecodeString(r.PathValue("transfer"))
+		if err != nil {
+			return nil, 0, ErrInvalid
+		}
+		index := -1
+		if v := r.PathValue("index"); v != "manifest" && v != "" {
+			if index, err = strconv.Atoi(v); err != nil {
+				return nil, 0, ErrInvalid
+			}
+		}
+		return transfer, index, nil
+	}
+
+	mux.Handle("PUT /v1/history/{transfer}/{index}", authed(func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFrom(r.Context())
+		transfer, index, err := historyAddress(r)
+		if err != nil {
+			WriteServiceError(w, err)
+			return
+		}
+		data, err := io.ReadAll(io.LimitReader(r.Body, maxHistoryChunk+1))
+		if err != nil {
+			WriteServiceError(w, ErrInvalid)
+			return
+		}
+		if err := s.PutHistoryChunk(r.Context(), p, transfer, index, data); err != nil {
+			WriteServiceError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	mux.Handle("GET /v1/history/{transfer}/{index}", authed(func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFrom(r.Context())
+		transfer, index, err := historyAddress(r)
+		if err != nil {
+			WriteServiceError(w, err)
+			return
+		}
+		data, err := s.GetHistoryChunk(r.Context(), p, transfer, index)
+		if err != nil {
+			WriteServiceError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(data)
+	}))
+
+	mux.Handle("DELETE /v1/history/{transfer}", authed(func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFrom(r.Context())
+		transfer, _, err := historyAddress(r)
+		if err != nil {
+			WriteServiceError(w, err)
+			return
+		}
+		if err := s.DeleteHistory(r.Context(), p, transfer); err != nil {
+			WriteServiceError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
 
 	mux.Handle("PUT /v1/devices/self/push", authed(func(w http.ResponseWriter, r *http.Request) {
 		p, _ := PrincipalFrom(r.Context())

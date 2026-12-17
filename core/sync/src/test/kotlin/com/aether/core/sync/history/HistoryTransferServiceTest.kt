@@ -1,0 +1,173 @@
+package com.aether.core.sync.history
+
+import com.aether.core.common.dispatchers.SingleAetherDispatchers
+import com.aether.core.common.id.Ulid
+import com.aether.core.common.time.FakeClock
+import com.aether.core.crypto.CryptoException
+import com.aether.core.crypto.identity.IdentityKeyPair
+import com.aether.core.crypto.identity.PersistentIdentityStore
+import com.aether.core.database.AetherDatabase
+import com.aether.core.database.entity.ChatEntity
+import com.aether.core.database.entity.MessageEntity
+import com.aether.core.database.entity.UserEntity
+import com.aether.core.database.model.ChatType
+import com.aether.core.database.model.MessageStatus
+import com.aether.core.database.model.MessageType
+import com.aether.core.sync.testing.TestTransactions
+import com.aether.core.sync.testing.inMemoryDatabase
+import java.security.SecureRandom
+import java.time.Duration
+import java.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.function.ThrowingRunnable
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** Phase 165 — 90-day E2EE history transfer over the LAN or the relay, with privacy exclusions and tamper checks. */
+@RunWith(RobolectricTestRunner::class)
+class HistoryTransferServiceTest {
+    private val clock = FakeClock(Instant.parse("2026-12-17T15:00:00Z").toEpochMilli())
+    private val random = SecureRandom()
+    private val identity = IdentityKeyPair.generate(random)
+    private val transferId = ByteArray(16) { it.toByte() }
+    private val relay = MemoryRelay()
+    private val primaryDb = inMemoryDatabase(clock)
+    private val companionDb = inMemoryDatabase(clock)
+    private val timing = HistoryTiming(
+        lanGraceMillis = 3_000,
+        lanConnectMillis = 500,
+        pollMillis = 10,
+        manifestTimeoutMillis = 5_000,
+        chunkTimeoutMillis = 5_000,
+    )
+
+    @After
+    fun tearDown() {
+        primaryDb.close()
+        companionDb.close()
+    }
+
+    private class MemoryRelay : HistoryRelay {
+        val chunks = mutableMapOf<Int, ByteArray>()
+        var deleted = false
+
+        override suspend fun put(transferId: ByteArray, index: Int, data: ByteArray) {
+            synchronized(chunks) { chunks[index] = data }
+        }
+
+        override suspend fun get(transferId: ByteArray, index: Int) = synchronized(chunks) { chunks[index] }
+
+        override suspend fun delete(transferId: ByteArray) {
+            synchronized(chunks) { chunks.clear() }
+            deleted = true
+        }
+    }
+
+    private fun service(db: AetherDatabase, keys: IdentityKeyPair = identity, lan: Boolean) = HistoryTransferService(
+        HistoryStoreHandle.of(db.chatDao(), db.messageDao(), db.userDao(), TestTransactions(db)),
+        PersistentIdentityStore.inMemory(clock, random).also { runBlocking { it.importLocalIdentity(keys, 7) } },
+        relay,
+        clock,
+        SingleAetherDispatchers(Dispatchers.IO),
+        random,
+        timing,
+        lanEndpoints = { port -> if (lan) listOf("10.255.255.1:9", "127.0.0.1:$port") else emptyList() },
+    )
+
+    private val now = Instant.ofEpochMilli(clock.nowMillis())
+    private val ada = Ulid.parse("01HZY3J5X0T3V9G6M2Q8R4C7KD")
+    private val vault = Ulid.parse("01HZY3J5X0T3V9G6M2Q8R4C7KE")
+
+    private suspend fun seed(count: Int) {
+        primaryDb.userDao().upsertAll(
+            listOf(
+                UserEntity(id = "me", displayName = "Me", isSelf = true, createdAt = now, updatedAt = now),
+                UserEntity(id = "ada", displayName = "Ada", username = "ada", isContact = true, createdAt = now, updatedAt = now),
+            ),
+        )
+        val chats = primaryDb.chatDao()
+        chats.insert(ChatEntity(id = ada, type = ChatType.DIRECT, peerUserId = "ada", pinnedAt = now, createdAt = now, updatedAt = now))
+        chats.insert(ChatEntity(id = vault, type = ChatType.GROUP, title = "Hidden", isLocked = true, createdAt = now, updatedAt = now))
+        fun message(i: Int, chat: Ulid = ada, at: Instant = now.minusSeconds(i.toLong()), viewOnce: Boolean = false) = MessageEntity(
+            id = Ulid.fromBytes(ByteArray(16) { b -> if (b == 15) (i % 256).toByte() else if (b == 14) (i / 256).toByte() else 1 }),
+            chatId = chat,
+            senderUserId = if (i % 2 == 0) "me" else "ada",
+            isOutgoing = i % 2 == 0,
+            type = MessageType.TEXT,
+            body = "message $i",
+            status = MessageStatus.DELIVERED,
+            timestamp = at,
+            isViewOnce = viewOnce,
+        )
+        primaryDb.messageDao().insertAll((1..count).map { message(it) })
+        primaryDb.messageDao().insertAll(
+            listOf(
+                message(count + 1, at = now.minus(Duration.ofDays(91))),
+                message(count + 2, chat = vault),
+                message(count + 3, viewOnce = true),
+            ),
+        )
+    }
+
+    private suspend fun transfer(lan: Boolean): Int {
+        val primary = service(primaryDb, lan = lan)
+        val companion = service(companionDb, lan = lan)
+        return kotlinx.coroutines.coroutineScope {
+            val sending = async { primary.send(transferId) }
+            val imported = companion.receive(transferId)
+            sending.await()
+            imported
+        }
+    }
+
+    @Test
+    fun overTheLanTheRecentNonVaultHistoryArrives(): Unit = runBlocking {
+        seed(1_200)
+        assertEquals(1_200, transfer(lan = true))
+        assertTrue("nothing but the manifest touched the relay", relay.chunks.keys == setOf(HistoryCodec.MANIFEST))
+        val chat = companionDb.chatDao().get(ada)!!
+        assertEquals(now, chat.pinnedAt)
+        assertNull("the vault never leaves the primary", companionDb.chatDao().get(vault))
+        assertEquals("ada", companionDb.userDao().get("ada")!!.username)
+        assertEquals(1_200, companionDb.messageDao().observeLatest(ada, 5_000).first().size)
+    }
+
+    @Test
+    fun withoutALanTheCompressedChunksGoThroughTheRelay(): Unit = runBlocking {
+        seed(30)
+        assertEquals(30, transfer(lan = false))
+        assertTrue("the companion cleans the relay up", relay.deleted && relay.chunks.isEmpty())
+    }
+
+    @Test
+    fun anotherAccountOrAMovedChunkIsRejected(): Unit = runBlocking {
+        seed(5)
+        val primary = service(primaryDb, lan = false)
+        primary.send(transferId)
+        val stranger = service(companionDb, keys = IdentityKeyPair.generate(random), lan = false)
+        assertThrows(CryptoException::class.java, ThrowingRunnable { runBlocking { stranger.receive(transferId) } })
+
+        relay.chunks[0] = relay.chunks.getValue(1)
+        val companion = service(companionDb, lan = false)
+        assertThrows(CryptoException::class.java, ThrowingRunnable { runBlocking { companion.receive(transferId) } })
+    }
+
+    @Test
+    fun importingTwiceAddsNothing(): Unit = runBlocking {
+        seed(10)
+        val store = HistoryStore(primaryDb.chatDao(), primaryDb.messageDao(), primaryDb.userDao(), TestTransactions(primaryDb))
+        val batches = store.export(now)
+        val target = HistoryStore(companionDb.chatDao(), companionDb.messageDao(), companionDb.userDao(), TestTransactions(companionDb))
+        assertEquals(10, batches.sumOf { target.import(it, now) })
+        assertEquals(0, batches.sumOf { target.import(it, now) })
+    }
+}

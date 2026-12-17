@@ -6,8 +6,10 @@ package memory
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -51,6 +53,7 @@ type Store struct {
 	usernameOwner map[string]ulid.ID
 	discovery     map[ulid.ID]store.DiscoveryEntry
 	provisioning  map[string]provisioning
+	history       map[string]provisioning
 }
 
 type provisioning struct {
@@ -84,6 +87,7 @@ func New() *Store {
 		usernameOwner: map[string]ulid.ID{},
 		discovery:     map[ulid.ID]store.DiscoveryEntry{},
 		provisioning:  map[string]provisioning{},
+		history:       map[string]provisioning{},
 	}
 }
 
@@ -760,4 +764,37 @@ func (s *Store) TakeProvisioning(_ context.Context, id []byte, now time.Time) ([
 		return nil, store.ErrNotFound
 	}
 	return p.envelope, nil
+}
+
+func historyKey(user ulid.ID, transfer []byte, index int) string {
+	return fmt.Sprintf("%s/%x/%d", user, transfer, index)
+}
+
+func (s *Store) PutHistoryChunk(_ context.Context, user ulid.ID, transfer []byte, index int, data []byte, expiresAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.history[historyKey(user, transfer, index)] = provisioning{clone(data), expiresAt}
+	return nil
+}
+
+func (s *Store) GetHistoryChunk(_ context.Context, user ulid.ID, transfer []byte, index int, now time.Time) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.history[historyKey(user, transfer, index)]
+	if !ok || !now.Before(c.expiresAt) {
+		return nil, store.ErrNotFound
+	}
+	return clone(c.envelope), nil
+}
+
+func (s *Store) DeleteHistory(_ context.Context, user ulid.ID, transfer []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prefix := fmt.Sprintf("%s/%x/", user, transfer)
+	for k := range s.history {
+		if strings.HasPrefix(k, prefix) {
+			delete(s.history, k)
+		}
+	}
+	return nil
 }

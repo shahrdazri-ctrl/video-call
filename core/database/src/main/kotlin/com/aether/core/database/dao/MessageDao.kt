@@ -38,6 +38,21 @@ abstract class MessageDao {
     @Query("SELECT * FROM messages WHERE id = :id")
     abstract suspend fun get(id: Ulid): MessageEntity?
 
+    /**
+     * History transfer (Phase 165): delivered, durable messages since [since] outside the Vault, in insertion order
+     * after [afterLocalId]. View-once, revoked, disappearing and still-scheduled messages never leave the device.
+     */
+    @Query(
+        """
+        SELECT m.* FROM messages m JOIN chats c ON c.id = m.chat_id
+        WHERE c.is_locked = 0 AND m.timestamp >= :since AND m.local_id > :afterLocalId
+          AND m.is_view_once = 0 AND m.is_revoked = 0 AND m.expires_at IS NULL AND m.expire_timer_seconds IS NULL
+          AND m.scheduled_at IS NULL
+        ORDER BY m.local_id LIMIT :limit
+        """,
+    )
+    abstract suspend fun transferable(since: Instant, afterLocalId: Long, limit: Int): List<MessageEntity>
+
     @Query("SELECT local_id FROM messages WHERE id = :id")
     abstract suspend fun localIdOf(id: Ulid): Long?
 
