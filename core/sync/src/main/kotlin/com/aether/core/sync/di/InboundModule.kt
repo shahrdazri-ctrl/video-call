@@ -54,7 +54,8 @@ object InboundModule {
         polls: PollDao,
         checklists: ChecklistDao,
         hlc: HybridLogicalClock,
-    ): OperationApplier = CrdtOperationApplier(messages, reactions, polls, checklists, hlc)
+        pins: PinDao,
+    ): OperationApplier = CrdtOperationApplier(messages, reactions, polls, checklists, hlc, pins)
 
     @Provides
     @Singleton
@@ -67,7 +68,8 @@ object InboundModule {
         messages: MessageDao,
         operations: OperationApplier,
         callKeys: CallKeyInbox,
-    ): InboundApplier = ContentApplier(chats, users, messages, operations, callKeys)
+        polls: PollDao,
+    ): InboundApplier = ContentApplier(chats, users, messages, operations, callKeys, polls)
 
     @Provides
     @Singleton

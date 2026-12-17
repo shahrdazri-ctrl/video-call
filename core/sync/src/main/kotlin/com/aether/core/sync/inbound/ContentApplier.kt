@@ -3,6 +3,7 @@ package com.aether.core.sync.inbound
 import com.aether.core.common.id.Ulid
 import com.aether.core.database.dao.ChatDao
 import com.aether.core.database.dao.MessageDao
+import com.aether.core.database.dao.PollDao
 import com.aether.core.database.dao.UserDao
 import com.aether.core.database.entity.ChatEntity
 import com.aether.core.database.entity.MessageEntity
@@ -10,8 +11,8 @@ import com.aether.core.database.entity.UserEntity
 import com.aether.core.database.model.ChatType
 import com.aether.core.database.model.MessageStatus
 import com.aether.core.database.model.MessageType
-import com.aether.core.database.relation.MessageBundle
 import com.aether.core.proto.WireIds.toUlidOrNull
+import com.aether.core.proto.wire.ChecklistOp
 import com.aether.core.proto.wire.Content
 import com.aether.core.proto.wire.MediaAttachment
 import com.aether.core.sync.calls.CallKeyInbox
@@ -42,6 +43,7 @@ class ContentApplier(
     private val operations: OperationApplier? = null,
     /** Receives `Content.call_key` envelopes, which are handed to the calling engine and never stored. */
     private val callKeys: CallKeyInbox? = null,
+    private val polls: PollDao? = null,
 ) : InboundApplier {
     override suspend fun apply(item: Opened.Decrypted, receivedAt: Instant): Boolean {
         val content = item.content
@@ -68,10 +70,22 @@ class ContentApplier(
             replyToMessageId = runCatching { content.reply.messageId.toUlidOrNull() }.getOrNull(),
             threadRootId = runCatching { content.threadRoot.toUlidOrNull() }.getOrNull(),
             expireTimerSeconds = content.expireTimerS.takeIf { it > 0 }?.toLong(),
+            forwardCount = forwardCountOf(content.flags),
+            isViewOnce = content.flags and (Content.Flag.VIEW_ONCE_VALUE or Content.Flag.BURN_AFTER_READING_VALUE) != 0,
+            isSilent = content.flags and Content.Flag.SILENT_CONTENT_VALUE != 0,
             hlc = HybridLogicalClock.of(id),
         )
         val mentionsSelf = content.mentionsList.isNotEmpty()
-        return messages.insertIncoming(MessageBundle(message), countAsUnread = true, mentionsSelf = mentionsSelf)
+        val bundle = InboundContent.bundle(message, content, receivedAt)
+        val inserted = messages.insertIncoming(bundle, countAsUnread = true, mentionsSelf = mentionsSelf)
+        if (inserted && content.hasPoll()) polls?.let { InboundContent.createPoll(it, id, content.poll, receivedAt) }
+        return inserted
+    }
+
+    private fun forwardCountOf(flags: Int): Int = when {
+        flags and Content.Flag.FREQUENTLY_FORWARDED_VALUE != 0 -> InboundContent.FREQUENT_FORWARD_COUNT
+        flags and Content.Flag.FORWARDED_VALUE != 0 -> 1
+        else -> 0
     }
 
     /**
@@ -114,10 +128,12 @@ class ContentApplier(
     /** New direct chats take the first message's ULID as their id (unique, time-ordered). */
     private fun directChatId(messageId: Ulid?): Ulid = requireNotNull(messageId)
 
-    private fun Content.isOperation(): Boolean = hasReaction() || hasEdit() || hasRevoke() || hasPollVote() || hasChecklist()
+    private fun Content.isOperation(): Boolean =
+        hasReaction() || hasEdit() || hasRevoke() || hasPollVote() || hasPin() || (hasChecklist() && checklist.op != ChecklistOp.Op.CREATE)
 
     private fun Content.messageType(): MessageType = when {
         hasPoll() -> MessageType.POLL
+        hasChecklist() -> MessageType.CHECKLIST
         hasLocation() -> MessageType.LOCATION
         hasContact() -> MessageType.CONTACT_CARD
         attachmentsCount > 0 -> when (getAttachments(0).kind) {
