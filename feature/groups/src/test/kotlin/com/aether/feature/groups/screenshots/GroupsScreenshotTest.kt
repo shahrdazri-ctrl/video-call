@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.aether.core.database.model.GroupRole
+import com.aether.core.sync.chat.MuteDuration
 import com.aether.feature.groups.channel.ChannelScreen
 import com.aether.feature.groups.community.CommunityScreen
 import com.aether.feature.groups.community.CreateCommunityScreen
@@ -20,6 +21,8 @@ import com.aether.feature.groups.invite.GroupInviteScreen
 import com.aether.feature.groups.invite.JoinGroupScreen
 import com.aether.feature.groups.invite.JoinGroupUiState
 import com.aether.feature.groups.location.ShareLocationScreen
+import com.aether.feature.groups.mute.ChatMuteScreen
+import com.aether.feature.groups.mute.ChatMuteUiState
 import com.aether.feature.groups.permissions.GroupPermissionsScreen
 import com.aether.feature.groups.share.CreateEventScreen
 import com.aether.feature.groups.share.EventScreen
@@ -33,6 +36,7 @@ import com.aether.feature.groups.testing.RecordingCreateActions
 import com.aether.feature.groups.testing.RecordingInfoActions
 import com.aether.feature.groups.testing.RecordingInviteActions
 import com.aether.feature.groups.testing.RecordingLocationActions
+import com.aether.feature.groups.testing.RecordingMuteActions
 import com.aether.feature.groups.testing.RecordingPermissionsActions
 import com.aether.feature.groups.testing.RecordingShareActions
 import com.aether.feature.groups.testing.recordingNavigation
@@ -64,6 +68,7 @@ enum class GroupsScenario {
     PickedContact,
     CreateEvent,
     Event,
+    ChatMute,
 }
 
 /**
@@ -205,6 +210,12 @@ private fun Scenario(scenario: GroupsScenario) {
             onPickTime = {},
         )
         GroupsScenario.Event -> EventScreen(GroupSamples.event(), RecordingShareActions(), onBack = {}, onAddToCalendar = {})
+        GroupsScenario.ChatMute -> ChatMuteScreen(
+            ChatMuteUiState(MuteDuration.HOURS_8, until = "12/17/26, 6:41 PM", notifyOnMentions = true),
+            RecordingMuteActions(),
+            onBack = {},
+            onCustomAlerts = {},
+        )
         GroupsScenario.CreateCommunity -> CreateCommunityScreen(
             GroupSamples.createCommunity(),
             RecordingCommunityActions(),

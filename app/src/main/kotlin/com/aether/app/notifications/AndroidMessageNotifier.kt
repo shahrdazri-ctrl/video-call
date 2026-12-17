@@ -21,6 +21,7 @@ import com.aether.core.database.model.ChatType
 import com.aether.core.database.prefs.NotificationPreferencesRepository
 import com.aether.core.sync.account.AccountState
 import com.aether.core.sync.account.AccountStore
+import com.aether.core.sync.chat.MessageText
 import com.aether.core.sync.push.IncomingMessage
 import com.aether.core.sync.push.MessageNotifier
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -74,8 +75,9 @@ class AndroidMessageNotifier @Inject constructor(
                         .setKey(item.message.senderUserId)
                         .build()
                     val text = when (detail) {
-                        NotificationPolicy.Detail.NAME_AND_MESSAGE -> item.message.body?.takeIf { it.isNotBlank() }
-                            ?: placeholderText(NotificationPolicy.placeholderFor(item.message.type))
+                        NotificationPolicy.Detail.NAME_AND_MESSAGE ->
+                            MessageText.of(item.message.type, item.message.body)?.takeIf { it.isNotBlank() }
+                                ?: placeholderText(NotificationPolicy.placeholderFor(item.message.type))
                         NotificationPolicy.Detail.NAME_ONLY, NotificationPolicy.Detail.NOTHING ->
                             context.getString(R.string.notification_new_message)
                     }

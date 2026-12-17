@@ -1,21 +1,31 @@
 package com.aether.feature.groups.navigation
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.navDeepLink
 import androidx.navigation.toRoute
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherNavigator
+import com.aether.feature.groups.R
 import com.aether.feature.groups.channel.ChannelRoute
 import com.aether.feature.groups.channel.CreateChannelRoute
+import com.aether.feature.groups.common.GroupsRow
 import com.aether.feature.groups.community.CommunityRoute
 import com.aether.feature.groups.community.CreateCommunityRoute
 import com.aether.feature.groups.create.CreateGroupRoute
+import com.aether.feature.groups.info.GroupHeaderUi
 import com.aether.feature.groups.info.GroupInfoNavigation
 import com.aether.feature.groups.info.GroupInfoRoute
 import com.aether.feature.groups.invite.GroupInviteRoute
 import com.aether.feature.groups.invite.JoinGroupRoute
 import com.aether.feature.groups.location.ShareLocationRoute
+import com.aether.feature.groups.mute.ChatMuteRoute
 import com.aether.feature.groups.permissions.GroupPermissionsRoute
 import com.aether.feature.groups.share.CreateEventRoute
 import com.aether.feature.groups.share.EventRoute
@@ -33,7 +43,11 @@ fun NavGraphBuilder.groupsGraph(navigator: AetherNavigator) {
         )
     }
     composable<AetherDestination.GroupInfo> { entry ->
-        GroupInfoRoute(navigation = groupInfoNavigation(navigator, entry.toRoute<AetherDestination.GroupInfo>().groupId))
+        val groupId = entry.toRoute<AetherDestination.GroupInfo>().groupId
+        GroupInfoRoute(
+            navigation = groupInfoNavigation(navigator, groupId),
+            extraRows = { header -> GroupInfoPowerRows(header, navigator) },
+        )
     }
     composable<AetherDestination.GroupPermissions> { GroupPermissionsRoute(onBack = navigator::back) }
     composable<AetherDestination.GroupInvite> { GroupInviteRoute(onBack = navigator::back) }
@@ -63,6 +77,9 @@ fun NavGraphBuilder.groupsGraph(navigator: AetherNavigator) {
     }
     composable<AetherDestination.CalendarEvent> {
         EventRoute(onBack = navigator::back)
+    }
+    composable<AetherDestination.ChatMute> {
+        ChatMuteRoute(onBack = navigator::back, onCustomAlerts = { navigator.navigate(AetherDestination.Notifications) })
     }
     composable<AetherDestination.Community> {
         CommunityRoute(onBack = navigator::back, onOpenChat = { chatId -> navigator.navigate(AetherDestination.Chat(chatId)) })
@@ -97,3 +114,15 @@ private fun groupInfoNavigation(navigator: AetherNavigator, groupId: String) = G
     onInvite = { navigator.navigate(AetherDestination.GroupInvite(groupId)) },
     onCommunity = { communityId -> navigator.navigate(AetherDestination.Community(communityId)) },
 )
+
+/** Rows later phases add to the group profile: per-chat notifications (117). Hidden once the user left the group. */
+@Composable
+private fun GroupInfoPowerRows(header: GroupHeaderUi, navigator: AetherNavigator) {
+    if (!header.isMember) return
+    GroupsRow(
+        title = stringResource(R.string.groups_info_notifications),
+        icon = Icons.Rounded.Notifications,
+        onClick = { navigator.navigate(AetherDestination.ChatMute(header.id)) },
+        modifier = Modifier.testTag("group-info-notifications"),
+    )
+}

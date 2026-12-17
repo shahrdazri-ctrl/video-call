@@ -2,6 +2,7 @@ package com.aether.app.notifications
 
 import com.aether.core.database.model.MessageType
 import com.aether.core.database.prefs.LockScreenPrivacy
+import com.aether.core.sync.chat.ChatMuteRepository
 import java.time.Instant
 
 /** Pure decisions behind message notifications (unit-tested without Android). */
@@ -10,10 +11,8 @@ internal object NotificationPolicy {
      * A muted chat stays silent until [mutedUntil], except for messages that mention this user (or everyone) or reply
      * to one of their messages when the chat's mention override (Phase 117) is on.
      */
-    fun shouldNotify(mutedUntil: Instant?, now: Instant, mentionOverride: Boolean, addressesMe: Boolean): Boolean {
-        val muted = mutedUntil != null && mutedUntil.isAfter(now)
-        return !muted || (mentionOverride && addressesMe)
-    }
+    fun shouldNotify(mutedUntil: Instant?, now: Instant, mentionOverride: Boolean, addressesMe: Boolean): Boolean =
+        ChatMuteRepository.shouldNotify(mutedUntil, now, mentionOverride, addressesMe)
 
     /** What the notification may show (in-app and on the lock screen, per Notification Studio's privacy level). */
     enum class Detail { NAME_AND_MESSAGE, NAME_ONLY, NOTHING }

@@ -52,6 +52,7 @@ sealed interface AetherDestination {
     @Serializable data class ShareContact(val chatId: String) : AetherDestination
     @Serializable data class CreateEvent(val chatId: String) : AetherDestination
     @Serializable data class CalendarEvent(val chatId: String, val messageId: String) : AetherDestination
+    @Serializable data class ChatMute(val chatId: String) : AetherDestination
 
     // --- :feature:calls ---
     @Serializable data object CallHistory : AetherDestination

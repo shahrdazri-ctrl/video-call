@@ -2,6 +2,7 @@ package com.aether.feature.groups.testing
 
 import android.net.Uri
 import com.aether.core.database.model.GroupRole
+import com.aether.core.sync.chat.MuteDuration
 import com.aether.core.sync.groups.GroupAction
 import com.aether.core.sync.groups.SlowMode
 import com.aether.core.sync.location.LiveDuration
@@ -16,6 +17,7 @@ import com.aether.feature.groups.info.GroupInfoNavigation
 import com.aether.feature.groups.info.MemberUi
 import com.aether.feature.groups.invite.GroupInviteActions
 import com.aether.feature.groups.location.ShareLocationActions
+import com.aether.feature.groups.mute.ChatMuteActions
 import com.aether.feature.groups.permissions.GroupPermissionsActions
 import com.aether.feature.groups.share.CreateEventActions
 import com.aether.feature.groups.share.EventActions
@@ -258,5 +260,21 @@ class RecordingShareActions : ShareContactActions, CreateEventActions, EventActi
 
     override fun onRespond(response: RsvpResponse) {
         calls += "rsvp:${response.name}"
+    }
+}
+
+class RecordingMuteActions : ChatMuteActions {
+    val calls = mutableListOf<String>()
+
+    override fun onUnmute() {
+        calls += "unmute"
+    }
+
+    override fun onMute(duration: MuteDuration) {
+        calls += "mute:${duration.name}"
+    }
+
+    override fun onMentionOverride(enabled: Boolean) {
+        calls += "mentions:$enabled"
     }
 }

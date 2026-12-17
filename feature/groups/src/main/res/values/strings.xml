@@ -218,4 +218,19 @@
     <string name="groups_event_going_count">Going · %1$d</string>
     <string name="groups_event_maybe_count">Maybe · %1$d</string>
     <string name="groups_event_declined_count">Can\'t go · %1$d</string>
+
+    <!-- Phase 117: per-chat mute -->
+    <string name="groups_mute_title">Notifications</string>
+    <string name="groups_mute_off">Notifications on</string>
+    <string name="groups_mute_1h">Mute for 1 hour</string>
+    <string name="groups_mute_8h">Mute for 8 hours</string>
+    <string name="groups_mute_week">Mute for 1 week</string>
+    <string name="groups_mute_always">Mute always</string>
+    <string name="groups_mute_until">Until %1$s</string>
+    <string name="groups_mute_exceptions">While muted</string>
+    <string name="groups_mute_mentions">Still notify on @mentions and replies</string>
+    <string name="groups_mute_mentions_hint">Includes @everyone from admins and direct replies to your messages</string>
+    <string name="groups_mute_custom_alerts">Custom alerts</string>
+    <string name="groups_mute_custom_alerts_hint">Pick a sound, vibration or light in Notification Studio</string>
+    <string name="groups_info_notifications">Notifications</string>
 </resources>

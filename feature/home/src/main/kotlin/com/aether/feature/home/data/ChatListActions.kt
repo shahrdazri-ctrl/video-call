@@ -5,6 +5,7 @@ import com.aether.core.common.id.Ulid
 import com.aether.core.common.time.Clock
 import com.aether.core.database.dao.ChatDao
 import com.aether.core.database.dao.MessageDao
+import com.aether.core.sync.chat.MessageText
 import com.aether.core.sync.selfsync.AccountStateSync
 import com.aether.core.sync.selfsync.ChatStateChange
 import com.aether.feature.home.model.ChatSwipeAction
@@ -92,7 +93,7 @@ class RoomChatListActions @Inject constructor(
                 PeekMessageUi(
                     id = message.id.toString(),
                     sender = if (message.isOutgoing) null else item.sender?.displayName?.takeIf { it.isNotBlank() },
-                    text = if (message.isRevoked) null else message.body?.trim()?.takeIf { it.isNotEmpty() },
+                    text = if (message.isRevoked) null else MessageText.of(message.type, message.body)?.trim()?.takeIf { it.isNotEmpty() },
                     kind = ChatRowMapper.previewKind(message.type),
                     time = time.format(message.timestamp.atZone(zone)),
                     outgoing = message.isOutgoing,

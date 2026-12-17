@@ -333,7 +333,7 @@ private fun SettingsCards(
                 SheetRow(
                     Icons.Rounded.Notifications,
                     stringResource(R.string.chat_info_notifications),
-                    { onNavigate(AetherDestination.Notifications) },
+                    { onNavigate(AetherDestination.ChatMute(chatId)) },
                 )
                 val timer = state.disappearingSeconds?.let(formatters::timer) ?: stringResource(R.string.chat_info_off)
                 SheetRow(Icons.Rounded.Timer, stringResource(R.string.chat_info_disappearing) + " · " + timer, onTimer, tag = "info-timer")
