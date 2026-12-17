@@ -13,6 +13,8 @@ import com.aether.core.network.nqe.LinkSnapshot
 import com.aether.core.network.nqe.NetworkQualityEstimator
 import com.aether.core.network.retry.CircuitBreaker
 import com.aether.core.network.retry.DecorrelatedJitterBackoff
+import com.aether.core.network.scheduler.RelayFrameSink
+import com.aether.core.network.scheduler.ReplyHandle
 import com.aether.core.network.transport.AetherTransportSocket
 import com.aether.core.network.transport.ConnectionLostException
 import com.aether.core.network.transport.FrameConnection
@@ -84,7 +86,7 @@ class RelayClient(
     random: Random = Random.Default,
     private val prober: NatTimeoutProber = NatTimeoutProber(),
     private val breaker: CircuitBreaker = CircuitBreaker(clock),
-) {
+) : RelayFrameSink {
     private val backoff = DecorrelatedJitterBackoff(random = random)
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Offline)
@@ -133,7 +135,7 @@ class RelayClient(
      * Sends [frame] and returns the server's acknowledging reply. Suspends while offline; resends after a connection
      * loss. Wrap in a timeout to bound the wait.
      */
-    suspend fun request(frame: ClientFrame): ServerFrame {
+    override suspend fun request(frame: ClientFrame): ServerFrame {
         while (true) {
             val live = _session.filterNotNull().first { it.isOpen }
             try {
@@ -150,8 +152,38 @@ class RelayClient(
         }
     }
 
+    /**
+     * Writes [frame] on the live session now (waiting for one if offline) and returns its acknowledgement handle. If
+     * the connection drops before the reply, awaiting the handle resends the frame on the next connection.
+     */
+    override suspend fun dispatch(frame: ClientFrame): ReplyHandle {
+        while (true) {
+            val live = _session.filterNotNull().first { it.isOpen }
+            val pending = try {
+                live.dispatch(frame)
+            } catch (e: ConnectionLostException) {
+                SafeLogger.w(TAG, e) { "dispatch hit a dropping connection; retrying on the next one" }
+                continue
+            }
+            return ReplyHandle {
+                try {
+                    val reply = pending.await()
+                    if (reply.hasError() && reply.error.code == ServerError.Code.RATE_LIMITED) {
+                        breaker.trip(reply.error.retryAfterMs.toLong())
+                    }
+                    estimator.recordOutcome(lost = false)
+                    reply
+                } catch (e: ConnectionLostException) {
+                    estimator.recordOutcome(lost = true)
+                    SafeLogger.w(TAG, e) { "dispatched frame unacknowledged; resending on the next connection" }
+                    request(frame)
+                }
+            }
+        }
+    }
+
     /** Fire-and-forget send (no acknowledgement awaited); retried on the next connection if the send fails. */
-    suspend fun post(frame: ClientFrame) {
+    override suspend fun post(frame: ClientFrame) {
         while (true) {
             val live = _session.filterNotNull().first { it.isOpen }
             try {

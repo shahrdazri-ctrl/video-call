@@ -132,18 +132,29 @@ class RelaySession(
     }
 
     /** Sends [frame] and suspends until the relay's acknowledging reply (which may be a `ServerError`). */
-    suspend fun request(frame: ClientFrame): ServerFrame {
+    suspend fun request(frame: ClientFrame): ServerFrame = dispatch(frame).await()
+
+    /**
+     * Sends [frame] now and returns the pending acknowledging reply. The deferred fails with [ConnectionLostException]
+     * if this connection ends first. Sends happen in call order.
+     */
+    suspend fun dispatch(frame: ClientFrame): Deferred<ServerFrame> {
         val number = nextSeq()
         val waiter = Pending(CompletableDeferred(), clock.monotonicNanos())
         pending[number] = waiter
+        waiter.reply.invokeOnCompletion { pending.remove(number) }
         try {
             if (_closed.isCompleted) throw ConnectionLostException(closeCause)
             connection.send(codec.encodeClient(frame.toBuilder().setSeq(number).build()))
-            onActivity()
-            return waiter.reply.await()
-        } finally {
-            pending.remove(number)
+        } catch (e: java.io.IOException) {
+            val lost = e as? ConnectionLostException ?: ConnectionLostException(e)
+            waiter.reply.completeExceptionally(lost)
+            throw lost
         }
+        onActivity()
+        // A shutdown that raced the send must not leave the waiter hanging.
+        if (_closed.isCompleted) waiter.reply.completeExceptionally(ConnectionLostException(closeCause))
+        return waiter.reply
     }
 
     /** Sends [frame] without waiting for its acknowledgement (presence, receipts batched by the scheduler). */

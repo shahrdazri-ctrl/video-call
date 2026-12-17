@@ -13,6 +13,8 @@ import com.aether.core.network.relay.AuthTokenProvider
 import com.aether.core.network.relay.DeviceCredentials
 import com.aether.core.network.relay.DeviceTokenAuthenticator
 import com.aether.core.network.relay.RelayClient
+import com.aether.core.network.scheduler.CallActivity
+import com.aether.core.network.scheduler.PriorityFrameScheduler
 import com.aether.core.network.transport.AetherTransportSocket
 import com.aether.core.network.transport.CronetStreamConnector
 import com.aether.core.network.transport.OkHttpWebSocketConnector
@@ -27,6 +29,7 @@ import javax.inject.Singleton
 /**
  * Relay connection wiring. Requires a [DeviceCredentials] binding (the auth feature owns the device key) and a
  * [NetworkConfig]. Call `ConnectivityMonitor.start()`, `AndroidDozeMonitor.start()` and `RelayClient.start(scope)`
+ * and `PriorityFrameScheduler.start(scope)`
  * from the app's process-lifetime scope.
  */
 @Module
@@ -72,4 +75,13 @@ object RelayModule {
         doze: DozeState,
         clock: Clock,
     ): RelayClient = RelayClient(socket, codec, tokens, connectivity, estimator, doze, clock)
+
+    @Provides
+    @Singleton
+    fun providePriorityFrameScheduler(
+        relay: RelayClient,
+        estimator: NetworkQualityEstimator,
+        calls: CallActivity,
+        clock: Clock,
+    ): PriorityFrameScheduler = PriorityFrameScheduler(relay, estimator.profile, calls.active, clock)
 }
