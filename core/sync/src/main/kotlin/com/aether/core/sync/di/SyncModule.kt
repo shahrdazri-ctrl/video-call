@@ -14,6 +14,7 @@ import com.aether.core.network.nqe.NetworkPolicy
 import com.aether.core.network.nqe.NetworkQualityEstimator
 import com.aether.core.network.nqe.ReceiptMode
 import com.aether.core.network.relay.DeviceCredentials
+import com.aether.core.network.relay.RelayClient
 import com.aether.core.network.scheduler.PriorityFrameScheduler
 import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.core.sync.outbox.OutboundEnvelopeSealer
@@ -77,6 +78,7 @@ object OutboxModule {
         clock: Clock,
         dispatchers: AetherDispatchers,
         estimator: NetworkQualityEstimator,
+        relay: RelayClient,
     ): OutboxProcessor = OutboxProcessor(
         transaction = transaction,
         outbox = outbox,
@@ -92,5 +94,6 @@ object OutboxModule {
                 ReceiptMode.Immediate, ReceiptMode.Deferred -> 0L
             }
         },
+        linkUp = { relay.session.value?.isOpen == true },
     )
 }

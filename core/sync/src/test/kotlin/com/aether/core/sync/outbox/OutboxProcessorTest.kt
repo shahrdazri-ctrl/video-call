@@ -114,15 +114,35 @@ class OutboxProcessorTest {
     }
 
     @Test
-    fun sendsInUlidOrder() = runBlocking {
+    fun backlogIsSealedAsOneBurstInUlidOrder() = runBlocking {
         val chat = newChat()
         val ids = (1..20).map { n ->
             val bundle = fx.outgoing(chat.id, "m$n")
             processor.enqueueMessage(bundle, listOf(Fixtures.PEER), "m$n".toByteArray())
             bundle.message.id
         }
+        assertEquals(20, processor.drain())
+        val burst = sent.single().send
+        assertEquals(EnvelopeBurst.burstId(ids).toByteString(), burst.id)
+        val items = EnvelopeBurst.decode(burst.ciphertext.toByteArray())
+        assertEquals(ids, items.map { it.id })
+        assertEquals((1..20).map { "m$it" }, items.map { it.content.decodeToString() })
+        ids.forEach { assertEquals(MessageStatus.SENT, db.messageDao().get(it)!!.status) }
+    }
+
+    @Test
+    fun burstsSplitOnRecipientChange() = runBlocking {
+        val chat = newChat()
+        val recipients = listOf(Fixtures.PEER, Fixtures.PEER, Fixtures.SELF, Fixtures.PEER)
+        val ids = recipients.mapIndexed { n, to ->
+            val bundle = fx.outgoing(chat.id, "m$n")
+            processor.enqueueMessage(bundle, listOf(to), "m$n".toByteArray())
+            bundle.message.id
+        }
         processor.drain()
-        assertEquals(ids.map { it.toByteString() }, sent.map { it.send.id })
+        assertEquals(3, sent.size)
+        assertEquals(ids.take(2), EnvelopeBurst.decode(sent[0].send.ciphertext.toByteArray()).map { it.id })
+        assertEquals(listOf(ids[2], ids[3]).map { it.toByteString() }, sent.drop(1).map { it.send.id })
     }
 
     @Test

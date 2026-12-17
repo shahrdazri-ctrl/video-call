@@ -140,6 +140,7 @@ class SyncEngine(
         if (envelopes.isEmpty()) return emptyList()
         // Ratchet state must advance in arrival order: open sequentially.
         val opened = withContext(dispatchers.default) { envelopes.map { opener.open(it) } }
+            .flatMap { if (it is Opened.Burst) it.items else listOf(it) }
         val receivedAt = Instant.ofEpochMilli(clock.nowMillis())
         val failed = opened.count { it is Opened.Failed }
         val changed = withContext(dispatchers.io) {
@@ -154,7 +155,7 @@ class SyncEngine(
         _progress.update {
             it.copy(
                 applied = it.applied + applied,
-                duplicates = it.duplicates + (envelopes.size - applied - failed),
+                duplicates = it.duplicates + (opened.size - applied - failed),
                 undecryptable = it.undecryptable + failed,
                 batches = it.batches + 1,
             )

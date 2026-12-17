@@ -48,6 +48,8 @@ data class OutboxConfig(
     val maxRetryMillis: Long = 5 * 60_000L,
     /** An unanswered send is abandoned (and retried later, server-deduplicated) after this long. */
     val sendTimeoutMillis: Long = 90_000L,
+    /** Seal consecutive ready messages to the same recipients as one [EnvelopeBurst] (backlog flushes). */
+    val bursts: Boolean = true,
 )
 
 /** Error codes recorded in `OutboxEntity.lastErrorCode` (machine-readable, never content). */
@@ -83,6 +85,11 @@ class OutboxProcessor(
     private val receiptDelayMillis: () -> Long = { 0L },
     private val config: OutboxConfig = OutboxConfig(),
     private val random: Random = Random.Default,
+    /**
+     * Whether a relay session is attached. While it is not, rows stay QUEUED instead of being sealed ahead of time
+     * (sealing advances ratchets and freezes burst composition); the attach (`ReattachCoordinator`) wakes the loop.
+     */
+    private val linkUp: () -> Boolean = { true },
 ) {
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val drainLock = Mutex()
@@ -230,6 +237,10 @@ class OutboxProcessor(
     fun start(scope: CoroutineScope): Job = scope.launch {
         withContext(dispatchers.io) { outbox.resetInFlight(now()) }
         while (true) {
+            if (!linkUp()) {
+                wake.receive()
+                continue
+            }
             drain()
             val next = withContext(dispatchers.io) { outbox.nextAttemptAt() }
             val waitMillis = next?.let { (it.toEpochMilli() - clock.nowMillis()).coerceAtLeast(MIN_WAIT_MS) }
@@ -239,6 +250,7 @@ class OutboxProcessor(
 
     /** Sends every row that is ready now (also used by the WorkManager flush). Returns rows completed. */
     suspend fun drain(): Int = drainLock.withLock {
+        if (!linkUp()) return@withLock 0
         var completed = 0
         var batch = claim()
         while (batch.isNotEmpty()) {
@@ -251,15 +263,19 @@ class OutboxProcessor(
     private suspend fun claim(): List<OutboxEntity> = withContext(dispatchers.io) { outbox.claim(now(), config.batchSize) }
 
     private sealed interface Prepared {
-        val entry: OutboxEntity
+        /** Outbox rows settled by this unit's outcome (several for a burst). */
+        val members: List<OutboxEntity>
 
-        class Frames(override val entry: OutboxEntity, val frames: List<ClientFrame>) : Prepared
+        class Frames(override val members: List<OutboxEntity>, val frames: List<ClientFrame>) : Prepared
 
-        class Failed(override val entry: OutboxEntity, val code: String, val permanent: Boolean) : Prepared
+        class Failed(override val members: List<OutboxEntity>, val code: String, val permanent: Boolean) : Prepared
     }
 
+    /** One sealing unit: a single row, or a run of rows merged into a burst envelope. `null` payload = corrupt row. */
+    private class SealUnit(val members: List<OutboxEntity>, val payload: OutboxPayload?)
+
     private suspend fun process(batch: List<OutboxEntity>): Int {
-        val prepared = batch.map { prepare(it) }
+        val prepared = units(batch).map { prepare(it) }
         val messageTargets = batch.filter { it.kind == OutboxKind.MESSAGE }.mapNotNull { it.targetMessageId }
         if (messageTargets.isNotEmpty()) {
             withContext(dispatchers.io) { messageTargets.forEach { messages.advanceDeliveryStatus(it, MessageStatus.SENDING) } }
@@ -269,7 +285,7 @@ class OutboxProcessor(
                 if (item !is Prepared.Frames) return@map null
                 // UNDISPATCHED: each send enters the scheduler queue before the next row's, preserving ULID order.
                 item.frames.map { frame ->
-                    async(start = CoroutineStart.UNDISPATCHED) { sendOne(item.entry.priority, frame) }
+                    async(start = CoroutineStart.UNDISPATCHED) { sendOne(item.members.first().priority, frame) }
                 }
             }.map { pending -> pending?.map { it.await() } }
         }
@@ -279,28 +295,78 @@ class OutboxProcessor(
                 is Prepared.Failed -> Outcome.Fail(item.code, item.permanent, retryAfterMillis = null)
                 is Prepared.Frames -> combine(requireNotNull(replies[index]))
             }
-            if (finish(item.entry, outcome)) completed++
+            item.members.forEach { if (finish(it, outcome)) completed++ }
         }
         return completed
     }
 
-    private suspend fun prepare(entry: OutboxEntity): Prepared {
-        val payload = try {
-            OutboxPayload.decode(entry.payload.toByteArray())
-        } catch (e: IOException) {
-            SafeLogger.w(TAG, e) { "corrupt outbox payload ${entry.id}" }
-            return Prepared.Failed(entry, OutboxErrors.CORRUPT, permanent = true)
-        }
-        return when (payload) {
-            is OutboxPayload.Receipt -> Prepared.Frames(entry, receiptFrames(payload))
-            is OutboxPayload.Envelope -> when (val sealed = withContext(dispatchers.default) { sealer.seal(payload) }) {
-                is SealResult.Sealed -> Prepared.Frames(entry, sealed.envelopes.map { clientFrame { send = it } })
-                is SealResult.MissingSessions -> {
-                    _sessionsNeeded.tryEmit(sealed.devices)
-                    Prepared.Failed(entry, OutboxErrors.NO_SESSION, permanent = false)
-                }
-                SealResult.NoDevices -> Prepared.Failed(entry, OutboxErrors.NO_DEVICES, permanent = true)
+    private fun decode(entry: OutboxEntity): OutboxPayload? = try {
+        OutboxPayload.decode(entry.payload.toByteArray())
+    } catch (e: IOException) {
+        SafeLogger.w(TAG, e) { "corrupt outbox payload ${entry.id}" }
+        null
+    }
+
+    /** Groups consecutive, compatible message rows (same priority, recipients, group, flags; not scheduled) into bursts. */
+    private fun units(batch: List<OutboxEntity>): List<SealUnit> {
+        val out = mutableListOf<SealUnit>()
+        val run = mutableListOf<Pair<OutboxEntity, OutboxPayload.Envelope>>()
+        fun flush() {
+            when (run.size) {
+                0 -> Unit
+                1 -> out += SealUnit(listOf(run[0].first), run[0].second)
+                else -> out += burst(run.toList())
             }
+            run.clear()
+        }
+        for (entry in batch) {
+            val payload = decode(entry)
+            val envelope = payload as? OutboxPayload.Envelope
+            if (!config.bursts || entry.kind != OutboxKind.MESSAGE || envelope == null || envelope.deliverAtMillis != 0L) {
+                flush()
+                out += SealUnit(listOf(entry), payload)
+                continue
+            }
+            val head = run.firstOrNull()
+            val fits = head != null && compatible(head, entry to envelope) && run.size < EnvelopeBurst.MAX_ITEMS &&
+                EnvelopeBurst.encodedSize(run.map { it.second.content } + envelope.content) <= EnvelopeBurst.MAX_BYTES
+            if (head != null && !fits) flush()
+            run += entry to envelope
+        }
+        flush()
+        return out
+    }
+
+    private fun compatible(a: Pair<OutboxEntity, OutboxPayload.Envelope>, b: Pair<OutboxEntity, OutboxPayload.Envelope>): Boolean =
+        a.first.priority == b.first.priority &&
+            a.second.recipients.toSet() == b.second.recipients.toSet() &&
+            a.second.groupId == b.second.groupId &&
+            a.second.flags == b.second.flags &&
+            a.second.selfSync == b.second.selfSync
+
+    private fun burst(run: List<Pair<OutboxEntity, OutboxPayload.Envelope>>): SealUnit {
+        val head = run.first().second
+        val payload = OutboxPayload.Envelope(
+            envelopeId = EnvelopeBurst.burstId(run.map { it.second.envelopeId }),
+            recipients = head.recipients,
+            content = EnvelopeBurst.encode(run.map { EnvelopeBurst.Item(it.second.envelopeId, it.second.content) }),
+            groupId = head.groupId,
+            flags = head.flags,
+            selfSync = head.selfSync,
+        )
+        return SealUnit(run.map { it.first }, payload)
+    }
+
+    private suspend fun prepare(unit: SealUnit): Prepared = when (val payload = unit.payload) {
+        null -> Prepared.Failed(unit.members, OutboxErrors.CORRUPT, permanent = true)
+        is OutboxPayload.Receipt -> Prepared.Frames(unit.members, receiptFrames(payload))
+        is OutboxPayload.Envelope -> when (val sealed = withContext(dispatchers.default) { sealer.seal(payload) }) {
+            is SealResult.Sealed -> Prepared.Frames(unit.members, sealed.envelopes.map { clientFrame { send = it } })
+            is SealResult.MissingSessions -> {
+                _sessionsNeeded.tryEmit(sealed.devices)
+                Prepared.Failed(unit.members, OutboxErrors.NO_SESSION, permanent = false)
+            }
+            SealResult.NoDevices -> Prepared.Failed(unit.members, OutboxErrors.NO_DEVICES, permanent = true)
         }
     }
 
