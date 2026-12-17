@@ -39,4 +39,94 @@ object MerkleTree {
         parts.forEach(md::update)
         return md.digest()
     }
+
+    /** RFC 6962 §2.1.1 audit path for leaf [index] (used by log servers and test harnesses). */
+    fun inclusionProof(leafHashes: List<ByteArray>, index: Int): List<ByteArray> {
+        require(index in leafHashes.indices) { "index out of range" }
+        if (leafHashes.size == 1) return emptyList()
+        val k = largestPowerOfTwoBelow(leafHashes.size)
+        return if (index < k) {
+            inclusionProof(leafHashes.subList(0, k), index) + listOf(rootOfLeafHashes(leafHashes.subList(k, leafHashes.size)))
+        } else {
+            inclusionProof(leafHashes.subList(k, leafHashes.size), index - k) + listOf(rootOfLeafHashes(leafHashes.subList(0, k)))
+        }
+    }
+
+    /** RFC 6962 §2.1.2 consistency proof between the first [m] leaves and all of [leafHashes]. */
+    fun consistencyProof(leafHashes: List<ByteArray>, m: Int): List<ByteArray> {
+        require(m in 1..leafHashes.size) { "invalid old tree size" }
+        return subProof(m, leafHashes, true)
+    }
+
+    private fun subProof(m: Int, d: List<ByteArray>, complete: Boolean): List<ByteArray> {
+        val n = d.size
+        if (m == n) return if (complete) emptyList() else listOf(rootOfLeafHashes(d))
+        val k = largestPowerOfTwoBelow(n)
+        return if (m <= k) {
+            subProof(m, d.subList(0, k), complete) + listOf(rootOfLeafHashes(d.subList(k, n)))
+        } else {
+            subProof(m - k, d.subList(k, n), false) + listOf(rootOfLeafHashes(d.subList(0, k)))
+        }
+    }
+
+    /** RFC 9162 §2.1.3.2 inclusion verification. */
+    fun verifyInclusion(leafHash: ByteArray, index: Long, treeSize: Long, path: List<ByteArray>, root: ByteArray): Boolean {
+        if (index < 0 || index >= treeSize) return false
+        var fn = index
+        var sn = treeSize - 1
+        var r = leafHash
+        for (p in path) {
+            if (sn == 0L) return false
+            if (fn and 1L == 1L || fn == sn) {
+                r = nodeHash(p, r)
+                if (fn and 1L == 0L) {
+                    while (fn and 1L == 0L && fn != 0L) {
+                        fn = fn shr 1
+                        sn = sn shr 1
+                    }
+                }
+            } else {
+                r = nodeHash(r, p)
+            }
+            fn = fn shr 1
+            sn = sn shr 1
+        }
+        return sn == 0L && com.aether.core.common.ConstantTime.equals(r, root)
+    }
+
+    /** RFC 9162 §2.1.4.2 consistency verification between two signed tree heads. */
+    fun verifyConsistency(firstSize: Long, secondSize: Long, firstRoot: ByteArray, secondRoot: ByteArray, proof: List<ByteArray>): Boolean {
+        if (firstSize < 1 || firstSize > secondSize) return false
+        if (firstSize == secondSize) return proof.isEmpty() && com.aether.core.common.ConstantTime.equals(firstRoot, secondRoot)
+        val path = if (firstSize and (firstSize - 1) == 0L) listOf(firstRoot) + proof else proof
+        if (path.isEmpty()) return false
+        var fn = firstSize - 1
+        var sn = secondSize - 1
+        while (fn and 1L == 1L) {
+            fn = fn shr 1
+            sn = sn shr 1
+        }
+        var fr = path[0]
+        var sr = path[0]
+        for (c in path.drop(1)) {
+            if (sn == 0L) return false
+            if (fn and 1L == 1L || fn == sn) {
+                fr = nodeHash(c, fr)
+                sr = nodeHash(c, sr)
+                if (fn and 1L == 0L) {
+                    while (fn and 1L == 0L && fn != 0L) {
+                        fn = fn shr 1
+                        sn = sn shr 1
+                    }
+                }
+            } else {
+                sr = nodeHash(sr, c)
+            }
+            fn = fn shr 1
+            sn = sn shr 1
+        }
+        return sn == 0L &&
+            com.aether.core.common.ConstantTime.equals(fr, firstRoot) &&
+            com.aether.core.common.ConstantTime.equals(sr, secondRoot)
+    }
 }
