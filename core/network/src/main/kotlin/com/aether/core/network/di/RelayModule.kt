@@ -19,12 +19,16 @@ import com.aether.core.network.scheduler.CallActivity
 import com.aether.core.network.scheduler.PriorityFrameScheduler
 import com.aether.core.network.transport.AetherTransportSocket
 import com.aether.core.network.transport.CronetStreamConnector
+import com.aether.core.network.transport.FrameConnector
+import com.aether.core.network.transport.FrameConnectorDecorator
 import com.aether.core.network.transport.OkHttpWebSocketConnector
+import dagger.BindsOptionalOf
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.util.Optional
 import java.util.concurrent.Executor
 import javax.inject.Singleton
 
@@ -34,6 +38,14 @@ import javax.inject.Singleton
  * and `PriorityFrameScheduler.start(scope)`
  * from the app's process-lifetime scope.
  */
+/** Debug builds bind a [FrameConnectorDecorator] (the chaos simulator); release builds leave it absent. */
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class ConnectorDecoratorModule {
+    @BindsOptionalOf
+    abstract fun optionalDecorator(): FrameConnectorDecorator
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object RelayModule {
@@ -51,11 +63,15 @@ object RelayModule {
         config: NetworkConfig,
         @CronetCallbacks executor: Executor,
         clock: Clock,
-    ): AetherTransportSocket = AetherTransportSocket(
-        primary = CronetStreamConnector({ stack.cronetEngine() }, config.apiBaseUrl, executor),
-        fallback = OkHttpWebSocketConnector(stack.okHttp, config.apiBaseUrl),
-        clock = clock,
-    )
+        decorator: Optional<FrameConnectorDecorator>,
+    ): AetherTransportSocket {
+        val wrap = { c: FrameConnector -> decorator.map { it.decorate(c) }.orElse(c) }
+        return AetherTransportSocket(
+            primary = wrap(CronetStreamConnector({ stack.cronetEngine() }, config.apiBaseUrl, executor)),
+            fallback = wrap(OkHttpWebSocketConnector(stack.okHttp, config.apiBaseUrl)),
+            clock = clock,
+        )
+    }
 
     @Provides
     @Singleton

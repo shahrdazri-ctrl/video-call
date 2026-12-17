@@ -60,3 +60,4 @@ contain its own hash).
 | 075 | Bandwidth metering | DONE | core/network/.../metering/*, di/MeteringModule.kt, http/CronetAetherClient.kt; core/sync/.../metering/BandwidthRecorder.kt | check.sh network sync → 92 + 34 tests pass, detekt+ktlint clean | pending |
 | 076 | Privacy link preview proxy | DONE | backend/internal/linkpreview/*, backend/internal/app/app.go; core/network/.../preview/LinkPreviewClient.kt | go test ./internal/linkpreview ./internal/app ok; check.sh network → 95 tests pass | pending |
 | 077 | Nearby Connections mesh | DONE | core/sync/.../mesh/{MeshTransport,NearbyMeshTransport,MeshFrames,MeshMessenger}.kt, di/MeshModule.kt | check.sh sync → 38 tests pass, detekt+ktlint clean | pending |
+| 078 | Chaos network simulator | DONE | core/network/src/debug/.../chaos/*, di/ChaosModule.kt; transport/FrameConnection.kt (FrameConnectorDecorator), di/RelayModule.kt | check.sh network → 100 tests pass, detekt+ktlint clean | pending |

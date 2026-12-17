@@ -60,3 +60,11 @@ object RelayProtocol {
     /** `relay.MaxFrameSize`: one codec frame (header + body) in either direction. */
     const val MAX_FRAME_SIZE = 256 shl 10
 }
+
+/**
+ * Wraps every relay [FrameConnector] before use. Unbound in release builds; debug builds bind the chaos
+ * simulator (Phase 078) so developers can put the live app on a simulated 2G link.
+ */
+fun interface FrameConnectorDecorator {
+    fun decorate(connector: FrameConnector): FrameConnector
+}
