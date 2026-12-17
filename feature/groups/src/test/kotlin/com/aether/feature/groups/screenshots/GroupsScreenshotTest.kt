@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.aether.core.database.model.GroupRole
+import com.aether.feature.groups.channel.ChannelScreen
 import com.aether.feature.groups.community.CommunityScreen
 import com.aether.feature.groups.community.CreateCommunityScreen
 import com.aether.feature.groups.create.CreateGroupScreen
@@ -22,6 +23,7 @@ import com.aether.feature.groups.permissions.GroupPermissionsScreen
 import com.aether.feature.groups.testing.GroupSamples
 import com.aether.feature.groups.testing.GroupsUnderTest
 import com.aether.feature.groups.testing.GroupsVariant
+import com.aether.feature.groups.testing.RecordingChannelActions
 import com.aether.feature.groups.testing.RecordingCommunityActions
 import com.aether.feature.groups.testing.RecordingCreateActions
 import com.aether.feature.groups.testing.RecordingInfoActions
@@ -48,6 +50,8 @@ enum class GroupsScenario {
     JoinRequest,
     Community,
     CreateCommunity,
+    ChannelSubscriber,
+    ChannelOwner,
 }
 
 /**
@@ -137,6 +141,20 @@ private fun Scenario(scenario: GroupsScenario) {
             onBack = {},
             onOpenChat = {},
             snackbar = remember { SnackbarHostState() },
+        )
+        GroupsScenario.ChannelSubscriber -> ChannelScreen(
+            GroupSamples.channel(),
+            RecordingChannelActions(),
+            onBack = {},
+            snackbar = remember { SnackbarHostState() },
+            onShare = {},
+        )
+        GroupsScenario.ChannelOwner -> ChannelScreen(
+            GroupSamples.channel(owner = true).copy(draft = "Sunset at Miradouro da Senhora do Monte"),
+            RecordingChannelActions(),
+            onBack = {},
+            snackbar = remember { SnackbarHostState() },
+            onShare = {},
         )
         GroupsScenario.CreateCommunity -> CreateCommunityScreen(
             GroupSamples.createCommunity(),

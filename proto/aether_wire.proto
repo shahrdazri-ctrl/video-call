@@ -202,6 +202,8 @@ message Content {
   GroupEvent group_event = 31;
   // Calendar invite (.ics) or an RSVP to one (Phase 116).
   CalendarInvite calendar = 32;
+  // Broadcast channel control: subscriptions, view watermarks and aggregated post counters (Phase 114).
+  ChannelEvent channel = 33;
 }
 
 message Reply {
@@ -618,6 +620,50 @@ message GroupEvent {
   string community_description = 20;
   // INVITE_LINK_RESET / JOIN_REQUESTED: the current invite-link secret (empty = link revoked).
   string invite_token = 21;
+}
+
+// Broadcast channels (Phase 114). Posts are ordinary messages Sender-Key encrypted once by the owner and fanned out
+// by the relay; subscribers only ever talk to the owner (pairwise or via the channel's Sender Key addressed to the
+// owner), so no subscriber learns who else is subscribed.
+message ChannelEvent {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    // Subscriber -> owner: please add me (name in `title`).
+    SUBSCRIBE = 1;
+    // Owner -> new subscriber: channel profile (title, description, handle, subscribers, discussion).
+    SUBSCRIBED = 2;
+    // Subscriber -> owner: remove me (the owner rotates the channel's Sender Key).
+    UNSUBSCRIBE = 3;
+    // Subscriber -> owner: every post up to and including `viewed_up_to` has been seen.
+    VIEWED = 4;
+    // Owner -> subscribers: counters of the posts that changed since the previous STATS (delta).
+    STATS = 5;
+  }
+  Type type = 1;
+  bytes channel_id = 2;
+  string title = 3;
+  string description = 4;
+  string handle = 5;
+  uint64 subscribers = 6;
+  bytes discussion_group_id = 7;
+  // Invite code of the discussion group, so subscribers can join it in one tap.
+  string discussion_invite = 8;
+  bytes viewed_up_to = 9;
+  repeated ChannelPostStats stats = 10;
+  uint64 ts = 11;
+}
+
+message ChannelPostStats {
+  bytes post_id = 1;
+  uint32 views = 2;
+  repeated ReactionCount reactions = 3;
+  // Id of the post's mirror in the discussion group: the root of its comment thread.
+  bytes discussion_root = 4;
+}
+
+message ReactionCount {
+  string emoji = 1;
+  uint32 count = 2;
 }
 
 message PresenceUpdate {

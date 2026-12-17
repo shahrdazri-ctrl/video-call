@@ -6,6 +6,8 @@ import androidx.navigation.navDeepLink
 import androidx.navigation.toRoute
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherNavigator
+import com.aether.feature.groups.channel.ChannelRoute
+import com.aether.feature.groups.channel.CreateChannelRoute
 import com.aether.feature.groups.community.CommunityRoute
 import com.aether.feature.groups.community.CreateCommunityRoute
 import com.aether.feature.groups.create.CreateGroupRoute
@@ -31,6 +33,21 @@ fun NavGraphBuilder.groupsGraph(navigator: AetherNavigator) {
     }
     composable<AetherDestination.GroupPermissions> { GroupPermissionsRoute(onBack = navigator::back) }
     composable<AetherDestination.GroupInvite> { GroupInviteRoute(onBack = navigator::back) }
+    composable<AetherDestination.Channel>(
+        deepLinks = listOf(navDeepLink<AetherDestination.Channel>(basePath = CHANNEL_DEEP_LINK)),
+    ) {
+        ChannelRoute(
+            onBack = navigator::back,
+            onOpenThread = { chatId, rootId -> navigator.navigate(AetherDestination.Thread(chatId, rootId)) },
+            onJoinDiscussion = { code -> navigator.navigate(AetherDestination.JoinGroup(code)) },
+        )
+    }
+    composable<AetherDestination.CreateChannel> {
+        CreateChannelRoute(
+            onBack = navigator::back,
+            onCreated = { id -> navigator.navigate(AetherDestination.Channel(id), popUpToHome = true) },
+        )
+    }
     composable<AetherDestination.Community> {
         CommunityRoute(onBack = navigator::back, onOpenChat = { chatId -> navigator.navigate(AetherDestination.Chat(chatId)) })
     }
@@ -52,6 +69,9 @@ fun NavGraphBuilder.groupsGraph(navigator: AetherNavigator) {
 
 /** `aether://join/<code>` (see `GroupInvite.uri`); the manifest's VIEW filter delivers it to the nav host. */
 private const val JOIN_DEEP_LINK = "aether://join"
+
+/** `aether://channel/<code>` (see `ChannelInvite.uri`): opens the channel with a Subscribe button. */
+private const val CHANNEL_DEEP_LINK = "aether://channel"
 
 private fun groupInfoNavigation(navigator: AetherNavigator, groupId: String) = GroupInfoNavigation(
     onBack = navigator::back,

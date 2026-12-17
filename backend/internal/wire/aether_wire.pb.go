@@ -669,6 +669,69 @@ func (GroupEvent_Role) EnumDescriptor() ([]byte, []int) {
 	return file_aether_wire_proto_rawDescGZIP(), []int{33, 1}
 }
 
+type ChannelEvent_Type int32
+
+const (
+	ChannelEvent_TYPE_UNSPECIFIED ChannelEvent_Type = 0
+	// Subscriber -> owner: please add me (name in `title`).
+	ChannelEvent_SUBSCRIBE ChannelEvent_Type = 1
+	// Owner -> new subscriber: channel profile (title, description, handle, subscribers, discussion).
+	ChannelEvent_SUBSCRIBED ChannelEvent_Type = 2
+	// Subscriber -> owner: remove me (the owner rotates the channel's Sender Key).
+	ChannelEvent_UNSUBSCRIBE ChannelEvent_Type = 3
+	// Subscriber -> owner: every post up to and including `viewed_up_to` has been seen.
+	ChannelEvent_VIEWED ChannelEvent_Type = 4
+	// Owner -> subscribers: counters of the posts that changed since the previous STATS (delta).
+	ChannelEvent_STATS ChannelEvent_Type = 5
+)
+
+// Enum value maps for ChannelEvent_Type.
+var (
+	ChannelEvent_Type_name = map[int32]string{
+		0: "TYPE_UNSPECIFIED",
+		1: "SUBSCRIBE",
+		2: "SUBSCRIBED",
+		3: "UNSUBSCRIBE",
+		4: "VIEWED",
+		5: "STATS",
+	}
+	ChannelEvent_Type_value = map[string]int32{
+		"TYPE_UNSPECIFIED": 0,
+		"SUBSCRIBE":        1,
+		"SUBSCRIBED":       2,
+		"UNSUBSCRIBE":      3,
+		"VIEWED":           4,
+		"STATS":            5,
+	}
+)
+
+func (x ChannelEvent_Type) Enum() *ChannelEvent_Type {
+	p := new(ChannelEvent_Type)
+	*p = x
+	return p
+}
+
+func (x ChannelEvent_Type) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ChannelEvent_Type) Descriptor() protoreflect.EnumDescriptor {
+	return file_aether_wire_proto_enumTypes[10].Descriptor()
+}
+
+func (ChannelEvent_Type) Type() protoreflect.EnumType {
+	return &file_aether_wire_proto_enumTypes[10]
+}
+
+func (x ChannelEvent_Type) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ChannelEvent_Type.Descriptor instead.
+func (ChannelEvent_Type) EnumDescriptor() ([]byte, []int) {
+	return file_aether_wire_proto_rawDescGZIP(), []int{34, 0}
+}
+
 type PresenceUpdate_State int32
 
 const (
@@ -714,11 +777,11 @@ func (x PresenceUpdate_State) String() string {
 }
 
 func (PresenceUpdate_State) Descriptor() protoreflect.EnumDescriptor {
-	return file_aether_wire_proto_enumTypes[10].Descriptor()
+	return file_aether_wire_proto_enumTypes[11].Descriptor()
 }
 
 func (PresenceUpdate_State) Type() protoreflect.EnumType {
-	return &file_aether_wire_proto_enumTypes[10]
+	return &file_aether_wire_proto_enumTypes[11]
 }
 
 func (x PresenceUpdate_State) Number() protoreflect.EnumNumber {
@@ -727,7 +790,7 @@ func (x PresenceUpdate_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PresenceUpdate_State.Descriptor instead.
 func (PresenceUpdate_State) EnumDescriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{34, 0}
+	return file_aether_wire_proto_rawDescGZIP(), []int{37, 0}
 }
 
 type StoryFrame_Audience int32
@@ -769,11 +832,11 @@ func (x StoryFrame_Audience) String() string {
 }
 
 func (StoryFrame_Audience) Descriptor() protoreflect.EnumDescriptor {
-	return file_aether_wire_proto_enumTypes[11].Descriptor()
+	return file_aether_wire_proto_enumTypes[12].Descriptor()
 }
 
 func (StoryFrame_Audience) Type() protoreflect.EnumType {
-	return &file_aether_wire_proto_enumTypes[11]
+	return &file_aether_wire_proto_enumTypes[12]
 }
 
 func (x StoryFrame_Audience) Number() protoreflect.EnumNumber {
@@ -782,7 +845,7 @@ func (x StoryFrame_Audience) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StoryFrame_Audience.Descriptor instead.
 func (StoryFrame_Audience) EnumDescriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{35, 0}
+	return file_aether_wire_proto_rawDescGZIP(), []int{38, 0}
 }
 
 type CallSignal_HangupDetail_Reason int32
@@ -830,11 +893,11 @@ func (x CallSignal_HangupDetail_Reason) String() string {
 }
 
 func (CallSignal_HangupDetail_Reason) Descriptor() protoreflect.EnumDescriptor {
-	return file_aether_wire_proto_enumTypes[12].Descriptor()
+	return file_aether_wire_proto_enumTypes[13].Descriptor()
 }
 
 func (CallSignal_HangupDetail_Reason) Type() protoreflect.EnumType {
-	return &file_aether_wire_proto_enumTypes[12]
+	return &file_aether_wire_proto_enumTypes[13]
 }
 
 func (x CallSignal_HangupDetail_Reason) Number() protoreflect.EnumNumber {
@@ -843,7 +906,7 @@ func (x CallSignal_HangupDetail_Reason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CallSignal_HangupDetail_Reason.Descriptor instead.
 func (CallSignal_HangupDetail_Reason) EnumDescriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{37, 5, 0}
+	return file_aether_wire_proto_rawDescGZIP(), []int{40, 5, 0}
 }
 
 // Everything a device sends to the relay gateway over QUIC/HTTP3 or the WebSocket fallback.
@@ -1720,7 +1783,9 @@ type Content struct {
 	// Tags 31+ are reserved for EPOCH 6 power features so they never collide with chat-feature tags.
 	GroupEvent *GroupEvent `protobuf:"bytes,31,opt,name=group_event,json=groupEvent,proto3" json:"group_event,omitempty"`
 	// Calendar invite (.ics) or an RSVP to one (Phase 116).
-	Calendar      *CalendarInvite `protobuf:"bytes,32,opt,name=calendar,proto3" json:"calendar,omitempty"`
+	Calendar *CalendarInvite `protobuf:"bytes,32,opt,name=calendar,proto3" json:"calendar,omitempty"`
+	// Broadcast channel control: subscriptions, view watermarks and aggregated post counters (Phase 114).
+	Channel       *ChannelEvent `protobuf:"bytes,33,opt,name=channel,proto3" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1919,6 +1984,13 @@ func (x *Content) GetGroupEvent() *GroupEvent {
 func (x *Content) GetCalendar() *CalendarInvite {
 	if x != nil {
 		return x.Calendar
+	}
+	return nil
+}
+
+func (x *Content) GetChannel() *ChannelEvent {
+	if x != nil {
+		return x.Channel
 	}
 	return nil
 }
@@ -4158,6 +4230,255 @@ func (x *GroupEvent) GetInviteToken() string {
 	return ""
 }
 
+// Broadcast channels (Phase 114). Posts are ordinary messages Sender-Key encrypted once by the owner and fanned out
+// by the relay; subscribers only ever talk to the owner (pairwise or via the channel's Sender Key addressed to the
+// owner), so no subscriber learns who else is subscribed.
+type ChannelEvent struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Type              ChannelEvent_Type      `protobuf:"varint,1,opt,name=type,proto3,enum=aether.wire.v1.ChannelEvent_Type" json:"type,omitempty"`
+	ChannelId         []byte                 `protobuf:"bytes,2,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
+	Title             string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	Description       string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	Handle            string                 `protobuf:"bytes,5,opt,name=handle,proto3" json:"handle,omitempty"`
+	Subscribers       uint64                 `protobuf:"varint,6,opt,name=subscribers,proto3" json:"subscribers,omitempty"`
+	DiscussionGroupId []byte                 `protobuf:"bytes,7,opt,name=discussion_group_id,json=discussionGroupId,proto3" json:"discussion_group_id,omitempty"`
+	// Invite code of the discussion group, so subscribers can join it in one tap.
+	DiscussionInvite string              `protobuf:"bytes,8,opt,name=discussion_invite,json=discussionInvite,proto3" json:"discussion_invite,omitempty"`
+	ViewedUpTo       []byte              `protobuf:"bytes,9,opt,name=viewed_up_to,json=viewedUpTo,proto3" json:"viewed_up_to,omitempty"`
+	Stats            []*ChannelPostStats `protobuf:"bytes,10,rep,name=stats,proto3" json:"stats,omitempty"`
+	Ts               uint64              `protobuf:"varint,11,opt,name=ts,proto3" json:"ts,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *ChannelEvent) Reset() {
+	*x = ChannelEvent{}
+	mi := &file_aether_wire_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChannelEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChannelEvent) ProtoMessage() {}
+
+func (x *ChannelEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_aether_wire_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChannelEvent.ProtoReflect.Descriptor instead.
+func (*ChannelEvent) Descriptor() ([]byte, []int) {
+	return file_aether_wire_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *ChannelEvent) GetType() ChannelEvent_Type {
+	if x != nil {
+		return x.Type
+	}
+	return ChannelEvent_TYPE_UNSPECIFIED
+}
+
+func (x *ChannelEvent) GetChannelId() []byte {
+	if x != nil {
+		return x.ChannelId
+	}
+	return nil
+}
+
+func (x *ChannelEvent) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ChannelEvent) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *ChannelEvent) GetHandle() string {
+	if x != nil {
+		return x.Handle
+	}
+	return ""
+}
+
+func (x *ChannelEvent) GetSubscribers() uint64 {
+	if x != nil {
+		return x.Subscribers
+	}
+	return 0
+}
+
+func (x *ChannelEvent) GetDiscussionGroupId() []byte {
+	if x != nil {
+		return x.DiscussionGroupId
+	}
+	return nil
+}
+
+func (x *ChannelEvent) GetDiscussionInvite() string {
+	if x != nil {
+		return x.DiscussionInvite
+	}
+	return ""
+}
+
+func (x *ChannelEvent) GetViewedUpTo() []byte {
+	if x != nil {
+		return x.ViewedUpTo
+	}
+	return nil
+}
+
+func (x *ChannelEvent) GetStats() []*ChannelPostStats {
+	if x != nil {
+		return x.Stats
+	}
+	return nil
+}
+
+func (x *ChannelEvent) GetTs() uint64 {
+	if x != nil {
+		return x.Ts
+	}
+	return 0
+}
+
+type ChannelPostStats struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	PostId    []byte                 `protobuf:"bytes,1,opt,name=post_id,json=postId,proto3" json:"post_id,omitempty"`
+	Views     uint32                 `protobuf:"varint,2,opt,name=views,proto3" json:"views,omitempty"`
+	Reactions []*ReactionCount       `protobuf:"bytes,3,rep,name=reactions,proto3" json:"reactions,omitempty"`
+	// Id of the post's mirror in the discussion group: the root of its comment thread.
+	DiscussionRoot []byte `protobuf:"bytes,4,opt,name=discussion_root,json=discussionRoot,proto3" json:"discussion_root,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ChannelPostStats) Reset() {
+	*x = ChannelPostStats{}
+	mi := &file_aether_wire_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChannelPostStats) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChannelPostStats) ProtoMessage() {}
+
+func (x *ChannelPostStats) ProtoReflect() protoreflect.Message {
+	mi := &file_aether_wire_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChannelPostStats.ProtoReflect.Descriptor instead.
+func (*ChannelPostStats) Descriptor() ([]byte, []int) {
+	return file_aether_wire_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *ChannelPostStats) GetPostId() []byte {
+	if x != nil {
+		return x.PostId
+	}
+	return nil
+}
+
+func (x *ChannelPostStats) GetViews() uint32 {
+	if x != nil {
+		return x.Views
+	}
+	return 0
+}
+
+func (x *ChannelPostStats) GetReactions() []*ReactionCount {
+	if x != nil {
+		return x.Reactions
+	}
+	return nil
+}
+
+func (x *ChannelPostStats) GetDiscussionRoot() []byte {
+	if x != nil {
+		return x.DiscussionRoot
+	}
+	return nil
+}
+
+type ReactionCount struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Emoji         string                 `protobuf:"bytes,1,opt,name=emoji,proto3" json:"emoji,omitempty"`
+	Count         uint32                 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReactionCount) Reset() {
+	*x = ReactionCount{}
+	mi := &file_aether_wire_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReactionCount) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReactionCount) ProtoMessage() {}
+
+func (x *ReactionCount) ProtoReflect() protoreflect.Message {
+	mi := &file_aether_wire_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReactionCount.ProtoReflect.Descriptor instead.
+func (*ReactionCount) Descriptor() ([]byte, []int) {
+	return file_aether_wire_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *ReactionCount) GetEmoji() string {
+	if x != nil {
+		return x.Emoji
+	}
+	return ""
+}
+
+func (x *ReactionCount) GetCount() uint32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
 type PresenceUpdate struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	UserId []byte                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
@@ -4171,7 +4492,7 @@ type PresenceUpdate struct {
 
 func (x *PresenceUpdate) Reset() {
 	*x = PresenceUpdate{}
-	mi := &file_aether_wire_proto_msgTypes[34]
+	mi := &file_aether_wire_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4183,7 +4504,7 @@ func (x *PresenceUpdate) String() string {
 func (*PresenceUpdate) ProtoMessage() {}
 
 func (x *PresenceUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[34]
+	mi := &file_aether_wire_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4196,7 +4517,7 @@ func (x *PresenceUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PresenceUpdate.ProtoReflect.Descriptor instead.
 func (*PresenceUpdate) Descriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{34}
+	return file_aether_wire_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *PresenceUpdate) GetUserId() []byte {
@@ -4248,7 +4569,7 @@ type StoryFrame struct {
 
 func (x *StoryFrame) Reset() {
 	*x = StoryFrame{}
-	mi := &file_aether_wire_proto_msgTypes[35]
+	mi := &file_aether_wire_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4260,7 +4581,7 @@ func (x *StoryFrame) String() string {
 func (*StoryFrame) ProtoMessage() {}
 
 func (x *StoryFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[35]
+	mi := &file_aether_wire_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4273,7 +4594,7 @@ func (x *StoryFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoryFrame.ProtoReflect.Descriptor instead.
 func (*StoryFrame) Descriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{35}
+	return file_aether_wire_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *StoryFrame) GetStoryId() []byte {
@@ -4354,7 +4675,7 @@ type StoryContent struct {
 
 func (x *StoryContent) Reset() {
 	*x = StoryContent{}
-	mi := &file_aether_wire_proto_msgTypes[36]
+	mi := &file_aether_wire_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4366,7 +4687,7 @@ func (x *StoryContent) String() string {
 func (*StoryContent) ProtoMessage() {}
 
 func (x *StoryContent) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[36]
+	mi := &file_aether_wire_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4379,7 +4700,7 @@ func (x *StoryContent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoryContent.ProtoReflect.Descriptor instead.
 func (*StoryContent) Descriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{36}
+	return file_aether_wire_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *StoryContent) GetMedia() *MediaAttachment {
@@ -4443,7 +4764,7 @@ type CallSignal struct {
 
 func (x *CallSignal) Reset() {
 	*x = CallSignal{}
-	mi := &file_aether_wire_proto_msgTypes[37]
+	mi := &file_aether_wire_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4455,7 +4776,7 @@ func (x *CallSignal) String() string {
 func (*CallSignal) ProtoMessage() {}
 
 func (x *CallSignal) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[37]
+	mi := &file_aether_wire_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4468,7 +4789,7 @@ func (x *CallSignal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallSignal.ProtoReflect.Descriptor instead.
 func (*CallSignal) Descriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{37}
+	return file_aether_wire_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *CallSignal) GetCallId() []byte {
@@ -4651,7 +4972,7 @@ type TurnCredentials struct {
 
 func (x *TurnCredentials) Reset() {
 	*x = TurnCredentials{}
-	mi := &file_aether_wire_proto_msgTypes[38]
+	mi := &file_aether_wire_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4663,7 +4984,7 @@ func (x *TurnCredentials) String() string {
 func (*TurnCredentials) ProtoMessage() {}
 
 func (x *TurnCredentials) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[38]
+	mi := &file_aether_wire_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4676,7 +4997,7 @@ func (x *TurnCredentials) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnCredentials.ProtoReflect.Descriptor instead.
 func (*TurnCredentials) Descriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{38}
+	return file_aether_wire_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *TurnCredentials) GetUsername() string {
@@ -4722,7 +5043,7 @@ type SelfSync_ChatRef struct {
 
 func (x *SelfSync_ChatRef) Reset() {
 	*x = SelfSync_ChatRef{}
-	mi := &file_aether_wire_proto_msgTypes[39]
+	mi := &file_aether_wire_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4734,7 +5055,7 @@ func (x *SelfSync_ChatRef) String() string {
 func (*SelfSync_ChatRef) ProtoMessage() {}
 
 func (x *SelfSync_ChatRef) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[39]
+	mi := &file_aether_wire_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4817,7 +5138,7 @@ type SelfSync_ReadUpTo struct {
 
 func (x *SelfSync_ReadUpTo) Reset() {
 	*x = SelfSync_ReadUpTo{}
-	mi := &file_aether_wire_proto_msgTypes[40]
+	mi := &file_aether_wire_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4829,7 +5150,7 @@ func (x *SelfSync_ReadUpTo) String() string {
 func (*SelfSync_ReadUpTo) ProtoMessage() {}
 
 func (x *SelfSync_ReadUpTo) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[40]
+	mi := &file_aether_wire_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4882,7 +5203,7 @@ type SelfSync_ChatState struct {
 
 func (x *SelfSync_ChatState) Reset() {
 	*x = SelfSync_ChatState{}
-	mi := &file_aether_wire_proto_msgTypes[41]
+	mi := &file_aether_wire_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4894,7 +5215,7 @@ func (x *SelfSync_ChatState) String() string {
 func (*SelfSync_ChatState) ProtoMessage() {}
 
 func (x *SelfSync_ChatState) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[41]
+	mi := &file_aether_wire_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4963,7 +5284,7 @@ type SelfSync_Star struct {
 
 func (x *SelfSync_Star) Reset() {
 	*x = SelfSync_Star{}
-	mi := &file_aether_wire_proto_msgTypes[42]
+	mi := &file_aether_wire_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4975,7 +5296,7 @@ func (x *SelfSync_Star) String() string {
 func (*SelfSync_Star) ProtoMessage() {}
 
 func (x *SelfSync_Star) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[42]
+	mi := &file_aether_wire_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5015,7 +5336,7 @@ type SelfSync_DeleteForMe struct {
 
 func (x *SelfSync_DeleteForMe) Reset() {
 	*x = SelfSync_DeleteForMe{}
-	mi := &file_aether_wire_proto_msgTypes[43]
+	mi := &file_aether_wire_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5027,7 +5348,7 @@ func (x *SelfSync_DeleteForMe) String() string {
 func (*SelfSync_DeleteForMe) ProtoMessage() {}
 
 func (x *SelfSync_DeleteForMe) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[43]
+	mi := &file_aether_wire_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5062,7 +5383,7 @@ type SelfSync_Draft struct {
 
 func (x *SelfSync_Draft) Reset() {
 	*x = SelfSync_Draft{}
-	mi := &file_aether_wire_proto_msgTypes[44]
+	mi := &file_aether_wire_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5074,7 +5395,7 @@ func (x *SelfSync_Draft) String() string {
 func (*SelfSync_Draft) ProtoMessage() {}
 
 func (x *SelfSync_Draft) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[44]
+	mi := &file_aether_wire_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5126,7 +5447,7 @@ type SelfSync_Folder struct {
 
 func (x *SelfSync_Folder) Reset() {
 	*x = SelfSync_Folder{}
-	mi := &file_aether_wire_proto_msgTypes[45]
+	mi := &file_aether_wire_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5138,7 +5459,7 @@ func (x *SelfSync_Folder) String() string {
 func (*SelfSync_Folder) ProtoMessage() {}
 
 func (x *SelfSync_Folder) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[45]
+	mi := &file_aether_wire_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5213,7 +5534,7 @@ type CallSignal_SdpOffer struct {
 
 func (x *CallSignal_SdpOffer) Reset() {
 	*x = CallSignal_SdpOffer{}
-	mi := &file_aether_wire_proto_msgTypes[46]
+	mi := &file_aether_wire_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5225,7 +5546,7 @@ func (x *CallSignal_SdpOffer) String() string {
 func (*CallSignal_SdpOffer) ProtoMessage() {}
 
 func (x *CallSignal_SdpOffer) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[46]
+	mi := &file_aether_wire_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5238,7 +5559,7 @@ func (x *CallSignal_SdpOffer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallSignal_SdpOffer.ProtoReflect.Descriptor instead.
 func (*CallSignal_SdpOffer) Descriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{37, 0}
+	return file_aether_wire_proto_rawDescGZIP(), []int{40, 0}
 }
 
 func (x *CallSignal_SdpOffer) GetSdp() string {
@@ -5264,7 +5585,7 @@ type CallSignal_SdpAnswer struct {
 
 func (x *CallSignal_SdpAnswer) Reset() {
 	*x = CallSignal_SdpAnswer{}
-	mi := &file_aether_wire_proto_msgTypes[47]
+	mi := &file_aether_wire_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5276,7 +5597,7 @@ func (x *CallSignal_SdpAnswer) String() string {
 func (*CallSignal_SdpAnswer) ProtoMessage() {}
 
 func (x *CallSignal_SdpAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[47]
+	mi := &file_aether_wire_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5289,7 +5610,7 @@ func (x *CallSignal_SdpAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallSignal_SdpAnswer.ProtoReflect.Descriptor instead.
 func (*CallSignal_SdpAnswer) Descriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{37, 1}
+	return file_aether_wire_proto_rawDescGZIP(), []int{40, 1}
 }
 
 func (x *CallSignal_SdpAnswer) GetSdp() string {
@@ -5310,7 +5631,7 @@ type CallSignal_IceCandidate struct {
 
 func (x *CallSignal_IceCandidate) Reset() {
 	*x = CallSignal_IceCandidate{}
-	mi := &file_aether_wire_proto_msgTypes[48]
+	mi := &file_aether_wire_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5322,7 +5643,7 @@ func (x *CallSignal_IceCandidate) String() string {
 func (*CallSignal_IceCandidate) ProtoMessage() {}
 
 func (x *CallSignal_IceCandidate) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[48]
+	mi := &file_aether_wire_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5335,7 +5656,7 @@ func (x *CallSignal_IceCandidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallSignal_IceCandidate.ProtoReflect.Descriptor instead.
 func (*CallSignal_IceCandidate) Descriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{37, 2}
+	return file_aether_wire_proto_rawDescGZIP(), []int{40, 2}
 }
 
 func (x *CallSignal_IceCandidate) GetCandidate() string {
@@ -5368,7 +5689,7 @@ type CallSignal_IceCandidates struct {
 
 func (x *CallSignal_IceCandidates) Reset() {
 	*x = CallSignal_IceCandidates{}
-	mi := &file_aether_wire_proto_msgTypes[49]
+	mi := &file_aether_wire_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5380,7 +5701,7 @@ func (x *CallSignal_IceCandidates) String() string {
 func (*CallSignal_IceCandidates) ProtoMessage() {}
 
 func (x *CallSignal_IceCandidates) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[49]
+	mi := &file_aether_wire_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5393,7 +5714,7 @@ func (x *CallSignal_IceCandidates) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallSignal_IceCandidates.ProtoReflect.Descriptor instead.
 func (*CallSignal_IceCandidates) Descriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{37, 3}
+	return file_aether_wire_proto_rawDescGZIP(), []int{40, 3}
 }
 
 func (x *CallSignal_IceCandidates) GetCandidates() []*CallSignal_IceCandidate {
@@ -5413,7 +5734,7 @@ type CallSignal_IceRestartOffer struct {
 
 func (x *CallSignal_IceRestartOffer) Reset() {
 	*x = CallSignal_IceRestartOffer{}
-	mi := &file_aether_wire_proto_msgTypes[50]
+	mi := &file_aether_wire_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5425,7 +5746,7 @@ func (x *CallSignal_IceRestartOffer) String() string {
 func (*CallSignal_IceRestartOffer) ProtoMessage() {}
 
 func (x *CallSignal_IceRestartOffer) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[50]
+	mi := &file_aether_wire_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5438,7 +5759,7 @@ func (x *CallSignal_IceRestartOffer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallSignal_IceRestartOffer.ProtoReflect.Descriptor instead.
 func (*CallSignal_IceRestartOffer) Descriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{37, 4}
+	return file_aether_wire_proto_rawDescGZIP(), []int{40, 4}
 }
 
 func (x *CallSignal_IceRestartOffer) GetSdp() string {
@@ -5457,7 +5778,7 @@ type CallSignal_HangupDetail struct {
 
 func (x *CallSignal_HangupDetail) Reset() {
 	*x = CallSignal_HangupDetail{}
-	mi := &file_aether_wire_proto_msgTypes[51]
+	mi := &file_aether_wire_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5469,7 +5790,7 @@ func (x *CallSignal_HangupDetail) String() string {
 func (*CallSignal_HangupDetail) ProtoMessage() {}
 
 func (x *CallSignal_HangupDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[51]
+	mi := &file_aether_wire_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5482,7 +5803,7 @@ func (x *CallSignal_HangupDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallSignal_HangupDetail.ProtoReflect.Descriptor instead.
 func (*CallSignal_HangupDetail) Descriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{37, 5}
+	return file_aether_wire_proto_rawDescGZIP(), []int{40, 5}
 }
 
 func (x *CallSignal_HangupDetail) GetReason() CallSignal_HangupDetail_Reason {
@@ -5500,7 +5821,7 @@ type CallSignal_TurnCredentialsRequest struct {
 
 func (x *CallSignal_TurnCredentialsRequest) Reset() {
 	*x = CallSignal_TurnCredentialsRequest{}
-	mi := &file_aether_wire_proto_msgTypes[52]
+	mi := &file_aether_wire_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5512,7 +5833,7 @@ func (x *CallSignal_TurnCredentialsRequest) String() string {
 func (*CallSignal_TurnCredentialsRequest) ProtoMessage() {}
 
 func (x *CallSignal_TurnCredentialsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[52]
+	mi := &file_aether_wire_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5525,7 +5846,7 @@ func (x *CallSignal_TurnCredentialsRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use CallSignal_TurnCredentialsRequest.ProtoReflect.Descriptor instead.
 func (*CallSignal_TurnCredentialsRequest) Descriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{37, 6}
+	return file_aether_wire_proto_rawDescGZIP(), []int{40, 6}
 }
 
 type CallSignal_RingingNotice struct {
@@ -5536,7 +5857,7 @@ type CallSignal_RingingNotice struct {
 
 func (x *CallSignal_RingingNotice) Reset() {
 	*x = CallSignal_RingingNotice{}
-	mi := &file_aether_wire_proto_msgTypes[53]
+	mi := &file_aether_wire_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5548,7 +5869,7 @@ func (x *CallSignal_RingingNotice) String() string {
 func (*CallSignal_RingingNotice) ProtoMessage() {}
 
 func (x *CallSignal_RingingNotice) ProtoReflect() protoreflect.Message {
-	mi := &file_aether_wire_proto_msgTypes[53]
+	mi := &file_aether_wire_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5561,7 +5882,7 @@ func (x *CallSignal_RingingNotice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallSignal_RingingNotice.ProtoReflect.Descriptor instead.
 func (*CallSignal_RingingNotice) Descriptor() ([]byte, []int) {
-	return file_aether_wire_proto_rawDescGZIP(), []int{37, 7}
+	return file_aether_wire_proto_rawDescGZIP(), []int{40, 7}
 }
 
 var File_aether_wire_proto protoreflect.FileDescriptor
@@ -5661,7 +5982,8 @@ const file_aether_wire_proto_rawDesc = "" +
 	"\n" +
 	"\x06URGENT\x10\x02\x12\r\n" +
 	"\tEPHEMERAL\x10\x04\x12\r\n" +
-	"\tSELF_SYNC\x10\b\"\xc9\t\n" +
+	"\tSELF_SYNC\x10\b\"\x81\n" +
+	"\n" +
 	"\aContent\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12+\n" +
 	"\x05reply\x18\x02 \x01(\v2\x15.aether.wire.v1.ReplyR\x05reply\x12A\n" +
@@ -5689,7 +6011,8 @@ const file_aether_wire_proto_rawDesc = "" +
 	"\tself_sync\x18\x1e \x01(\v2\x18.aether.wire.v1.SelfSyncR\bselfSync\x12;\n" +
 	"\vgroup_event\x18\x1f \x01(\v2\x1a.aether.wire.v1.GroupEventR\n" +
 	"groupEvent\x12:\n" +
-	"\bcalendar\x18  \x01(\v2\x1e.aether.wire.v1.CalendarInviteR\bcalendar\"\x81\x01\n" +
+	"\bcalendar\x18  \x01(\v2\x1e.aether.wire.v1.CalendarInviteR\bcalendar\x126\n" +
+	"\achannel\x18! \x01(\v2\x1c.aether.wire.v1.ChannelEventR\achannel\"\x81\x01\n" +
 	"\x04Flag\x12\x15\n" +
 	"\x11CONTENT_FLAG_NONE\x10\x00\x12\r\n" +
 	"\tVIEW_ONCE\x10\x01\x12\r\n" +
@@ -5990,7 +6313,39 @@ const file_aether_wire_proto_rawDesc = "" +
 	"\x06MEMBER\x10\x01\x12\t\n" +
 	"\x05ADMIN\x10\x02\x12\t\n" +
 	"\x05OWNER\x10\x03\x12\r\n" +
-	"\tMODERATOR\x10\x04\"\x8e\x02\n" +
+	"\tMODERATOR\x10\x04\"\x82\x04\n" +
+	"\fChannelEvent\x125\n" +
+	"\x04type\x18\x01 \x01(\x0e2!.aether.wire.v1.ChannelEvent.TypeR\x04type\x12\x1d\n" +
+	"\n" +
+	"channel_id\x18\x02 \x01(\fR\tchannelId\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12 \n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\x12\x16\n" +
+	"\x06handle\x18\x05 \x01(\tR\x06handle\x12 \n" +
+	"\vsubscribers\x18\x06 \x01(\x04R\vsubscribers\x12.\n" +
+	"\x13discussion_group_id\x18\a \x01(\fR\x11discussionGroupId\x12+\n" +
+	"\x11discussion_invite\x18\b \x01(\tR\x10discussionInvite\x12 \n" +
+	"\fviewed_up_to\x18\t \x01(\fR\n" +
+	"viewedUpTo\x126\n" +
+	"\x05stats\x18\n" +
+	" \x03(\v2 .aether.wire.v1.ChannelPostStatsR\x05stats\x12\x0e\n" +
+	"\x02ts\x18\v \x01(\x04R\x02ts\"c\n" +
+	"\x04Type\x12\x14\n" +
+	"\x10TYPE_UNSPECIFIED\x10\x00\x12\r\n" +
+	"\tSUBSCRIBE\x10\x01\x12\x0e\n" +
+	"\n" +
+	"SUBSCRIBED\x10\x02\x12\x0f\n" +
+	"\vUNSUBSCRIBE\x10\x03\x12\n" +
+	"\n" +
+	"\x06VIEWED\x10\x04\x12\t\n" +
+	"\x05STATS\x10\x05\"\xa7\x01\n" +
+	"\x10ChannelPostStats\x12\x17\n" +
+	"\apost_id\x18\x01 \x01(\fR\x06postId\x12\x14\n" +
+	"\x05views\x18\x02 \x01(\rR\x05views\x12;\n" +
+	"\treactions\x18\x03 \x03(\v2\x1d.aether.wire.v1.ReactionCountR\treactions\x12'\n" +
+	"\x0fdiscussion_root\x18\x04 \x01(\fR\x0ediscussionRoot\";\n" +
+	"\rReactionCount\x12\x14\n" +
+	"\x05emoji\x18\x01 \x01(\tR\x05emoji\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\rR\x05count\"\x8e\x02\n" +
 	"\x0ePresenceUpdate\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\fR\x06userId\x12:\n" +
 	"\x05state\x18\x02 \x01(\x0e2$.aether.wire.v1.PresenceUpdate.StateR\x05state\x12\x17\n" +
@@ -6103,8 +6458,8 @@ func file_aether_wire_proto_rawDescGZIP() []byte {
 	return file_aether_wire_proto_rawDescData
 }
 
-var file_aether_wire_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
-var file_aether_wire_proto_msgTypes = make([]protoimpl.MessageInfo, 54)
+var file_aether_wire_proto_enumTypes = make([]protoimpl.EnumInfo, 14)
+var file_aether_wire_proto_msgTypes = make([]protoimpl.MessageInfo, 57)
 var file_aether_wire_proto_goTypes = []any{
 	(ServerError_Code)(0),                     // 0: aether.wire.v1.ServerError.Code
 	(EncryptedMessage_Type)(0),                // 1: aether.wire.v1.EncryptedMessage.Type
@@ -6116,149 +6471,157 @@ var file_aether_wire_proto_goTypes = []any{
 	(AckBatch_Kind)(0),                        // 7: aether.wire.v1.AckBatch.Kind
 	(GroupEvent_Type)(0),                      // 8: aether.wire.v1.GroupEvent.Type
 	(GroupEvent_Role)(0),                      // 9: aether.wire.v1.GroupEvent.Role
-	(PresenceUpdate_State)(0),                 // 10: aether.wire.v1.PresenceUpdate.State
-	(StoryFrame_Audience)(0),                  // 11: aether.wire.v1.StoryFrame.Audience
-	(CallSignal_HangupDetail_Reason)(0),       // 12: aether.wire.v1.CallSignal.HangupDetail.Reason
-	(*ClientFrame)(nil),                       // 13: aether.wire.v1.ClientFrame
-	(*ServerFrame)(nil),                       // 14: aether.wire.v1.ServerFrame
-	(*Ping)(nil),                              // 15: aether.wire.v1.Ping
-	(*Pong)(nil),                              // 16: aether.wire.v1.Pong
-	(*ServerReceipt)(nil),                     // 17: aether.wire.v1.ServerReceipt
-	(*ServerError)(nil),                       // 18: aether.wire.v1.ServerError
-	(*EncryptedMessage)(nil),                  // 19: aether.wire.v1.EncryptedMessage
-	(*Content)(nil),                           // 20: aether.wire.v1.Content
-	(*Reply)(nil),                             // 21: aether.wire.v1.Reply
-	(*Mention)(nil),                           // 22: aether.wire.v1.Mention
-	(*Reaction)(nil),                          // 23: aether.wire.v1.Reaction
-	(*Edit)(nil),                              // 24: aether.wire.v1.Edit
-	(*Revoke)(nil),                            // 25: aether.wire.v1.Revoke
-	(*Poll)(nil),                              // 26: aether.wire.v1.Poll
-	(*Pin)(nil),                               // 27: aether.wire.v1.Pin
-	(*SelfSync)(nil),                          // 28: aether.wire.v1.SelfSync
-	(*PollVote)(nil),                          // 29: aether.wire.v1.PollVote
-	(*ChecklistOp)(nil),                       // 30: aether.wire.v1.ChecklistOp
-	(*Location)(nil),                          // 31: aether.wire.v1.Location
-	(*ContactCard)(nil),                       // 32: aether.wire.v1.ContactCard
-	(*CalendarInvite)(nil),                    // 33: aether.wire.v1.CalendarInvite
-	(*LinkPreview)(nil),                       // 34: aether.wire.v1.LinkPreview
-	(*MediaAttachment)(nil),                   // 35: aether.wire.v1.MediaAttachment
-	(*MicroPreviewRef)(nil),                   // 36: aether.wire.v1.MicroPreviewRef
-	(*AckBatch)(nil),                          // 37: aether.wire.v1.AckBatch
-	(*SyncCursor)(nil),                        // 38: aether.wire.v1.SyncCursor
-	(*SignedPreKey)(nil),                      // 39: aether.wire.v1.SignedPreKey
-	(*OneTimePreKey)(nil),                     // 40: aether.wire.v1.OneTimePreKey
-	(*PqPreKey)(nil),                          // 41: aether.wire.v1.PqPreKey
-	(*PreKeyBundle)(nil),                      // 42: aether.wire.v1.PreKeyBundle
-	(*PreKeyBundles)(nil),                     // 43: aether.wire.v1.PreKeyBundles
-	(*PreKeyBundleRequest)(nil),               // 44: aether.wire.v1.PreKeyBundleRequest
-	(*PreKeyUpload)(nil),                      // 45: aether.wire.v1.PreKeyUpload
-	(*GroupEvent)(nil),                        // 46: aether.wire.v1.GroupEvent
-	(*PresenceUpdate)(nil),                    // 47: aether.wire.v1.PresenceUpdate
-	(*StoryFrame)(nil),                        // 48: aether.wire.v1.StoryFrame
-	(*StoryContent)(nil),                      // 49: aether.wire.v1.StoryContent
-	(*CallSignal)(nil),                        // 50: aether.wire.v1.CallSignal
-	(*TurnCredentials)(nil),                   // 51: aether.wire.v1.TurnCredentials
-	(*SelfSync_ChatRef)(nil),                  // 52: aether.wire.v1.SelfSync.ChatRef
-	(*SelfSync_ReadUpTo)(nil),                 // 53: aether.wire.v1.SelfSync.ReadUpTo
-	(*SelfSync_ChatState)(nil),                // 54: aether.wire.v1.SelfSync.ChatState
-	(*SelfSync_Star)(nil),                     // 55: aether.wire.v1.SelfSync.Star
-	(*SelfSync_DeleteForMe)(nil),              // 56: aether.wire.v1.SelfSync.DeleteForMe
-	(*SelfSync_Draft)(nil),                    // 57: aether.wire.v1.SelfSync.Draft
-	(*SelfSync_Folder)(nil),                   // 58: aether.wire.v1.SelfSync.Folder
-	(*CallSignal_SdpOffer)(nil),               // 59: aether.wire.v1.CallSignal.SdpOffer
-	(*CallSignal_SdpAnswer)(nil),              // 60: aether.wire.v1.CallSignal.SdpAnswer
-	(*CallSignal_IceCandidate)(nil),           // 61: aether.wire.v1.CallSignal.IceCandidate
-	(*CallSignal_IceCandidates)(nil),          // 62: aether.wire.v1.CallSignal.IceCandidates
-	(*CallSignal_IceRestartOffer)(nil),        // 63: aether.wire.v1.CallSignal.IceRestartOffer
-	(*CallSignal_HangupDetail)(nil),           // 64: aether.wire.v1.CallSignal.HangupDetail
-	(*CallSignal_TurnCredentialsRequest)(nil), // 65: aether.wire.v1.CallSignal.TurnCredentialsRequest
-	(*CallSignal_RingingNotice)(nil),          // 66: aether.wire.v1.CallSignal.RingingNotice
+	(ChannelEvent_Type)(0),                    // 10: aether.wire.v1.ChannelEvent.Type
+	(PresenceUpdate_State)(0),                 // 11: aether.wire.v1.PresenceUpdate.State
+	(StoryFrame_Audience)(0),                  // 12: aether.wire.v1.StoryFrame.Audience
+	(CallSignal_HangupDetail_Reason)(0),       // 13: aether.wire.v1.CallSignal.HangupDetail.Reason
+	(*ClientFrame)(nil),                       // 14: aether.wire.v1.ClientFrame
+	(*ServerFrame)(nil),                       // 15: aether.wire.v1.ServerFrame
+	(*Ping)(nil),                              // 16: aether.wire.v1.Ping
+	(*Pong)(nil),                              // 17: aether.wire.v1.Pong
+	(*ServerReceipt)(nil),                     // 18: aether.wire.v1.ServerReceipt
+	(*ServerError)(nil),                       // 19: aether.wire.v1.ServerError
+	(*EncryptedMessage)(nil),                  // 20: aether.wire.v1.EncryptedMessage
+	(*Content)(nil),                           // 21: aether.wire.v1.Content
+	(*Reply)(nil),                             // 22: aether.wire.v1.Reply
+	(*Mention)(nil),                           // 23: aether.wire.v1.Mention
+	(*Reaction)(nil),                          // 24: aether.wire.v1.Reaction
+	(*Edit)(nil),                              // 25: aether.wire.v1.Edit
+	(*Revoke)(nil),                            // 26: aether.wire.v1.Revoke
+	(*Poll)(nil),                              // 27: aether.wire.v1.Poll
+	(*Pin)(nil),                               // 28: aether.wire.v1.Pin
+	(*SelfSync)(nil),                          // 29: aether.wire.v1.SelfSync
+	(*PollVote)(nil),                          // 30: aether.wire.v1.PollVote
+	(*ChecklistOp)(nil),                       // 31: aether.wire.v1.ChecklistOp
+	(*Location)(nil),                          // 32: aether.wire.v1.Location
+	(*ContactCard)(nil),                       // 33: aether.wire.v1.ContactCard
+	(*CalendarInvite)(nil),                    // 34: aether.wire.v1.CalendarInvite
+	(*LinkPreview)(nil),                       // 35: aether.wire.v1.LinkPreview
+	(*MediaAttachment)(nil),                   // 36: aether.wire.v1.MediaAttachment
+	(*MicroPreviewRef)(nil),                   // 37: aether.wire.v1.MicroPreviewRef
+	(*AckBatch)(nil),                          // 38: aether.wire.v1.AckBatch
+	(*SyncCursor)(nil),                        // 39: aether.wire.v1.SyncCursor
+	(*SignedPreKey)(nil),                      // 40: aether.wire.v1.SignedPreKey
+	(*OneTimePreKey)(nil),                     // 41: aether.wire.v1.OneTimePreKey
+	(*PqPreKey)(nil),                          // 42: aether.wire.v1.PqPreKey
+	(*PreKeyBundle)(nil),                      // 43: aether.wire.v1.PreKeyBundle
+	(*PreKeyBundles)(nil),                     // 44: aether.wire.v1.PreKeyBundles
+	(*PreKeyBundleRequest)(nil),               // 45: aether.wire.v1.PreKeyBundleRequest
+	(*PreKeyUpload)(nil),                      // 46: aether.wire.v1.PreKeyUpload
+	(*GroupEvent)(nil),                        // 47: aether.wire.v1.GroupEvent
+	(*ChannelEvent)(nil),                      // 48: aether.wire.v1.ChannelEvent
+	(*ChannelPostStats)(nil),                  // 49: aether.wire.v1.ChannelPostStats
+	(*ReactionCount)(nil),                     // 50: aether.wire.v1.ReactionCount
+	(*PresenceUpdate)(nil),                    // 51: aether.wire.v1.PresenceUpdate
+	(*StoryFrame)(nil),                        // 52: aether.wire.v1.StoryFrame
+	(*StoryContent)(nil),                      // 53: aether.wire.v1.StoryContent
+	(*CallSignal)(nil),                        // 54: aether.wire.v1.CallSignal
+	(*TurnCredentials)(nil),                   // 55: aether.wire.v1.TurnCredentials
+	(*SelfSync_ChatRef)(nil),                  // 56: aether.wire.v1.SelfSync.ChatRef
+	(*SelfSync_ReadUpTo)(nil),                 // 57: aether.wire.v1.SelfSync.ReadUpTo
+	(*SelfSync_ChatState)(nil),                // 58: aether.wire.v1.SelfSync.ChatState
+	(*SelfSync_Star)(nil),                     // 59: aether.wire.v1.SelfSync.Star
+	(*SelfSync_DeleteForMe)(nil),              // 60: aether.wire.v1.SelfSync.DeleteForMe
+	(*SelfSync_Draft)(nil),                    // 61: aether.wire.v1.SelfSync.Draft
+	(*SelfSync_Folder)(nil),                   // 62: aether.wire.v1.SelfSync.Folder
+	(*CallSignal_SdpOffer)(nil),               // 63: aether.wire.v1.CallSignal.SdpOffer
+	(*CallSignal_SdpAnswer)(nil),              // 64: aether.wire.v1.CallSignal.SdpAnswer
+	(*CallSignal_IceCandidate)(nil),           // 65: aether.wire.v1.CallSignal.IceCandidate
+	(*CallSignal_IceCandidates)(nil),          // 66: aether.wire.v1.CallSignal.IceCandidates
+	(*CallSignal_IceRestartOffer)(nil),        // 67: aether.wire.v1.CallSignal.IceRestartOffer
+	(*CallSignal_HangupDetail)(nil),           // 68: aether.wire.v1.CallSignal.HangupDetail
+	(*CallSignal_TurnCredentialsRequest)(nil), // 69: aether.wire.v1.CallSignal.TurnCredentialsRequest
+	(*CallSignal_RingingNotice)(nil),          // 70: aether.wire.v1.CallSignal.RingingNotice
 }
 var file_aether_wire_proto_depIdxs = []int32{
-	19, // 0: aether.wire.v1.ClientFrame.send:type_name -> aether.wire.v1.EncryptedMessage
-	37, // 1: aether.wire.v1.ClientFrame.ack:type_name -> aether.wire.v1.AckBatch
-	47, // 2: aether.wire.v1.ClientFrame.presence:type_name -> aether.wire.v1.PresenceUpdate
-	50, // 3: aether.wire.v1.ClientFrame.call:type_name -> aether.wire.v1.CallSignal
-	38, // 4: aether.wire.v1.ClientFrame.sync:type_name -> aether.wire.v1.SyncCursor
-	46, // 5: aether.wire.v1.ClientFrame.group:type_name -> aether.wire.v1.GroupEvent
-	48, // 6: aether.wire.v1.ClientFrame.story:type_name -> aether.wire.v1.StoryFrame
-	15, // 7: aether.wire.v1.ClientFrame.ping:type_name -> aether.wire.v1.Ping
-	44, // 8: aether.wire.v1.ClientFrame.prekey_request:type_name -> aether.wire.v1.PreKeyBundleRequest
-	19, // 9: aether.wire.v1.ServerFrame.deliver:type_name -> aether.wire.v1.EncryptedMessage
-	37, // 10: aether.wire.v1.ServerFrame.ack:type_name -> aether.wire.v1.AckBatch
-	47, // 11: aether.wire.v1.ServerFrame.presence:type_name -> aether.wire.v1.PresenceUpdate
-	50, // 12: aether.wire.v1.ServerFrame.call:type_name -> aether.wire.v1.CallSignal
-	38, // 13: aether.wire.v1.ServerFrame.sync:type_name -> aether.wire.v1.SyncCursor
-	46, // 14: aether.wire.v1.ServerFrame.group:type_name -> aether.wire.v1.GroupEvent
-	48, // 15: aether.wire.v1.ServerFrame.story:type_name -> aether.wire.v1.StoryFrame
-	16, // 16: aether.wire.v1.ServerFrame.pong:type_name -> aether.wire.v1.Pong
-	42, // 17: aether.wire.v1.ServerFrame.prekey_bundle:type_name -> aether.wire.v1.PreKeyBundle
-	17, // 18: aether.wire.v1.ServerFrame.receipt:type_name -> aether.wire.v1.ServerReceipt
-	18, // 19: aether.wire.v1.ServerFrame.error:type_name -> aether.wire.v1.ServerError
+	20, // 0: aether.wire.v1.ClientFrame.send:type_name -> aether.wire.v1.EncryptedMessage
+	38, // 1: aether.wire.v1.ClientFrame.ack:type_name -> aether.wire.v1.AckBatch
+	51, // 2: aether.wire.v1.ClientFrame.presence:type_name -> aether.wire.v1.PresenceUpdate
+	54, // 3: aether.wire.v1.ClientFrame.call:type_name -> aether.wire.v1.CallSignal
+	39, // 4: aether.wire.v1.ClientFrame.sync:type_name -> aether.wire.v1.SyncCursor
+	47, // 5: aether.wire.v1.ClientFrame.group:type_name -> aether.wire.v1.GroupEvent
+	52, // 6: aether.wire.v1.ClientFrame.story:type_name -> aether.wire.v1.StoryFrame
+	16, // 7: aether.wire.v1.ClientFrame.ping:type_name -> aether.wire.v1.Ping
+	45, // 8: aether.wire.v1.ClientFrame.prekey_request:type_name -> aether.wire.v1.PreKeyBundleRequest
+	20, // 9: aether.wire.v1.ServerFrame.deliver:type_name -> aether.wire.v1.EncryptedMessage
+	38, // 10: aether.wire.v1.ServerFrame.ack:type_name -> aether.wire.v1.AckBatch
+	51, // 11: aether.wire.v1.ServerFrame.presence:type_name -> aether.wire.v1.PresenceUpdate
+	54, // 12: aether.wire.v1.ServerFrame.call:type_name -> aether.wire.v1.CallSignal
+	39, // 13: aether.wire.v1.ServerFrame.sync:type_name -> aether.wire.v1.SyncCursor
+	47, // 14: aether.wire.v1.ServerFrame.group:type_name -> aether.wire.v1.GroupEvent
+	52, // 15: aether.wire.v1.ServerFrame.story:type_name -> aether.wire.v1.StoryFrame
+	17, // 16: aether.wire.v1.ServerFrame.pong:type_name -> aether.wire.v1.Pong
+	43, // 17: aether.wire.v1.ServerFrame.prekey_bundle:type_name -> aether.wire.v1.PreKeyBundle
+	18, // 18: aether.wire.v1.ServerFrame.receipt:type_name -> aether.wire.v1.ServerReceipt
+	19, // 19: aether.wire.v1.ServerFrame.error:type_name -> aether.wire.v1.ServerError
 	0,  // 20: aether.wire.v1.ServerError.code:type_name -> aether.wire.v1.ServerError.Code
 	1,  // 21: aether.wire.v1.EncryptedMessage.type:type_name -> aether.wire.v1.EncryptedMessage.Type
-	21, // 22: aether.wire.v1.Content.reply:type_name -> aether.wire.v1.Reply
-	35, // 23: aether.wire.v1.Content.attachments:type_name -> aether.wire.v1.MediaAttachment
-	23, // 24: aether.wire.v1.Content.reaction:type_name -> aether.wire.v1.Reaction
-	24, // 25: aether.wire.v1.Content.edit:type_name -> aether.wire.v1.Edit
-	25, // 26: aether.wire.v1.Content.revoke:type_name -> aether.wire.v1.Revoke
-	26, // 27: aether.wire.v1.Content.poll:type_name -> aether.wire.v1.Poll
-	29, // 28: aether.wire.v1.Content.poll_vote:type_name -> aether.wire.v1.PollVote
-	30, // 29: aether.wire.v1.Content.checklist:type_name -> aether.wire.v1.ChecklistOp
-	31, // 30: aether.wire.v1.Content.location:type_name -> aether.wire.v1.Location
-	32, // 31: aether.wire.v1.Content.contact:type_name -> aether.wire.v1.ContactCard
-	22, // 32: aether.wire.v1.Content.mentions:type_name -> aether.wire.v1.Mention
-	34, // 33: aether.wire.v1.Content.link_preview:type_name -> aether.wire.v1.LinkPreview
-	27, // 34: aether.wire.v1.Content.pin:type_name -> aether.wire.v1.Pin
-	28, // 35: aether.wire.v1.Content.self_sync:type_name -> aether.wire.v1.SelfSync
-	46, // 36: aether.wire.v1.Content.group_event:type_name -> aether.wire.v1.GroupEvent
-	33, // 37: aether.wire.v1.Content.calendar:type_name -> aether.wire.v1.CalendarInvite
-	6,  // 38: aether.wire.v1.Reply.quoted_kind:type_name -> aether.wire.v1.MediaAttachment.Kind
-	22, // 39: aether.wire.v1.Edit.mentions:type_name -> aether.wire.v1.Mention
-	53, // 40: aether.wire.v1.SelfSync.read:type_name -> aether.wire.v1.SelfSync.ReadUpTo
-	54, // 41: aether.wire.v1.SelfSync.chat_state:type_name -> aether.wire.v1.SelfSync.ChatState
-	55, // 42: aether.wire.v1.SelfSync.star:type_name -> aether.wire.v1.SelfSync.Star
-	56, // 43: aether.wire.v1.SelfSync.delete_for_me:type_name -> aether.wire.v1.SelfSync.DeleteForMe
-	57, // 44: aether.wire.v1.SelfSync.draft:type_name -> aether.wire.v1.SelfSync.Draft
-	58, // 45: aether.wire.v1.SelfSync.folder:type_name -> aether.wire.v1.SelfSync.Folder
-	4,  // 46: aether.wire.v1.ChecklistOp.op:type_name -> aether.wire.v1.ChecklistOp.Op
-	5,  // 47: aether.wire.v1.CalendarInvite.rsvp:type_name -> aether.wire.v1.CalendarInvite.Rsvp
-	6,  // 48: aether.wire.v1.MediaAttachment.kind:type_name -> aether.wire.v1.MediaAttachment.Kind
-	36, // 49: aether.wire.v1.MediaAttachment.micro_preview:type_name -> aether.wire.v1.MicroPreviewRef
-	7,  // 50: aether.wire.v1.AckBatch.kind:type_name -> aether.wire.v1.AckBatch.Kind
-	39, // 51: aether.wire.v1.PreKeyBundle.signed_prekey:type_name -> aether.wire.v1.SignedPreKey
-	40, // 52: aether.wire.v1.PreKeyBundle.one_time_prekey:type_name -> aether.wire.v1.OneTimePreKey
-	41, // 53: aether.wire.v1.PreKeyBundle.pq_prekey:type_name -> aether.wire.v1.PqPreKey
-	42, // 54: aether.wire.v1.PreKeyBundles.bundles:type_name -> aether.wire.v1.PreKeyBundle
-	39, // 55: aether.wire.v1.PreKeyUpload.signed_prekey:type_name -> aether.wire.v1.SignedPreKey
-	40, // 56: aether.wire.v1.PreKeyUpload.one_time_prekeys:type_name -> aether.wire.v1.OneTimePreKey
-	41, // 57: aether.wire.v1.PreKeyUpload.pq_prekeys:type_name -> aether.wire.v1.PqPreKey
-	41, // 58: aether.wire.v1.PreKeyUpload.last_resort_pq_prekey:type_name -> aether.wire.v1.PqPreKey
-	8,  // 59: aether.wire.v1.GroupEvent.type:type_name -> aether.wire.v1.GroupEvent.Type
-	9,  // 60: aether.wire.v1.GroupEvent.role:type_name -> aether.wire.v1.GroupEvent.Role
-	10, // 61: aether.wire.v1.PresenceUpdate.state:type_name -> aether.wire.v1.PresenceUpdate.State
-	11, // 62: aether.wire.v1.StoryFrame.audience:type_name -> aether.wire.v1.StoryFrame.Audience
-	35, // 63: aether.wire.v1.StoryContent.media:type_name -> aether.wire.v1.MediaAttachment
-	22, // 64: aether.wire.v1.StoryContent.mentions:type_name -> aether.wire.v1.Mention
-	34, // 65: aether.wire.v1.StoryContent.link:type_name -> aether.wire.v1.LinkPreview
-	59, // 66: aether.wire.v1.CallSignal.offer:type_name -> aether.wire.v1.CallSignal.SdpOffer
-	60, // 67: aether.wire.v1.CallSignal.answer:type_name -> aether.wire.v1.CallSignal.SdpAnswer
-	62, // 68: aether.wire.v1.CallSignal.ice:type_name -> aether.wire.v1.CallSignal.IceCandidates
-	63, // 69: aether.wire.v1.CallSignal.ice_restart:type_name -> aether.wire.v1.CallSignal.IceRestartOffer
-	64, // 70: aether.wire.v1.CallSignal.hangup:type_name -> aether.wire.v1.CallSignal.HangupDetail
-	65, // 71: aether.wire.v1.CallSignal.turn_request:type_name -> aether.wire.v1.CallSignal.TurnCredentialsRequest
-	51, // 72: aether.wire.v1.CallSignal.turn_credentials:type_name -> aether.wire.v1.TurnCredentials
-	66, // 73: aether.wire.v1.CallSignal.ringing:type_name -> aether.wire.v1.CallSignal.RingingNotice
-	52, // 74: aether.wire.v1.SelfSync.ReadUpTo.chat:type_name -> aether.wire.v1.SelfSync.ChatRef
-	52, // 75: aether.wire.v1.SelfSync.ChatState.chat:type_name -> aether.wire.v1.SelfSync.ChatRef
-	52, // 76: aether.wire.v1.SelfSync.Draft.chat:type_name -> aether.wire.v1.SelfSync.ChatRef
-	61, // 77: aether.wire.v1.CallSignal.IceCandidates.candidates:type_name -> aether.wire.v1.CallSignal.IceCandidate
-	12, // 78: aether.wire.v1.CallSignal.HangupDetail.reason:type_name -> aether.wire.v1.CallSignal.HangupDetail.Reason
-	79, // [79:79] is the sub-list for method output_type
-	79, // [79:79] is the sub-list for method input_type
-	79, // [79:79] is the sub-list for extension type_name
-	79, // [79:79] is the sub-list for extension extendee
-	0,  // [0:79] is the sub-list for field type_name
+	22, // 22: aether.wire.v1.Content.reply:type_name -> aether.wire.v1.Reply
+	36, // 23: aether.wire.v1.Content.attachments:type_name -> aether.wire.v1.MediaAttachment
+	24, // 24: aether.wire.v1.Content.reaction:type_name -> aether.wire.v1.Reaction
+	25, // 25: aether.wire.v1.Content.edit:type_name -> aether.wire.v1.Edit
+	26, // 26: aether.wire.v1.Content.revoke:type_name -> aether.wire.v1.Revoke
+	27, // 27: aether.wire.v1.Content.poll:type_name -> aether.wire.v1.Poll
+	30, // 28: aether.wire.v1.Content.poll_vote:type_name -> aether.wire.v1.PollVote
+	31, // 29: aether.wire.v1.Content.checklist:type_name -> aether.wire.v1.ChecklistOp
+	32, // 30: aether.wire.v1.Content.location:type_name -> aether.wire.v1.Location
+	33, // 31: aether.wire.v1.Content.contact:type_name -> aether.wire.v1.ContactCard
+	23, // 32: aether.wire.v1.Content.mentions:type_name -> aether.wire.v1.Mention
+	35, // 33: aether.wire.v1.Content.link_preview:type_name -> aether.wire.v1.LinkPreview
+	28, // 34: aether.wire.v1.Content.pin:type_name -> aether.wire.v1.Pin
+	29, // 35: aether.wire.v1.Content.self_sync:type_name -> aether.wire.v1.SelfSync
+	47, // 36: aether.wire.v1.Content.group_event:type_name -> aether.wire.v1.GroupEvent
+	34, // 37: aether.wire.v1.Content.calendar:type_name -> aether.wire.v1.CalendarInvite
+	48, // 38: aether.wire.v1.Content.channel:type_name -> aether.wire.v1.ChannelEvent
+	6,  // 39: aether.wire.v1.Reply.quoted_kind:type_name -> aether.wire.v1.MediaAttachment.Kind
+	23, // 40: aether.wire.v1.Edit.mentions:type_name -> aether.wire.v1.Mention
+	57, // 41: aether.wire.v1.SelfSync.read:type_name -> aether.wire.v1.SelfSync.ReadUpTo
+	58, // 42: aether.wire.v1.SelfSync.chat_state:type_name -> aether.wire.v1.SelfSync.ChatState
+	59, // 43: aether.wire.v1.SelfSync.star:type_name -> aether.wire.v1.SelfSync.Star
+	60, // 44: aether.wire.v1.SelfSync.delete_for_me:type_name -> aether.wire.v1.SelfSync.DeleteForMe
+	61, // 45: aether.wire.v1.SelfSync.draft:type_name -> aether.wire.v1.SelfSync.Draft
+	62, // 46: aether.wire.v1.SelfSync.folder:type_name -> aether.wire.v1.SelfSync.Folder
+	4,  // 47: aether.wire.v1.ChecklistOp.op:type_name -> aether.wire.v1.ChecklistOp.Op
+	5,  // 48: aether.wire.v1.CalendarInvite.rsvp:type_name -> aether.wire.v1.CalendarInvite.Rsvp
+	6,  // 49: aether.wire.v1.MediaAttachment.kind:type_name -> aether.wire.v1.MediaAttachment.Kind
+	37, // 50: aether.wire.v1.MediaAttachment.micro_preview:type_name -> aether.wire.v1.MicroPreviewRef
+	7,  // 51: aether.wire.v1.AckBatch.kind:type_name -> aether.wire.v1.AckBatch.Kind
+	40, // 52: aether.wire.v1.PreKeyBundle.signed_prekey:type_name -> aether.wire.v1.SignedPreKey
+	41, // 53: aether.wire.v1.PreKeyBundle.one_time_prekey:type_name -> aether.wire.v1.OneTimePreKey
+	42, // 54: aether.wire.v1.PreKeyBundle.pq_prekey:type_name -> aether.wire.v1.PqPreKey
+	43, // 55: aether.wire.v1.PreKeyBundles.bundles:type_name -> aether.wire.v1.PreKeyBundle
+	40, // 56: aether.wire.v1.PreKeyUpload.signed_prekey:type_name -> aether.wire.v1.SignedPreKey
+	41, // 57: aether.wire.v1.PreKeyUpload.one_time_prekeys:type_name -> aether.wire.v1.OneTimePreKey
+	42, // 58: aether.wire.v1.PreKeyUpload.pq_prekeys:type_name -> aether.wire.v1.PqPreKey
+	42, // 59: aether.wire.v1.PreKeyUpload.last_resort_pq_prekey:type_name -> aether.wire.v1.PqPreKey
+	8,  // 60: aether.wire.v1.GroupEvent.type:type_name -> aether.wire.v1.GroupEvent.Type
+	9,  // 61: aether.wire.v1.GroupEvent.role:type_name -> aether.wire.v1.GroupEvent.Role
+	10, // 62: aether.wire.v1.ChannelEvent.type:type_name -> aether.wire.v1.ChannelEvent.Type
+	49, // 63: aether.wire.v1.ChannelEvent.stats:type_name -> aether.wire.v1.ChannelPostStats
+	50, // 64: aether.wire.v1.ChannelPostStats.reactions:type_name -> aether.wire.v1.ReactionCount
+	11, // 65: aether.wire.v1.PresenceUpdate.state:type_name -> aether.wire.v1.PresenceUpdate.State
+	12, // 66: aether.wire.v1.StoryFrame.audience:type_name -> aether.wire.v1.StoryFrame.Audience
+	36, // 67: aether.wire.v1.StoryContent.media:type_name -> aether.wire.v1.MediaAttachment
+	23, // 68: aether.wire.v1.StoryContent.mentions:type_name -> aether.wire.v1.Mention
+	35, // 69: aether.wire.v1.StoryContent.link:type_name -> aether.wire.v1.LinkPreview
+	63, // 70: aether.wire.v1.CallSignal.offer:type_name -> aether.wire.v1.CallSignal.SdpOffer
+	64, // 71: aether.wire.v1.CallSignal.answer:type_name -> aether.wire.v1.CallSignal.SdpAnswer
+	66, // 72: aether.wire.v1.CallSignal.ice:type_name -> aether.wire.v1.CallSignal.IceCandidates
+	67, // 73: aether.wire.v1.CallSignal.ice_restart:type_name -> aether.wire.v1.CallSignal.IceRestartOffer
+	68, // 74: aether.wire.v1.CallSignal.hangup:type_name -> aether.wire.v1.CallSignal.HangupDetail
+	69, // 75: aether.wire.v1.CallSignal.turn_request:type_name -> aether.wire.v1.CallSignal.TurnCredentialsRequest
+	55, // 76: aether.wire.v1.CallSignal.turn_credentials:type_name -> aether.wire.v1.TurnCredentials
+	70, // 77: aether.wire.v1.CallSignal.ringing:type_name -> aether.wire.v1.CallSignal.RingingNotice
+	56, // 78: aether.wire.v1.SelfSync.ReadUpTo.chat:type_name -> aether.wire.v1.SelfSync.ChatRef
+	56, // 79: aether.wire.v1.SelfSync.ChatState.chat:type_name -> aether.wire.v1.SelfSync.ChatRef
+	56, // 80: aether.wire.v1.SelfSync.Draft.chat:type_name -> aether.wire.v1.SelfSync.ChatRef
+	65, // 81: aether.wire.v1.CallSignal.IceCandidates.candidates:type_name -> aether.wire.v1.CallSignal.IceCandidate
+	13, // 82: aether.wire.v1.CallSignal.HangupDetail.reason:type_name -> aether.wire.v1.CallSignal.HangupDetail.Reason
+	83, // [83:83] is the sub-list for method output_type
+	83, // [83:83] is the sub-list for method input_type
+	83, // [83:83] is the sub-list for extension type_name
+	83, // [83:83] is the sub-list for extension extendee
+	0,  // [0:83] is the sub-list for field type_name
 }
 
 func init() { file_aether_wire_proto_init() }
@@ -6298,7 +6661,7 @@ func file_aether_wire_proto_init() {
 		(*SelfSync_Draft_)(nil),
 		(*SelfSync_Folder_)(nil),
 	}
-	file_aether_wire_proto_msgTypes[37].OneofWrappers = []any{
+	file_aether_wire_proto_msgTypes[40].OneofWrappers = []any{
 		(*CallSignal_Offer)(nil),
 		(*CallSignal_Answer)(nil),
 		(*CallSignal_Ice)(nil),
@@ -6308,7 +6671,7 @@ func file_aether_wire_proto_init() {
 		(*CallSignal_TurnCredentials)(nil),
 		(*CallSignal_Ringing)(nil),
 	}
-	file_aether_wire_proto_msgTypes[39].OneofWrappers = []any{
+	file_aether_wire_proto_msgTypes[42].OneofWrappers = []any{
 		(*SelfSync_ChatRef_PeerUser)(nil),
 		(*SelfSync_ChatRef_GroupId)(nil),
 		(*SelfSync_ChatRef_NoteToSelf)(nil),
@@ -6318,8 +6681,8 @@ func file_aether_wire_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_aether_wire_proto_rawDesc), len(file_aether_wire_proto_rawDesc)),
-			NumEnums:      13,
-			NumMessages:   54,
+			NumEnums:      14,
+			NumMessages:   57,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

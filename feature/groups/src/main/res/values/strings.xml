@@ -140,4 +140,30 @@
     <string name="groups_community_description">What is it about?</string>
     <string name="groups_community_starter_topics">Starter topics</string>
     <string name="groups_community_members">Members</string>
+
+    <!-- Phase 114: broadcast channels -->
+    <plurals name="groups_channel_subscribers">
+        <item quantity="one">%s subscriber</item>
+        <item quantity="other">%s subscribers</item>
+    </plurals>
+    <plurals name="groups_channel_views">
+        <item quantity="one">%s view</item>
+        <item quantity="other">%s views</item>
+    </plurals>
+    <string name="groups_channel_subscribe">Subscribe</string>
+    <string name="groups_channel_unsubscribe">Unsubscribe</string>
+    <string name="groups_channel_pending">Waiting for the channel to confirm…</string>
+    <string name="groups_channel_unknown">This channel link is not valid.</string>
+    <string name="groups_channel_empty">No posts yet</string>
+    <string name="groups_channel_comments">Comments</string>
+    <string name="groups_channel_draft">Broadcast a message</string>
+    <string name="groups_channel_publish">Publish</string>
+    <string name="groups_channel_share">Share channel</string>
+    <string name="groups_channel_new">New channel</string>
+    <string name="groups_channel_name">Channel name</string>
+    <string name="groups_channel_description">Description</string>
+    <string name="groups_channel_handle">Handle (optional)</string>
+    <string name="groups_channel_discussion">Discussion group for comments</string>
+    <string name="groups_channel_discussion_hint">Each post becomes a comment thread subscribers can join.</string>
+    <string name="groups_channel_privacy">Subscribers can\'t see each other. Posts are end-to-end encrypted.</string>
 </resources>

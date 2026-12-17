@@ -30,7 +30,14 @@ import com.aether.core.proto.wire.ServerFrame
 import com.aether.core.proto.wire.content
 import com.aether.core.proto.wire.serverFrame
 import com.aether.core.proto.wire.serverReceipt
+import com.aether.core.sync.chat.ChatAddressing
+import com.aether.core.sync.chat.MessageDispatcher
+import com.aether.core.sync.chat.RoomMessageRepository
+import com.aether.core.sync.chat.ScheduledSendScheduler
+import com.aether.core.sync.chat.SecureFileShredder
+import com.aether.core.sync.crdt.CrdtOperationApplier
 import com.aether.core.sync.crdt.HybridLogicalClock
+import com.aether.core.sync.crdt.LocalOperations
 import com.aether.core.sync.fanout.GroupCryptoSession
 import com.aether.core.sync.fanout.SenderKeyDistributor
 import com.aether.core.sync.fanout.SenderKeyEnvelopeOpener
@@ -41,6 +48,9 @@ import com.aether.core.sync.inbound.Opened
 import com.aether.core.sync.inbound.SessionEnvelopeOpener
 import com.aether.core.sync.outbox.OutboxProcessor
 import com.aether.core.sync.outbox.SessionEnvelopeSealer
+import com.aether.core.sync.selfsync.AccountStateSync
+import com.aether.core.sync.selfsync.ChatRefs
+import com.aether.core.sync.testing.RecordingTimer
 import com.aether.core.sync.testing.TestTransactions
 import com.aether.core.sync.testing.inMemoryDatabase
 import java.io.File
@@ -231,6 +241,61 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
     )
     val communities = CommunityRepository(db.communityDao(), db.groupDao(), groups, ulids, clock, self)
     val invites = GroupInviteRepository(tx, db.groupDao(), db.userDao(), db.dbMetaDao(), groups, events, distributor, clock, self)
+    private val addressing = ChatAddressing(db.chatDao(), db.groupDao(), credentials)
+    private val dispatcher = MessageDispatcher(db.messageDao(), outbox, addressing, dispatchers)
+
+    val accountState = AccountStateSync(
+        tx,
+        hlc,
+        outbox,
+        db.chatDao(),
+        ChatRefs(db.chatDao(), db.groupDao()),
+        db.draftDao(),
+        db.starDao(),
+        db.folderDao(),
+    )
+
+    /** The real chat send path (permissions, Slow Mode, mentions) on this device. */
+    val messages = RoomMessageRepository(
+        transaction = tx,
+        messages = db.messageDao(),
+        chats = db.chatDao(),
+        reactions = db.reactionDao(),
+        stars = db.starDao(),
+        polls = db.pollDao(),
+        checklists = db.checklistDao(),
+        outbox = outbox,
+        outboxRows = db.outboxDao(),
+        operations = LocalOperations(tx, hlc, outbox, db.messageDao(), db.reactionDao(), db.pinDao()) { userId },
+        hlc = hlc,
+        addressing = addressing,
+        dispatcher = dispatcher,
+        scheduled = ScheduledSendScheduler(db.messageDao(), dispatcher, RecordingTimer(), clock, dispatchers),
+        accountState = accountState,
+        shredder = SecureFileShredder(dispatchers),
+        clock = clock,
+        dispatchers = dispatchers,
+        guard = GroupPostingPolicy(db.groupDao(), db.messageDao(), self),
+    )
+    val channels = ChannelRepository(
+        tx,
+        db.channelDao(),
+        db.groupDao(),
+        db.userDao(),
+        db.messageDao(),
+        db.reactionDao(),
+        db.dbMetaDao(),
+        outbox,
+        distributor,
+        messages,
+        groups,
+        invites,
+        ulids,
+        clock,
+        self,
+        scope,
+        statsDebounceMillis = Long.MAX_VALUE,
+    )
     var extraHandlers: Set<GroupEventHandler> = emptySet()
     val applier by lazy {
         GroupEventApplier(
@@ -248,9 +313,15 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
     }
     val inbound by lazy {
         PowerFeaturesInboundApplier(
-            ContentApplier(db.chatDao(), db.userDao(), db.messageDao(), polls = db.pollDao()) { userId },
+            ContentApplier(
+                db.chatDao(),
+                db.userDao(),
+                db.messageDao(),
+                CrdtOperationApplier(db.messageDao(), db.reactionDao(), db.pollDao(), db.checklistDao(), hlc, db.pinDao()),
+                polls = db.pollDao(),
+            ) { userId },
             applier,
-            listOf(GroupPostingInterceptor(db.groupDao())),
+            listOf(ChannelEventInterceptor(channels), GroupPostingInterceptor(db.groupDao())),
             listOf(EveryoneMentionFilter(db.groupDao())),
         )
     }

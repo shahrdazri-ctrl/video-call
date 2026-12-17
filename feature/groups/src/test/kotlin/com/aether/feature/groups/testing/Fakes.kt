@@ -3,6 +3,7 @@ package com.aether.feature.groups.testing
 import com.aether.core.database.model.GroupRole
 import com.aether.core.sync.groups.GroupAction
 import com.aether.core.sync.groups.SlowMode
+import com.aether.feature.groups.channel.ChannelActions
 import com.aether.feature.groups.community.CommunityActions
 import com.aether.feature.groups.community.CreateCommunityActions
 import com.aether.feature.groups.create.ContactUi
@@ -130,5 +131,33 @@ class RecordingCommunityActions : CommunityActions, CreateCommunityActions {
 
     override fun onCreate() {
         calls += "create"
+    }
+}
+
+class RecordingChannelActions : ChannelActions {
+    val calls = mutableListOf<String>()
+
+    override fun onSubscribe() {
+        calls += "subscribe"
+    }
+
+    override fun onUnsubscribe() {
+        calls += "unsubscribe"
+    }
+
+    override fun onDraft(text: String) {
+        calls += "draft:$text"
+    }
+
+    override fun onPublish() {
+        calls += "publish"
+    }
+
+    override fun onReact(postId: String, emoji: String) {
+        calls += "react:$postId:$emoji"
+    }
+
+    override fun onComments(postId: String) {
+        calls += "comments:$postId"
     }
 }

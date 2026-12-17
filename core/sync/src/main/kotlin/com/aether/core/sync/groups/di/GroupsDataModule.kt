@@ -8,14 +8,17 @@ import com.aether.core.crypto.group.SenderKeyStore
 import com.aether.core.crypto.identity.ProtocolAddress
 import com.aether.core.crypto.session.SessionManager
 import com.aether.core.database.DatabaseTransactionRunner
+import com.aether.core.database.dao.ChannelDao
 import com.aether.core.database.dao.ChatDao
 import com.aether.core.database.dao.CommunityDao
 import com.aether.core.database.dao.DbMetaDao
 import com.aether.core.database.dao.DeviceDao
 import com.aether.core.database.dao.GroupDao
 import com.aether.core.database.dao.MessageDao
+import com.aether.core.database.dao.ReactionDao
 import com.aether.core.database.dao.UserDao
 import com.aether.core.network.relay.DeviceCredentials
+import com.aether.core.sync.chat.MessageRepository
 import com.aether.core.sync.chat.OutgoingGuard
 import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.core.sync.fanout.GroupCryptoSession
@@ -24,6 +27,8 @@ import com.aether.core.sync.fanout.SenderKeyDistributor
 import com.aether.core.sync.fanout.SenderKeyPolicy
 import com.aether.core.sync.fanout.SenderKeyShareLedger
 import com.aether.core.sync.groups.AdminLogEventHandler
+import com.aether.core.sync.groups.ChannelEventInterceptor
+import com.aether.core.sync.groups.ChannelRepository
 import com.aether.core.sync.groups.CommunityRepository
 import com.aether.core.sync.groups.ContentFilter
 import com.aether.core.sync.groups.ContentInterceptor
@@ -155,6 +160,49 @@ abstract class GroupsDataModule {
         @Provides
         @IntoSet
         fun provideGroupInviteEventHandler(invites: GroupInviteRepository): GroupEventHandler = GroupInviteEventHandler(invites)
+
+        @Provides
+        @Singleton
+        @Suppress("LongParameterList") // One provider wiring the repository's collaborators; each is a distinct binding.
+        fun provideChannelRepository(
+            transaction: DatabaseTransactionRunner,
+            channels: ChannelDao,
+            groups: GroupDao,
+            users: UserDao,
+            messages: MessageDao,
+            reactions: ReactionDao,
+            meta: DbMetaDao,
+            outbox: OutboxProcessor,
+            distributor: SenderKeyDistributor,
+            posting: MessageRepository,
+            groupRepository: GroupRepository,
+            invites: GroupInviteRepository,
+            ulids: UlidGenerator,
+            clock: Clock,
+            self: SelfUserId,
+            @GroupsScope scope: CoroutineScope,
+        ): ChannelRepository = ChannelRepository(
+            transaction,
+            channels,
+            groups,
+            users,
+            messages,
+            reactions,
+            meta,
+            outbox,
+            distributor,
+            posting,
+            groupRepository,
+            invites,
+            ulids,
+            clock,
+            self,
+            scope,
+        )
+
+        @Provides
+        @IntoSet
+        fun provideChannelEventInterceptor(channels: ChannelRepository): ContentInterceptor = ChannelEventInterceptor(channels)
 
         @Provides
         @IntoSet

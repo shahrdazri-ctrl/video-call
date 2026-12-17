@@ -32,22 +32,31 @@ class SenderKeyFanOutSealer(
         if (targets.ready.isEmpty()) return if (users.isEmpty()) SealResult.Sealed(emptyList()) else SealResult.NoDevices
         val plaintext = compressor.encode(payload.content)
         val ciphertext = distributor.sealOnce(distribution, targets.ready, plaintext) ?: return SealResult.Deferred(SKDM_PENDING)
-        val envelope = encryptedMessage {
-            id = payload.envelopeId.toByteString()
-            recipient = distribution.toByteString()
-            type = EncryptedMessage.Type.SENDER_KEY
-            this.ciphertext = ByteString.copyFrom(ciphertext)
-            flags = payload.flags
-            groupId = (payload.groupId ?: distribution).toByteString()
-            groupEpoch = distributor.epoch(distribution).toInt()
-            deliverAt = payload.deliverAtMillis
-            fanoutRecipients = WireIds.packIds(targets.users.mapNotNull { Ulid.parseOrNull(it) })
+        val epoch = distributor.epoch(distribution).toInt()
+        val ids = targets.users.mapNotNull { Ulid.parseOrNull(it) }
+        // The relay copies one envelope to at most MAX_FANOUT accounts; larger audiences (broadcast channels) get the
+        // same ciphertext and message id in several envelopes.
+        val envelopes = ids.chunked(MAX_FANOUT).map { chunk ->
+            encryptedMessage {
+                id = payload.envelopeId.toByteString()
+                recipient = distribution.toByteString()
+                type = EncryptedMessage.Type.SENDER_KEY
+                this.ciphertext = ByteString.copyFrom(ciphertext)
+                flags = payload.flags
+                groupId = (payload.groupId ?: distribution).toByteString()
+                groupEpoch = epoch
+                deliverAt = payload.deliverAtMillis
+                fanoutRecipients = WireIds.packIds(chunk)
+            }
         }
-        return SealResult.Sealed(listOf(envelope))
+        return SealResult.Sealed(envelopes)
     }
 
     companion object {
         /** Outbox error code while Sender Key distributions are still unacknowledged. */
         const val SKDM_PENDING = "SKDM_PENDING"
+
+        /** Accounts per `fanout_recipients` list (the relay's limit). */
+        const val MAX_FANOUT = 1_024
     }
 }

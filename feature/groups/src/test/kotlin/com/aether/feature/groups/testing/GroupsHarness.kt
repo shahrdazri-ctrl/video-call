@@ -14,6 +14,9 @@ import com.aether.core.sync.groups.AdminAction
 import com.aether.core.sync.groups.GroupAction
 import com.aether.core.sync.groups.GroupPolicyFlags
 import com.aether.core.sync.groups.SlowMode
+import com.aether.feature.groups.channel.ChannelPostUi
+import com.aether.feature.groups.channel.ChannelUiState
+import com.aether.feature.groups.channel.ReactionChipUi
 import com.aether.feature.groups.common.GroupAvatarUi
 import com.aether.feature.groups.community.CommunityUiState
 import com.aether.feature.groups.community.CreateCommunityUiState
@@ -141,6 +144,36 @@ object GroupSamples {
         contacts = contacts.toImmutableList(),
         selected = contacts.take(2).map { it.userId }.toImmutableList(),
         topics = persistentListOf("General", "Events"),
+    )
+
+    fun channel(owner: Boolean = false, subscribed: Boolean = true) = ChannelUiState(
+        loading = false,
+        known = true,
+        name = "Daily Lisbon",
+        handle = "daily_lisbon",
+        description = "Tram times, events and the best pastéis",
+        subscribers = 12_480,
+        isOwner = owner,
+        subscribed = subscribed,
+        link = if (owner) "aether://channel/$GROUP_ID.${userId(0)}" else null,
+        posts = persistentListOf(
+            ChannelPostUi(
+                userId(30),
+                "Tram 28 is running again after the works on Rua da Graça.",
+                "12/17/26, 9:41 AM",
+                3_210,
+                persistentListOf(ReactionChipUi("\uD83D\uDD25", 214), ReactionChipUi("\uD83D\uDC4D", 87)),
+                hasComments = true,
+            ),
+            ChannelPostUi(
+                userId(31),
+                "Fado night at Tasca do Chico on Friday — doors at 21:00.",
+                "12/16/26, 6:03 PM",
+                5_877,
+                persistentListOf(),
+                hasComments = true,
+            ),
+        ),
     )
 
     fun header(role: GroupRole = GroupRole.OWNER, pending: Int = 0) = GroupHeaderUi(
