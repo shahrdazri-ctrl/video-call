@@ -300,4 +300,42 @@
     <string name="settings_notifications_in_app_sounds_summary">Play sounds for messages while Aether is open</string>
     <string name="settings_notifications_system">System notification settings</string>
     <string name="settings_notifications_system_summary">Permissions, badges and Do Not Disturb</string>
+
+    <!-- Storage and data (phase 173) -->
+    <string name="settings_storage_usage">Media on this device</string>
+    <string name="settings_storage_chart_description">Storage chart, %1$s of media in total</string>
+    <plurals name="settings_storage_files">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="settings_storage_other_chats">Other chats</string>
+    <string name="settings_storage_hidden_chat">Hidden chat</string>
+    <string name="settings_storage_cache_size">Temporary cache: %1$s</string>
+    <string name="settings_storage_cleanup">Free up space</string>
+    <string name="settings_storage_cleanup_footer">Messages are never deleted. Removed media can be downloaded again while it is still available on the server.</string>
+    <string name="settings_storage_clean_large">Clean files larger than 5 MB</string>
+    <string name="settings_storage_clear_cache">Clear media cache, keep text</string>
+    <string name="settings_storage_working">Cleaning…</string>
+    <plurals name="settings_storage_freed">
+        <item quantity="one">Freed %1$s from %2$d file</item>
+        <item quantity="other">Freed %1$s from %2$d files</item>
+    </plurals>
+    <string name="settings_storage_failed">Cleanup could not finish. Try again.</string>
+    <string name="settings_storage_savings">Compression savings</string>
+    <string name="settings_storage_savings_footer">%1$s never had to travel over your network.</string>
+    <string name="settings_storage_period_week">Last 7 days</string>
+    <string name="settings_storage_period_month">Last 30 days</string>
+    <string name="settings_storage_period_year">Last 12 months</string>
+    <string name="settings_storage_codec_zstd">Messages and sync (Zstd)</string>
+    <string name="settings_storage_codec_thumbhash">Media previews (ThumbHash)</string>
+    <string name="settings_storage_codec_opus">Calls (Opus)</string>
+    <string name="settings_storage_saved_detail">Saved %1$s · %2$d%%</string>
+    <string name="settings_storage_by_chat">Storage by chat</string>
+    <string name="settings_storage_empty">No downloaded media yet</string>
+    <string name="settings_storage_chat_summary">%1$s · %2$s</string>
+    <string name="settings_storage_confirm_chat_title">Clear media in %1$s?</string>
+    <string name="settings_storage_confirm_chat_body">%1$s of downloaded photos, videos and files will be removed from this device. Messages stay.</string>
+    <string name="settings_storage_confirm_large_body">Every downloaded file larger than 5 MB will be removed from this device. Messages stay.</string>
+    <string name="settings_storage_confirm_cache_body">All downloaded media and temporary files will be removed from this device. Every message and its text stays.</string>
+    <string name="settings_storage_confirm_delete">Remove</string>
 </resources>

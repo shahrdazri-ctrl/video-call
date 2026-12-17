@@ -9,6 +9,7 @@ import com.aether.feature.settings.notifications.NotificationStudioRoute
 import com.aether.feature.settings.privacy.PrivacyDashboardRoute
 import com.aether.feature.settings.root.SettingsRootRoute
 import com.aether.feature.settings.security.SecurityCenterRoute
+import com.aether.feature.settings.storage.StorageDashboardRoute
 import com.aether.feature.settings.theme.ThemeStudioRoute
 
 /**
@@ -33,5 +34,8 @@ fun NavGraphBuilder.settingsGraph(navigator: AetherNavigator) {
     }
     composable<AetherDestination.Notifications> {
         NotificationStudioRoute(onBack = navigator::back)
+    }
+    composable<AetherDestination.StorageAndData> {
+        StorageDashboardRoute(onBack = navigator::back)
     }
 }
