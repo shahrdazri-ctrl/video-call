@@ -1,0 +1,104 @@
+package com.aether.feature.chat.media
+
+import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.aether.core.common.id.Ulid
+import com.aether.core.database.model.AttachmentKind
+import com.aether.core.designsystem.audio.PlaybackSpeed
+import com.aether.core.media.playback.AetherMediaDataSource
+import com.aether.core.media.playback.VoicePlaybackController
+import com.aether.core.media.playback.VoicePlaybackState
+import com.aether.core.media.playback.VoiceTrack
+import com.aether.core.media.thumbnail.ThumbnailLoader
+import com.aether.core.media.transfer.download.EncryptedMediaUris
+import com.aether.core.media.transfer.download.MediaDownloadScheduler
+import com.aether.core.media.voice.RecordedVoiceNote
+import com.aether.core.media.voice.VoiceNoteRecorderController
+import com.aether.core.sync.chat.MessageRepository
+import com.aether.core.sync.chat.OutgoingContent
+import com.aether.core.sync.chat.PreparedAttachment
+import com.aether.core.sync.chat.SendOptions
+import com.aether.feature.chat.conversation.ConversationViewModel
+import com.aether.feature.chat.data.MediaUploads
+import com.aether.feature.chat.model.MessageUiModel
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.File
+import javax.inject.Inject
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Screen-scoped media services (Phases 091 / 093): voice-note playback with consecutive auto-play, encrypted
+ * streaming, thumbnails and downloads ([ChatMediaHost]), plus the composer's voice-note recorder. A finished note is
+ * stored as a queued media message and its upload starts at once; `PendingMediaReleaser` releases it to the outbox
+ * when the upload completes.
+ */
+@HiltViewModel
+class ChatMediaViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    val recorder: VoiceNoteRecorderController,
+    private val playback: VoicePlaybackController,
+    override val dataSourceFactory: AetherMediaDataSource.Factory,
+    override val thumbnails: ThumbnailLoader,
+    private val downloads: MediaDownloadScheduler,
+    private val messages: MessageRepository,
+    private val uploads: MediaUploads,
+) : ViewModel(), ChatMediaHost {
+    private val chatId: Ulid = Ulid.parse(requireNotNull(savedStateHandle.get<String>(ConversationViewModel.ARG_CHAT_ID)))
+
+    override val voiceState: StateFlow<VoicePlaybackState> = playback.state
+
+    override fun playVoice(message: MessageUiModel, run: List<MessageUiModel>) {
+        val tracks = run.mapNotNull { m ->
+            val a = m.attachments.firstOrNull() ?: return@mapNotNull null
+            VoiceTrack(
+                key = m.id,
+                uri = uriOf(a.id, a.localPath),
+                durationMs = a.durationMs,
+                senderLabel = m.senderName.orEmpty(),
+                waveform = a.waveform,
+            )
+        }
+        if (tracks.isNotEmpty()) playback.play(tracks, message.id)
+    }
+
+    override fun togglePlayPause() = playback.togglePlayPause()
+
+    override fun seekVoice(fraction: Float) = playback.seekTo(fraction)
+
+    override fun setSpeed(speed: PlaybackSpeed) = playback.setSpeed(speed)
+
+    override fun download(attachmentId: String) {
+        Ulid.parseOrNull(attachmentId)?.let { downloads.enqueue(it) }
+    }
+
+    override fun uriOf(attachmentId: String, localPath: String?): Uri =
+        localPath?.let { Uri.fromFile(File(it)) } ?: EncryptedMediaUris.forAttachment(Ulid.parse(attachmentId))
+
+    /** Sends a recorded voice note, optionally as a reply or inside a thread. */
+    fun sendVoiceNote(note: RecordedVoiceNote, replyTo: String?, threadRootId: String? = null) {
+        viewModelScope.launch {
+            val attachment = PreparedAttachment(
+                kind = AttachmentKind.VOICE_NOTE,
+                mimeType = note.mimeType,
+                localPath = note.file.absolutePath,
+                sizeBytes = note.file.length(),
+                durationMs = note.durationMs,
+                waveform = note.waveform,
+            )
+            val options = SendOptions(
+                replyToMessageId = replyTo?.let(Ulid::parseOrNull),
+                threadRootId = threadRootId?.let(Ulid::parseOrNull),
+            )
+            val result = messages.send(chatId, OutgoingContent.Media(listOf(attachment)), options)
+            uploads.enqueue(result.pendingUploads)
+        }
+    }
+
+    override fun onCleared() {
+        playback.release()
+        recorder.release()
+    }
+}
