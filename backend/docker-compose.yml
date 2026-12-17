@@ -1,0 +1,170 @@
+# Aether companion backend (Phase 007): PostgreSQL 16, Redis 7 (Streams + Pub/Sub), MinIO (S3 chunk store),
+# Coturn (STUN/TURN, TURN-TLS on 443), LiveKit SFU and the Go gateway.
+#
+#   docker compose up -d --build
+#   AETHER_IT=1 go test ./...        # integration tests against this stack
+#
+# Every secret below is a development default; override via environment or an untracked .env file.
+name: aether
+
+x-dev-secrets:
+  turn-secret: &turn-secret ${AETHER_TURN_SECRET:-dev-turn-secret-change-me}
+  livekit-key: &livekit-key ${AETHER_LIVEKIT_API_KEY:-aether-dev}
+  livekit-secret: &livekit-secret ${AETHER_LIVEKIT_API_SECRET:-dev-livekit-secret-change-me-0123456789}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${AETHER_PG_USER:-aether}
+      POSTGRES_PASSWORD: ${AETHER_PG_PASSWORD:-aether-dev}
+      POSTGRES_DB: ${AETHER_PG_DB:-aether}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1000"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${AETHER_S3_ACCESS_KEY:-aether}
+      MINIO_ROOT_PASSWORD: ${AETHER_S3_SECRET_KEY:-aether-dev-secret}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Creates the chunk bucket once MinIO is up.
+  minio-init:
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      S3_USER: ${AETHER_S3_ACCESS_KEY:-aether}
+      S3_PASS: ${AETHER_S3_SECRET_KEY:-aether-dev-secret}
+      S3_BUCKET: ${AETHER_S3_BUCKET:-aether-media}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        mc alias set local http://minio:9000 "$$S3_USER" "$$S3_PASS" &&
+        mc mb --ignore-existing "local/$$S3_BUCKET" &&
+        mc anonymous set none "local/$$S3_BUCKET"
+    restart: "no"
+
+  # Self-signed TLS material for TURN-TLS (generated once into a named volume).
+  certs:
+    image: alpine/openssl:3.3.2
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ ! -s /certs/turn.crt ]; then
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 365 \
+            -subj "/CN=turn.aether.local" -addext "subjectAltName=DNS:turn.aether.local,DNS:localhost,DNS:coturn" \
+            -keyout /certs/turn.key -out /certs/turn.crt && chmod 0644 /certs/turn.key /certs/turn.crt
+        fi
+    volumes:
+      - turncerts:/certs
+    restart: "no"
+
+  coturn:
+    image: coturn/coturn:4.6.3
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+    command:
+      - "-c"
+      - "/etc/coturn/turnserver.conf"
+      - "--static-auth-secret"
+      - *turn-secret
+      - "--external-ip"
+      - ${AETHER_TURN_EXTERNAL_IP:-127.0.0.1}
+    cap_add:
+      - NET_BIND_SERVICE
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "443:443/tcp"
+      - "49160-49200:49160-49200/udp"
+    volumes:
+      - ./coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - turncerts:/certs:ro
+
+  livekit:
+    image: livekit/livekit-server:v1.8.4
+    command: ["--config", "/etc/livekit.yaml"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      LIVEKIT_KEYS: "${AETHER_LIVEKIT_API_KEY:-aether-dev}: ${AETHER_LIVEKIT_API_SECRET:-dev-livekit-secret-change-me-0123456789}"
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "50000-50060:50000-50060/udp"
+    volumes:
+      - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: aether/gateway:dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      AETHER_HTTP_ADDR: ":8443"
+      AETHER_PUBLIC_URL: ${AETHER_PUBLIC_URL:-https://localhost:8443}
+      AETHER_DATABASE_URL: postgres://${AETHER_PG_USER:-aether}:${AETHER_PG_PASSWORD:-aether-dev}@postgres:5432/${AETHER_PG_DB:-aether}?sslmode=disable
+      AETHER_REDIS_ADDR: redis:6379
+      AETHER_S3_ENDPOINT: minio:9000
+      AETHER_S3_ACCESS_KEY: ${AETHER_S3_ACCESS_KEY:-aether}
+      AETHER_S3_SECRET_KEY: ${AETHER_S3_SECRET_KEY:-aether-dev-secret}
+      AETHER_S3_BUCKET: ${AETHER_S3_BUCKET:-aether-media}
+      AETHER_JWT_SEED: ${AETHER_JWT_SEED:-}
+      AETHER_URL_SIGNING_KEY: ${AETHER_URL_SIGNING_KEY:-}
+      AETHER_DEV_OTP: ${AETHER_DEV_OTP:-}
+      AETHER_TURN_SECRET: *turn-secret
+      AETHER_TURN_URIS: ${AETHER_TURN_URIS:-turn:localhost:3478?transport=udp,turn:localhost:3478?transport=tcp,turns:localhost:443?transport=tcp}
+      AETHER_LIVEKIT_URL: ${AETHER_LIVEKIT_URL:-ws://localhost:7880}
+      AETHER_LIVEKIT_API_KEY: *livekit-key
+      AETHER_LIVEKIT_API_SECRET: *livekit-secret
+    ports:
+      - "8443:8443/tcp"
+      - "8443:8443/udp"
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:
+  turncerts:

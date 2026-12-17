@@ -1,4 +1,4 @@
-.PHONY: proto test vet it compose-config migrate
+.PHONY: proto test vet it compose-config build up down
 
 # Regenerate Go bindings for proto/aether_wire.proto (pinned protoc 25.5 + protoc-gen-go v1.36.6).
 proto:
@@ -16,3 +16,12 @@ it:
 
 compose-config:
 	docker compose config -q
+
+build:
+	CGO_ENABLED=0 go build -trimpath -o bin/gateway ./cmd/gateway
+
+up:
+	docker compose up -d --build
+
+down:
+	docker compose down
