@@ -15,6 +15,9 @@ import com.aether.feature.groups.community.CreateCommunityScreen
 import com.aether.feature.groups.create.CreateGroupScreen
 import com.aether.feature.groups.create.CreateGroupStep
 import com.aether.feature.groups.create.CreateGroupUiState
+import com.aether.feature.groups.export.ChatExportScreen
+import com.aether.feature.groups.export.ChatExportUiState
+import com.aether.feature.groups.export.ExportOutcome
 import com.aether.feature.groups.info.GroupInfoScreen
 import com.aether.feature.groups.info.GroupInfoUiState
 import com.aether.feature.groups.invite.GroupInviteScreen
@@ -33,6 +36,7 @@ import com.aether.feature.groups.testing.GroupsVariant
 import com.aether.feature.groups.testing.RecordingChannelActions
 import com.aether.feature.groups.testing.RecordingCommunityActions
 import com.aether.feature.groups.testing.RecordingCreateActions
+import com.aether.feature.groups.testing.RecordingExportActions
 import com.aether.feature.groups.testing.RecordingInfoActions
 import com.aether.feature.groups.testing.RecordingInviteActions
 import com.aether.feature.groups.testing.RecordingLocationActions
@@ -69,6 +73,7 @@ enum class GroupsScenario {
     CreateEvent,
     Event,
     ChatMute,
+    ChatExport,
 }
 
 /**
@@ -215,6 +220,11 @@ private fun Scenario(scenario: GroupsScenario) {
             RecordingMuteActions(),
             onBack = {},
             onCustomAlerts = {},
+        )
+        GroupsScenario.ChatExport -> ChatExportScreen(
+            ChatExportUiState(outcome = ExportOutcome.Done(messages = 1_284, mediaFiles = 37, skippedMedia = 2)),
+            RecordingExportActions(),
+            onBack = {},
         )
         GroupsScenario.CreateCommunity -> CreateCommunityScreen(
             GroupSamples.createCommunity(),

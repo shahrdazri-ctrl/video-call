@@ -309,4 +309,5 @@
     <!-- Row accessibility -->
     <string name="chat_exact_time_reveal">Show details</string>
     <string name="chat_selected_single">Selected</string>
+    <string name="chat_info_export">Export chat</string>
 </resources>

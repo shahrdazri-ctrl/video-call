@@ -1,6 +1,7 @@
 package com.aether.feature.groups.navigation
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -19,6 +20,7 @@ import com.aether.feature.groups.common.GroupsRow
 import com.aether.feature.groups.community.CommunityRoute
 import com.aether.feature.groups.community.CreateCommunityRoute
 import com.aether.feature.groups.create.CreateGroupRoute
+import com.aether.feature.groups.export.ChatExportRoute
 import com.aether.feature.groups.info.GroupHeaderUi
 import com.aether.feature.groups.info.GroupInfoNavigation
 import com.aether.feature.groups.info.GroupInfoRoute
@@ -81,6 +83,7 @@ fun NavGraphBuilder.groupsGraph(navigator: AetherNavigator) {
     composable<AetherDestination.ChatMute> {
         ChatMuteRoute(onBack = navigator::back, onCustomAlerts = { navigator.navigate(AetherDestination.Notifications) })
     }
+    composable<AetherDestination.ChatExport> { ChatExportRoute(onBack = navigator::back) }
     composable<AetherDestination.Community> {
         CommunityRoute(onBack = navigator::back, onOpenChat = { chatId -> navigator.navigate(AetherDestination.Chat(chatId)) })
     }
@@ -124,5 +127,11 @@ private fun GroupInfoPowerRows(header: GroupHeaderUi, navigator: AetherNavigator
         icon = Icons.Rounded.Notifications,
         onClick = { navigator.navigate(AetherDestination.ChatMute(header.id)) },
         modifier = Modifier.testTag("group-info-notifications"),
+    )
+    GroupsRow(
+        title = stringResource(R.string.groups_info_export),
+        icon = Icons.Rounded.IosShare,
+        onClick = { navigator.navigate(AetherDestination.ChatExport(header.id)) },
+        modifier = Modifier.testTag("group-info-export"),
     )
 }

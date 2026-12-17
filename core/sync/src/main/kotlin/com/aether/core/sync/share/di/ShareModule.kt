@@ -5,8 +5,11 @@ import com.aether.core.common.dispatchers.AetherDispatchers
 import com.aether.core.common.time.Clock
 import com.aether.core.database.dao.ChatDao
 import com.aether.core.database.dao.DbMetaDao
+import com.aether.core.database.dao.MessageDao
+import com.aether.core.database.dao.UserDao
 import com.aether.core.sync.chat.ChatAddressing
 import com.aether.core.sync.chat.MessageRepository
+import com.aether.core.sync.export.ChatExporter
 import com.aether.core.sync.groups.ContentInterceptor
 import com.aether.core.sync.groups.SelfUserId
 import com.aether.core.sync.outbox.OutboxProcessor
@@ -22,7 +25,7 @@ import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoSet
 import javax.inject.Singleton
 
-/** Phase 116 bindings: calendar invites/RSVPs and the device contact picker reader. */
+/** Phase 116/118 bindings: calendar invites/RSVPs, the device contact picker reader and chat export. */
 @Module
 @InstallIn(SingletonComponent::class)
 object ShareModule {
@@ -42,6 +45,18 @@ object ShareModule {
     @Provides
     @IntoSet
     fun provideCalendarRsvpInterceptor(repository: CalendarRepository): ContentInterceptor = CalendarRsvpInterceptor(repository)
+
+    @Provides
+    @Singleton
+    @Suppress("LongParameterList")
+    fun provideChatExporter(
+        @ApplicationContext context: Context,
+        chats: ChatDao,
+        messages: MessageDao,
+        users: UserDao,
+        clock: Clock,
+        dispatchers: AetherDispatchers,
+    ): ChatExporter = ChatExporter(chats, messages, users, { context.contentResolver }, clock, dispatchers)
 
     @Provides
     @Singleton

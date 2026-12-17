@@ -3,6 +3,7 @@ package com.aether.feature.groups.testing
 import android.net.Uri
 import com.aether.core.database.model.GroupRole
 import com.aether.core.sync.chat.MuteDuration
+import com.aether.core.sync.export.ExportFormat
 import com.aether.core.sync.groups.GroupAction
 import com.aether.core.sync.groups.SlowMode
 import com.aether.core.sync.location.LiveDuration
@@ -12,6 +13,7 @@ import com.aether.feature.groups.community.CommunityActions
 import com.aether.feature.groups.community.CreateCommunityActions
 import com.aether.feature.groups.create.ContactUi
 import com.aether.feature.groups.create.CreateGroupActions
+import com.aether.feature.groups.export.ChatExportActions
 import com.aether.feature.groups.info.GroupInfoActions
 import com.aether.feature.groups.info.GroupInfoNavigation
 import com.aether.feature.groups.info.MemberUi
@@ -276,5 +278,21 @@ class RecordingMuteActions : ChatMuteActions {
 
     override fun onMentionOverride(enabled: Boolean) {
         calls += "mentions:$enabled"
+    }
+}
+
+class RecordingExportActions : ChatExportActions {
+    val calls = mutableListOf<String>()
+
+    override fun onFormat(format: ExportFormat) {
+        calls += "format:${format.name}"
+    }
+
+    override fun onIncludeMedia(enabled: Boolean) {
+        calls += "media:$enabled"
+    }
+
+    override fun onExport() {
+        calls += "export"
     }
 }

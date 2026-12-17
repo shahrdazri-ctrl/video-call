@@ -81,6 +81,21 @@ abstract class MessageDao {
     )
     abstract fun pagingSource(chatId: Ulid): PagingSource<Int, MessageWithRelations>
 
+    /**
+     * One page of a chat for export (Phase 118), oldest first, keyset-paginated on (timestamp, local_id) so no single query
+     * materialises a large chat. Thread replies are included; scheduled (unsent) messages are not.
+     */
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM messages
+        WHERE chat_id = :chatId AND scheduled_at IS NULL
+            AND (timestamp > :after OR (timestamp = :after AND local_id > :afterLocalId))
+        ORDER BY timestamp ASC, local_id ASC LIMIT :limit
+        """,
+    )
+    abstract suspend fun exportPage(chatId: Ulid, after: Instant, afterLocalId: Long, limit: Int): List<MessageWithRelations>
+
     /** Replies of one thread, newest first. */
     @Transaction
     @Query(

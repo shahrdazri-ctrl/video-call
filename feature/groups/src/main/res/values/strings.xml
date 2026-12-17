@@ -233,4 +233,32 @@
     <string name="groups_mute_custom_alerts">Custom alerts</string>
     <string name="groups_mute_custom_alerts_hint">Pick a sound, vibration or light in Notification Studio</string>
     <string name="groups_info_notifications">Notifications</string>
+
+    <!-- Phase 118: chat export -->
+    <string name="groups_export_title">Export chat</string>
+    <string name="groups_export_format">Format</string>
+    <string name="groups_export_markdown">Markdown</string>
+    <string name="groups_export_markdown_hint">Plain text that opens anywhere</string>
+    <string name="groups_export_html">Web page</string>
+    <string name="groups_export_html_hint">A single HTML file for any browser</string>
+    <string name="groups_export_zip">Archive (ZIP)</string>
+    <string name="groups_export_zip_hint">Markdown, HTML and a portable JSON copy in one file</string>
+    <string name="groups_export_media">Include media</string>
+    <string name="groups_export_media_hint">Photos, videos and files saved on this phone. View-once media is never exported.</string>
+    <string name="groups_export_privacy">The export is not encrypted. Anyone with the file can read this chat.</string>
+    <string name="groups_export_action">Export…</string>
+    <string name="groups_export_failed">Couldn\'t write the export. Try another location.</string>
+    <plurals name="groups_export_done">
+        <item quantity="one">Exported %1$s message</item>
+        <item quantity="other">Exported %1$s messages</item>
+    </plurals>
+    <plurals name="groups_export_media_done">
+        <item quantity="one">%1$s media file included</item>
+        <item quantity="other">%1$s media files included</item>
+    </plurals>
+    <plurals name="groups_export_media_missing">
+        <item quantity="one">%1$s file wasn\'t on this phone and was left out</item>
+        <item quantity="other">%1$s files weren\'t on this phone and were left out</item>
+    </plurals>
+    <string name="groups_info_export">Export chat</string>
 </resources>

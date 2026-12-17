@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Security
@@ -337,6 +338,12 @@ private fun SettingsCards(
                 )
                 val timer = state.disappearingSeconds?.let(formatters::timer) ?: stringResource(R.string.chat_info_off)
                 SheetRow(Icons.Rounded.Timer, stringResource(R.string.chat_info_disappearing) + " · " + timer, onTimer, tag = "info-timer")
+                SheetRow(
+                    Icons.Rounded.IosShare,
+                    stringResource(R.string.chat_info_export),
+                    { onNavigate(AetherDestination.ChatExport(chatId)) },
+                    tag = "info-export",
+                )
             } else {
                 Text(
                     stringResource(R.string.chat_info_no_chat),
