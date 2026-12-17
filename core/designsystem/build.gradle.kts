@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.aether.android.library)
     alias(libs.plugins.aether.android.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -17,4 +18,6 @@ dependencies {
     implementation(libs.androidx.compose.material3.adaptive.layout)
     implementation(libs.androidx.compose.material3.adaptive.navigation)
     implementation(libs.androidx.window)
+    api(libs.androidx.datastore)
+    implementation(libs.kotlinx.serialization.json)
 }
