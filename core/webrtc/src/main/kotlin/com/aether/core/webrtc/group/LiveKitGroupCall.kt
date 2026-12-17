@@ -11,6 +11,7 @@ import com.aether.core.webrtc.e2ee.AetherFrameKeyProvider
 import com.aether.core.webrtc.e2ee.CallKeyDistributor
 import com.aether.core.webrtc.e2ee.CallKeyEnvelope
 import com.aether.core.webrtc.e2ee.CallMediaKeyRing
+import com.aether.core.webrtc.engine.CallAudioTaps
 import com.aether.core.webrtc.net.CallNetworkSignals
 import com.aether.core.webrtc.screenshare.ScreenCaptureGeometry
 import com.aether.core.webrtc.screenshare.ScreenShareRequest
@@ -79,6 +80,7 @@ class LiveKitGroupCall(
     private val network: CallNetworkSignals,
     private val noiseSuppression: NoiseSuppressionController,
     clock: Clock,
+    audioTaps: CallAudioTaps,
     dispatcher: CoroutineDispatcher,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -113,6 +115,10 @@ class LiveKitGroupCall(
         ),
         LiveKitOverrides(
             audioOptions = AudioOptions(
+                // Decoded room audio also feeds live captions (Phase 157).
+                javaAudioDeviceModuleCustomizer = { builder ->
+                    builder.setPlaybackSamplesReadyCallback { s -> audioTaps.onPlayback(s.sampleRate, s.channelCount, s.data) }
+                },
                 audioProcessorOptions = AudioProcessorOptions(capturePostProcessor = noiseSuppression.processor),
             ),
         ),

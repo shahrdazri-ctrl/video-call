@@ -7,6 +7,7 @@ import com.aether.core.common.time.Clock
 import com.aether.core.common.toHex
 import com.aether.core.webrtc.audio.ns.NoiseSuppressionController
 import com.aether.core.webrtc.e2ee.CallKeyDistributor
+import com.aether.core.webrtc.engine.CallAudioTaps
 import com.aether.core.webrtc.net.CallNetworkSignals
 import com.aether.core.webrtc.session.CallSessionController
 import com.aether.core.webrtc.session.LocalCallIdentity
@@ -32,6 +33,7 @@ class GroupCallManager @Inject constructor(
     private val noiseSuppression: NoiseSuppressionController,
     private val dispatchers: AetherDispatchers,
     private val clock: Clock,
+    private val audioTaps: CallAudioTaps,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.default)
     private val _active = MutableStateFlow<LiveKitGroupCall?>(null)
@@ -57,6 +59,7 @@ class GroupCallManager @Inject constructor(
             network = network,
             noiseSuppression = noiseSuppression,
             clock = clock,
+            audioTaps = audioTaps,
             dispatcher = dispatchers.default.limitedParallelism(1),
         )
         _active.value = call
