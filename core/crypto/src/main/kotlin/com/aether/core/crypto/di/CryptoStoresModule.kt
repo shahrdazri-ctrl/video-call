@@ -6,6 +6,8 @@ import com.aether.core.crypto.identity.PersistentIdentityStore
 import com.aether.core.crypto.identity.PersistentPreKeyStore
 import com.aether.core.crypto.identity.PreKeyStore
 import com.aether.core.crypto.keystore.SecureBlobStore
+import com.aether.core.crypto.prekey.PreKeyReplenisher
+import com.aether.core.crypto.prekey.PreKeyServerApi
 import com.aether.core.crypto.session.PersistentSessionStore
 import com.aether.core.crypto.session.SessionManager
 import com.aether.core.crypto.session.SessionStore
@@ -42,4 +44,15 @@ object CryptoStoresModule {
         clock: Clock,
         random: SecureRandom,
     ): SessionManager = SessionManager(identityStore, preKeyStore, sessionStore, clock, random)
+
+    /** Requires a [PreKeyServerApi] binding from the network layer. */
+    @Provides
+    @Singleton
+    fun providePreKeyReplenisher(
+        identityStore: IdentityStore,
+        preKeyStore: PreKeyStore,
+        api: PreKeyServerApi,
+        clock: Clock,
+        random: SecureRandom,
+    ): PreKeyReplenisher = PreKeyReplenisher(identityStore, preKeyStore, api, clock, random)
 }
