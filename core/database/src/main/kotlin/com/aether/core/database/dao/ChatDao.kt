@@ -1,0 +1,180 @@
+package com.aether.core.database.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Upsert
+import com.aether.core.common.id.Ulid
+import com.aether.core.database.entity.ChatEntity
+import com.aether.core.database.relation.ChatListItem
+import java.time.Instant
+import kotlinx.coroutines.flow.Flow
+
+/** Chat rows and the Home hub projections (pinned first, then most recent activity). */
+@Dao
+abstract class ChatDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    abstract suspend fun insert(chat: ChatEntity)
+
+    @Upsert
+    abstract suspend fun upsert(chat: ChatEntity)
+
+    @Query("SELECT * FROM chats WHERE id = :id")
+    abstract suspend fun get(id: Ulid): ChatEntity?
+
+    @Query("SELECT * FROM chats WHERE id = :id")
+    abstract fun observe(id: Ulid): Flow<ChatEntity?>
+
+    @Transaction
+    @Query("SELECT * FROM chats WHERE id = :id")
+    abstract fun observeListItem(id: Ulid): Flow<ChatListItem?>
+
+    @Query("SELECT * FROM chats WHERE type = 1 AND peer_user_id = :peerUserId")
+    abstract suspend fun findDirectChat(peerUserId: String): ChatEntity?
+
+    /** Returns the 1:1 chat with [peerUserId], creating it from [create] when absent (race-free). */
+    @Transaction
+    open suspend fun getOrCreateDirectChat(peerUserId: String, create: () -> ChatEntity): ChatEntity =
+        findDirectChat(peerUserId) ?: create().also {
+            require(it.peerUserId == peerUserId) { "created chat must target $peerUserId" }
+            insert(it)
+        }
+
+    /**
+     * Main chat list (or the Archive when [archived]); vault chats are included only when [includeLocked] (after
+     * biometric unlock).
+     */
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM chats
+        WHERE is_archived = :archived AND (:includeLocked OR is_locked = 0)
+        ORDER BY (pinned_at IS NULL), pinned_at DESC, COALESCE(last_message_at, created_at) DESC
+        """,
+    )
+    abstract fun observeChatList(archived: Boolean, includeLocked: Boolean): Flow<List<ChatListItem>>
+
+    /** Hidden Vault contents (Phase 054). */
+    @Transaction
+    @Query("SELECT * FROM chats WHERE is_locked = 1 ORDER BY COALESCE(last_message_at, created_at) DESC")
+    abstract fun observeVault(): Flow<List<ChatListItem>>
+
+    /**
+     * Chats of a smart folder. A chat is listed when it is explicitly added, or matches any include rule, and is
+     * neither explicitly excluded nor matching an exclude rule. Vault chats never appear in folders; archived chats
+     * only if the folder includes ARCHIVED. Bit values mirror [com.aether.core.database.entity.FolderRules]:
+     * CONTACTS=1, NON_CONTACTS=2, GROUPS=4, CHANNELS=8, MUTED=16, UNREAD=32, ARCHIVED=64.
+     */
+    @Transaction
+    @Query(
+        """
+        SELECT c.* FROM chats c JOIN chat_folders f ON f.id = :folderId
+        LEFT JOIN chat_folder_members fm ON fm.folder_id = f.id AND fm.chat_id = c.id
+        LEFT JOIN users u ON u.id = c.peer_user_id
+        WHERE c.is_locked = 0
+          AND (c.is_archived = 0 OR (f.include_rules & 64) != 0)
+          AND (fm.is_excluded IS NULL OR fm.is_excluded = 0)
+          AND (
+                fm.is_excluded = 0
+             OR ((f.include_rules & 1) != 0 AND c.type = 1 AND u.is_contact = 1)
+             OR ((f.include_rules & 2) != 0 AND c.type = 1 AND COALESCE(u.is_contact, 0) = 0)
+             OR ((f.include_rules & 4) != 0 AND c.type IN (2, 4))
+             OR ((f.include_rules & 8) != 0 AND c.type = 3)
+             OR ((f.include_rules & 16) != 0 AND c.muted_until IS NOT NULL AND c.muted_until > :now)
+             OR ((f.include_rules & 32) != 0 AND (c.unread_count > 0 OR c.is_marked_unread = 1))
+             OR ((f.include_rules & 64) != 0 AND c.is_archived = 1)
+          )
+          AND NOT (
+                ((f.exclude_rules & 1) != 0 AND c.type = 1 AND u.is_contact = 1)
+             OR ((f.exclude_rules & 2) != 0 AND c.type = 1 AND COALESCE(u.is_contact, 0) = 0)
+             OR ((f.exclude_rules & 4) != 0 AND c.type IN (2, 4))
+             OR ((f.exclude_rules & 8) != 0 AND c.type = 3)
+             OR ((f.exclude_rules & 16) != 0 AND c.muted_until IS NOT NULL AND c.muted_until > :now)
+             OR ((f.exclude_rules & 32) != 0 AND (c.unread_count > 0 OR c.is_marked_unread = 1))
+          )
+        ORDER BY (c.pinned_at IS NULL), c.pinned_at DESC, COALESCE(c.last_message_at, c.created_at) DESC
+        """,
+    )
+    abstract fun observeFolder(folderId: Ulid, now: Instant): Flow<List<ChatListItem>>
+
+    /** Badge total: unread chats that are neither muted, archived nor locked. */
+    @Query(
+        """
+        SELECT COALESCE(SUM(unread_count), 0) FROM chats
+        WHERE is_archived = 0 AND is_locked = 0 AND (muted_until IS NULL OR muted_until <= :now)
+        """,
+    )
+    abstract fun observeTotalUnread(now: Instant): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM chats WHERE is_archived = 1 AND is_locked = 0")
+    abstract fun observeArchivedCount(): Flow<Int>
+
+    // Multi-device state (LWW by HLC: a write only lands if it is newer than the last one applied).
+
+    @Query("UPDATE chats SET is_archived = :archived, updated_at = :at, hlc = :hlc WHERE id = :id AND hlc < :hlc")
+    abstract suspend fun setArchived(id: Ulid, archived: Boolean, at: Instant, hlc: Long): Int
+
+    @Query("UPDATE chats SET pinned_at = :pinnedAt, updated_at = :at, hlc = :hlc WHERE id = :id AND hlc < :hlc")
+    abstract suspend fun setPinned(id: Ulid, pinnedAt: Instant?, at: Instant, hlc: Long): Int
+
+    @Query(
+        """
+        UPDATE chats SET muted_until = :mutedUntil, mute_mentions_override = :notifyOnMentions, updated_at = :at, hlc = :hlc
+        WHERE id = :id AND hlc < :hlc
+        """,
+    )
+    abstract suspend fun setMuted(id: Ulid, mutedUntil: Instant?, notifyOnMentions: Boolean, at: Instant, hlc: Long): Int
+
+    @Query("UPDATE chats SET is_locked = :locked, updated_at = :at, hlc = :hlc WHERE id = :id AND hlc < :hlc")
+    abstract suspend fun setLocked(id: Ulid, locked: Boolean, at: Instant, hlc: Long): Int
+
+    @Query("UPDATE chats SET is_marked_unread = :markedUnread, updated_at = :at, hlc = :hlc WHERE id = :id AND hlc < :hlc")
+    abstract suspend fun setMarkedUnread(id: Ulid, markedUnread: Boolean, at: Instant, hlc: Long): Int
+
+    /** Clears unread counters up to [lastReadMessageId]. */
+    @Query(
+        """
+        UPDATE chats SET unread_count = 0, unread_mention_count = 0, is_marked_unread = 0,
+            last_read_message_id = :lastReadMessageId, last_read_at = :at, updated_at = :at, hlc = MAX(hlc, :hlc)
+        WHERE id = :id AND (last_read_at IS NULL OR last_read_at <= :at)
+        """,
+    )
+    abstract suspend fun markRead(id: Ulid, lastReadMessageId: Ulid?, at: Instant, hlc: Long): Int
+
+    @Query("UPDATE chats SET disappearing_timer_seconds = :seconds, updated_at = :at WHERE id = :id")
+    abstract suspend fun setDisappearingTimer(id: Ulid, seconds: Long?, at: Instant): Int
+
+    @Query("UPDATE chats SET is_screen_secure = :secure, updated_at = :at WHERE id = :id")
+    abstract suspend fun setScreenSecure(id: Ulid, secure: Boolean, at: Instant): Int
+
+    @Query("UPDATE chats SET theme_id = :themeId, wallpaper_id = :wallpaperId, updated_at = :at WHERE id = :id")
+    abstract suspend fun setAppearance(id: Ulid, themeId: String?, wallpaperId: String?, at: Instant): Int
+
+    @Query("UPDATE chats SET title = :title, updated_at = :at WHERE id = :id")
+    abstract suspend fun setTitle(id: Ulid, title: String?, at: Instant): Int
+
+    /** Deletes the chat and, through cascades, every message, attachment, draft, pin and outbox entry of it. */
+    @Query("DELETE FROM chats WHERE id = :id")
+    abstract suspend fun delete(id: Ulid): Int
+
+    /** Clear history: removes messages but keeps the chat row and its settings. */
+    @Transaction
+    open suspend fun clearHistory(id: Ulid, at: Instant) {
+        deleteMessagesOf(id)
+        resetSummary(id, at)
+    }
+
+    @Query("DELETE FROM messages WHERE chat_id = :id")
+    protected abstract suspend fun deleteMessagesOf(id: Ulid)
+
+    @Query(
+        """
+        UPDATE chats SET last_message_id = NULL, last_message_at = NULL, unread_count = 0, unread_mention_count = 0,
+            is_marked_unread = 0, updated_at = :at
+        WHERE id = :id
+        """,
+    )
+    protected abstract suspend fun resetSummary(id: Ulid, at: Instant)
+}
