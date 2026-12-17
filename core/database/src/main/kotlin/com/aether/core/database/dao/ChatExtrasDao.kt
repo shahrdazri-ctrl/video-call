@@ -12,6 +12,7 @@ import com.aether.core.database.entity.ChatFolderEntity
 import com.aether.core.database.entity.ChatFolderMemberEntity
 import com.aether.core.database.entity.DraftEntity
 import com.aether.core.database.entity.MessageReminderEntity
+import com.aether.core.database.entity.PinTombstoneEntity
 import com.aether.core.database.entity.PinnedMessageEntity
 import com.aether.core.database.entity.StarredMessageEntity
 import com.aether.core.database.relation.MessageWithRelations
@@ -48,6 +49,8 @@ abstract class PinDao {
     open suspend fun pin(pin: PinnedMessageEntity): List<Ulid> {
         val existing = get(pin.chatId, pin.messageId)
         if (existing != null && existing.hlc >= pin.hlc) return emptyList()
+        val tombstone = tombstoneOf(pin.chatId, pin.messageId)
+        if (tombstone != null && tombstone.hlc >= pin.hlc) return emptyList()
         upsert(pin)
         val evicted = overflow(pin.chatId, PinnedMessageEntity.MAX_PER_CHAT)
         if (evicted.isNotEmpty()) deletePins(pin.chatId, evicted)
@@ -55,7 +58,27 @@ abstract class PinDao {
     }
 
     @Query("DELETE FROM pinned_messages WHERE chat_id = :chatId AND message_id = :messageId AND hlc <= :hlc")
-    abstract suspend fun unpin(chatId: Ulid, messageId: Ulid, hlc: Long): Int
+    protected abstract suspend fun deletePin(chatId: Ulid, messageId: Ulid, hlc: Long): Int
+
+    @Query("SELECT EXISTS(SELECT 1 FROM pinned_messages WHERE chat_id = :chatId AND message_id = :messageId)")
+    abstract suspend fun isPinned(chatId: Ulid, messageId: Ulid): Boolean
+
+    @Query("SELECT * FROM pin_tombstones WHERE chat_id = :chatId AND message_id = :messageId")
+    abstract suspend fun tombstoneOf(chatId: Ulid, messageId: Ulid): PinTombstoneEntity?
+
+    @Upsert
+    protected abstract suspend fun upsertTombstone(tombstone: PinTombstoneEntity)
+
+    /** Unpins as of [hlc] (LWW): a newer pin survives; otherwise the pin is removed and a tombstone recorded. */
+    @Transaction
+    open suspend fun unpin(chatId: Ulid, messageId: Ulid, hlc: Long): Int {
+        val existing = get(chatId, messageId)
+        if (existing != null && existing.hlc > hlc) return 0
+        val deleted = deletePin(chatId, messageId, hlc)
+        val current = tombstoneOf(chatId, messageId)
+        if (current == null || current.hlc < hlc) upsertTombstone(PinTombstoneEntity(chatId, messageId, hlc))
+        return deleted
+    }
 }
 
 /** Starred messages and "remind me" triggers (Phase 097). */

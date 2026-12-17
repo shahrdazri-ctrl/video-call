@@ -1,7 +1,9 @@
 package com.aether.core.database.relation
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Relation
+import com.aether.core.common.id.Ulid
 import com.aether.core.database.entity.AttachmentEntity
 import com.aether.core.database.entity.ChecklistItemEntity
 import com.aether.core.database.entity.ContactCardEntity
@@ -16,6 +18,7 @@ import com.aether.core.database.entity.PollVoteEntity
 import com.aether.core.database.entity.ReactionEntity
 import com.aether.core.database.entity.StarredMessageEntity
 import com.aether.core.database.entity.UserEntity
+import java.time.Instant
 
 /**
  * Everything a chat bubble renders, loaded without N+1: Room resolves each `@Relation` with one batched
@@ -81,4 +84,11 @@ data class PinnedMessageWithMessage(
     @Embedded val pin: PinnedMessageEntity,
     @Relation(parentColumn = "message_id", entityColumn = "id")
     val message: MessageEntity,
+)
+
+/** One distinct replier of a thread (Phase 106). */
+data class ThreadParticipant(
+    @ColumnInfo(name = "root_id") val rootId: Ulid,
+    @ColumnInfo(name = "user_id") val userId: String,
+    @ColumnInfo(name = "last_reply_at") val lastReplyAt: Instant,
 )

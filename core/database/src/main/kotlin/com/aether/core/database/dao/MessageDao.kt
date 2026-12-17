@@ -22,6 +22,7 @@ import com.aether.core.database.model.MessageType
 import com.aether.core.database.relation.MessageBundle
 import com.aether.core.database.relation.MessageWithRelations
 import com.aether.core.database.relation.PurgeResult
+import com.aether.core.database.relation.ThreadParticipant
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
@@ -75,6 +76,17 @@ abstract class MessageDao {
         """,
     )
     abstract fun threadPagingSource(chatId: Ulid, rootId: Ulid): PagingSource<Int, MessageWithRelations>
+
+    /** Who replied in each thread of a chat (Phase 106), most recent repliers first, for the avatars on parent bubbles. */
+    @Query(
+        """
+        SELECT thread_root_id AS root_id, sender_user_id AS user_id, MAX(timestamp) AS last_reply_at FROM messages
+        WHERE chat_id = :chatId AND thread_root_id IS NOT NULL AND sender_user_id IS NOT NULL AND scheduled_at IS NULL
+        GROUP BY thread_root_id, sender_user_id
+        ORDER BY last_reply_at DESC
+        """,
+    )
+    abstract fun observeThreadParticipants(chatId: Ulid): Flow<List<ThreadParticipant>>
 
     /** Shared-media / docs / links / voice-notes tabs of the contact info drawer. */
     @Transaction

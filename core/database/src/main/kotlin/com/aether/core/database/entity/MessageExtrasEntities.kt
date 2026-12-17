@@ -153,3 +153,40 @@ data class ContactCardEntity(
     /** Set when the card resolves to an Aether account ("Message on Aether"). */
     @ColumnInfo(name = "aether_user_id") val aetherUserId: String? = null,
 )
+
+/**
+ * Removal marker for a user's reaction on a message (Phase 094, gap G6). Reactions are a last-writer-wins register per
+ * (message, reactor): a removal must survive as a tombstone so that an older "add" arriving later (multi-device,
+ * out-of-order mailbox delivery) does not resurrect the reaction. Only the newest removal per register is kept.
+ */
+@Entity(
+    tableName = "reaction_tombstones",
+    primaryKeys = ["message_id", "reactor_user_id"],
+    foreignKeys = [
+        ForeignKey(entity = MessageEntity::class, parentColumns = ["id"], childColumns = ["message_id"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+data class ReactionTombstoneEntity(
+    @ColumnInfo(name = "message_id") val messageId: Ulid,
+    @ColumnInfo(name = "reactor_user_id") val reactorUserId: String,
+    @ColumnInfo(name = "hlc") val hlc: Long,
+)
+
+/**
+ * Unpin marker (Phase 109, gap G5). Pins travel on the wire as LWW operations stamped with the sender's HLC; an unpin
+ * leaves this tombstone so a stale pin replayed later cannot bring the message back into the banner.
+ */
+@Entity(
+    tableName = "pin_tombstones",
+    primaryKeys = ["chat_id", "message_id"],
+    foreignKeys = [
+        ForeignKey(entity = ChatEntity::class, parentColumns = ["id"], childColumns = ["chat_id"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = MessageEntity::class, parentColumns = ["id"], childColumns = ["message_id"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index(value = ["message_id"])],
+)
+data class PinTombstoneEntity(
+    @ColumnInfo(name = "chat_id") val chatId: Ulid,
+    @ColumnInfo(name = "message_id") val messageId: Ulid,
+    @ColumnInfo(name = "hlc") val hlc: Long,
+)

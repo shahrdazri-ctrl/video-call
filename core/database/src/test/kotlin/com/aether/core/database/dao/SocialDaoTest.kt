@@ -143,6 +143,53 @@ class SocialDaoTest {
     }
 
     @Test
+    fun reactionRemovalLeavesTombstoneThatBeatsALateOlderAdd() = runTest {
+        val id = message()
+        val reactions = db.reactionDao()
+        assertTrue(reactions.react(ReactionEntity(id, "bob", "👍", data.now(), hlc = 10), exclusive = true))
+        assertEquals(1, reactions.remove(id, "bob", "👍", hlc = 20))
+        assertEquals(20L, reactions.tombstoneOf(id, "bob")?.hlc)
+        // An add stamped before the removal (e.g. delivered late by another device) must not resurrect it.
+        assertFalse(reactions.react(ReactionEntity(id, "bob", "👍", data.now(), hlc = 15), exclusive = true))
+        assertTrue(reactions.observeSummary(id, "me").first().isEmpty())
+        // A genuinely newer add wins over the tombstone.
+        assertTrue(reactions.react(ReactionEntity(id, "bob", "🎉", data.now(), hlc = 30), exclusive = true))
+        assertEquals(listOf("🎉"), reactions.observeForMessage(id).first().map { it.emoji })
+    }
+
+    @Test
+    fun removalArrivingBeforeItsAddStillWins() = runTest {
+        val id = message()
+        val reactions = db.reactionDao()
+        assertEquals(0, reactions.remove(id, "bob", "👍", hlc = 20))
+        assertFalse(reactions.react(ReactionEntity(id, "bob", "👍", data.now(), hlc = 10), exclusive = true))
+        assertTrue(reactions.observeForMessage(id).first().isEmpty())
+    }
+
+    @Test
+    fun staleRemovalDoesNotDeleteANewerReaction() = runTest {
+        val id = message()
+        val reactions = db.reactionDao()
+        reactions.react(ReactionEntity(id, "bob", "👍", data.now(), hlc = 30), exclusive = true)
+        assertEquals(0, reactions.remove(id, "bob", "👍", hlc = 20))
+        assertEquals(listOf("👍"), reactions.observeForMessage(id).first().map { it.emoji })
+    }
+
+    @Test
+    fun unpinTombstoneBeatsStalePinAndNewerPinWins() = runTest {
+        val pins = db.pinDao()
+        val id = message()
+        pins.pin(PinnedMessageEntity(chat.id, id, "alice", data.now(), hlc = 10))
+        assertEquals(1, pins.unpin(chat.id, id, hlc = 20))
+        assertTrue(pins.pin(PinnedMessageEntity(chat.id, id, "alice", data.now(), hlc = 15)).isEmpty())
+        assertTrue(pins.observePinned(chat.id).first().isEmpty())
+        pins.pin(PinnedMessageEntity(chat.id, id, "bob", data.now(), hlc = 25))
+        assertEquals(listOf(id), pins.observePinned(chat.id).first().map { it.message.id })
+        assertEquals(0, pins.unpin(chat.id, id, hlc = 22))
+        assertEquals(1, pins.observePinned(chat.id).first().size)
+    }
+
+    @Test
     fun exclusiveReactionsReplaceAndSummarise() = runTest {
         val id = message()
         val reactions = db.reactionDao()

@@ -52,11 +52,13 @@ import com.aether.core.database.entity.MessageFtsEntity
 import com.aether.core.database.entity.MessageLocationEntity
 import com.aether.core.database.entity.MessageReminderEntity
 import com.aether.core.database.entity.OutboxEntity
+import com.aether.core.database.entity.PinTombstoneEntity
 import com.aether.core.database.entity.PinnedMessageEntity
 import com.aether.core.database.entity.PollEntity
 import com.aether.core.database.entity.PollOptionEntity
 import com.aether.core.database.entity.PollVoteEntity
 import com.aether.core.database.entity.ReactionEntity
+import com.aether.core.database.entity.ReactionTombstoneEntity
 import com.aether.core.database.entity.ReadReceiptEntity
 import com.aether.core.database.entity.StarredMessageEntity
 import com.aether.core.database.entity.StoryAudienceMemberEntity
@@ -107,6 +109,8 @@ import com.aether.core.database.entity.UserEntity
         AttachmentChunkEntity::class,
         BandwidthUsageEntity::class,
         MessageFtsEntity::class,
+        ReactionTombstoneEntity::class,
+        PinTombstoneEntity::class,
     ],
     version = AetherDatabase.VERSION,
     exportSchema = true,
@@ -160,6 +164,6 @@ abstract class AetherDatabase : RoomDatabase() {
     abstract fun bandwidthDao(): BandwidthDao
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
     }
 }
