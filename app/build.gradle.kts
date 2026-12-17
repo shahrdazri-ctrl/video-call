@@ -68,4 +68,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.playServices.cronet)
     implementation(libs.kotlinx.coroutines.android)
+
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

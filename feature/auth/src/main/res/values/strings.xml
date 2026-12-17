@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Phase 081: cinematic onboarding -->
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_get_started">Get started</string>
+    <string name="onboarding_page_indicator">Page %1$d of %2$d</string>
+    <string name="onboarding_privacy_eyebrow">Private by design</string>
+    <string name="onboarding_privacy_title">Only you and the people you talk to can read it.</string>
+    <string name="onboarding_privacy_body">Every message, call and photo is end-to-end encrypted with post-quantum keys. Not even Aether can see your conversations.</string>
+    <string name="onboarding_speed_eyebrow">Fast on any network</string>
+    <string name="onboarding_speed_title">Built to stay instant, even on 2G.</string>
+    <string name="onboarding_speed_body">Compressed sync, 25-byte image previews and 6 kbps voice keep chats and calls flowing on weak signal.</string>
+    <string name="onboarding_craft_eyebrow">Crafted for you</string>
+    <string name="onboarding_craft_title">A messenger that feels as good as it works.</string>
+    <string name="onboarding_craft_body">Fluid 120 Hz motion, glass surfaces and themes you make your own. Sign up with your phone number or a passkey.</string>
+</resources>
