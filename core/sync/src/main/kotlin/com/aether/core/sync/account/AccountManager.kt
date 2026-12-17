@@ -1,0 +1,250 @@
+package com.aether.core.sync.account
+
+import com.aether.core.common.dispatchers.AetherDispatchers
+import com.aether.core.common.id.Ulid
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.common.time.Clock
+import com.aether.core.common.wipe
+import com.aether.core.crypto.identity.IdentityKeyPair
+import com.aether.core.crypto.identity.IdentityStore
+import com.aether.core.crypto.identity.LocalKeyBootstrapper
+import com.aether.core.crypto.identity.PreKeyStore
+import com.aether.core.crypto.prekey.PreKeyServerApi
+import com.aether.core.crypto.prekey.PreKeyUpload
+import com.aether.core.crypto.primitives.Ed25519
+import com.aether.core.database.dao.UserDao
+import com.aether.core.database.entity.UserEntity
+import com.aether.core.database.model.toImmutableBytes
+import java.io.IOException
+import java.security.SecureRandom
+import java.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * The account lifecycle for the onboarding/auth UI (Phase 019, backend phase 009):
+ *
+ * 1. **Phone**: [requestOtp] → SMS (or the dev OTP) → [verifyOtp].
+ * 2. **Passkey account**: [beginPasskeyRegistration] → Credential Manager create → [completePasskeyRegistration].
+ * 3. **Passkey recovery onto a new phone**: [beginPasskeyRecovery] → Credential Manager get → [completePasskeyRecovery].
+ *
+ * Every registration presents the crypto identity (Ed25519 signing key + the X25519 agreement key with its binding
+ * signature), a fresh per-device Ed25519 auth key and the registration id; the server answers with the account id
+ * and device id. The record is persisted (hardware-sealed) before anything else, then the initial prekey set
+ * (signed + 100 one-time X25519 + 100 ML-KEM-768 + last resort) is uploaded. A failed upload leaves
+ * [AccountState.Registered.preKeysPublished] false and [publishPreKeysIfNeeded] retries it (`AppRuntime` does on start).
+ *
+ * All work runs on [AetherDispatchers.default]/`io`; callers may invoke from the main thread.
+ */
+class AccountManager(
+    private val store: AccountStore,
+    private val api: HttpAccountApi,
+    private val identityStore: IdentityStore,
+    private val preKeyStore: PreKeyStore,
+    private val preKeyApi: PreKeyServerApi,
+    private val users: UserDao,
+    private val clock: Clock,
+    private val dispatchers: AetherDispatchers,
+    private val random: SecureRandom,
+) {
+    private val mutex = Mutex()
+
+    /** Registration state; [AccountState.Loading] until [load] (or any other call) read the sealed record. */
+    val state: StateFlow<AccountState> get() = store.state
+
+    /** True once this device is registered; false while unregistered (not emitted while loading/unavailable). */
+    val isRegistered: Flow<Boolean> = store.state
+        .filter { it is AccountState.Registered || it is AccountState.Unregistered }
+        .map { it is AccountState.Registered }
+        .distinctUntilChanged()
+
+    suspend fun load(): AccountState = withContext(dispatchers.io) { store.load() }
+
+    /** Starts phone verification; the code arrives by SMS. Throws `ApiException` (`invalid`, `rate_limited`, ...). */
+    suspend fun requestOtp(phoneE164: String): PhoneVerification = withContext(dispatchers.io) { api.startPhone(phoneE164) }
+
+    /**
+     * Verifies the code and registers this phone as the account's primary device. [registrationLock] is the
+     * Two-Step Verification token derived from the user's PIN, needed when the account has a registration lock
+     * (the gateway then answers `ApiException(423, "registration_locked")`).
+     */
+    suspend fun verifyOtp(
+        verification: PhoneVerification,
+        code: String,
+        displayName: String? = null,
+        registrationLock: ByteArray? = null,
+    ): AccountState.Registered = register(displayName) { api.verifyPhone(verification.sessionId, code.trim(), it, registrationLock) }
+
+    suspend fun beginPasskeyRegistration(): PasskeyCreationOptions = withContext(dispatchers.io) { api.startPasskeyRegistration() }
+
+    suspend fun completePasskeyRegistration(
+        options: PasskeyCreationOptions,
+        attestation: PasskeyAttestation,
+        displayName: String? = null,
+    ): AccountState.Registered = register(displayName) { api.finishPasskeyRegistration(options, attestation, it) }
+
+    suspend fun beginPasskeyRecovery(): PasskeyAssertionOptions = withContext(dispatchers.io) { api.startPasskeyLogin() }
+
+    suspend fun completePasskeyRecovery(
+        options: PasskeyAssertionOptions,
+        assertion: PasskeyAssertion,
+        displayName: String? = null,
+    ): AccountState.Registered = register(displayName) { api.finishPasskeyLogin(options, assertion, it) }
+
+    /** Uploads the initial prekey set if the registration-time upload did not complete. Returns true when published. */
+    suspend fun publishPreKeysIfNeeded(): Boolean = withContext(dispatchers.default) {
+        mutex.withLock {
+            val record = store.current() ?: return@withLock false
+            if (record.preKeysPublished) return@withLock true
+            uploadInitialPreKeys()
+            store.update { it.copy(preKeysPublished = true) }
+            true
+        }
+    }
+
+    /** Devices of this account (`GET /v1/devices`). */
+    suspend fun linkedDevices(): List<LinkedDevice> = withContext(dispatchers.io) {
+        val record = store.current() ?: throw NotRegisteredException()
+        api.listDevices(record.deviceId)
+    }
+
+    /** Unlinks a companion device (primary only; the server enforces it). */
+    suspend fun unlinkDevice(deviceId: Int) = withContext(dispatchers.io) {
+        val record = store.current() ?: throw NotRegisteredException()
+        require(deviceId != record.deviceId) { "use signOut() to unlink this device" }
+        api.removeDevice(deviceId)
+    }
+
+    /** Changes the local profile name (also written to the self row of the encrypted database). */
+    suspend fun updateDisplayName(displayName: String?) = withContext(dispatchers.io) {
+        val name = displayName?.trim()?.takeIf { it.isNotEmpty() }?.take(MAX_NAME)
+        store.update { it.copy(displayName = name) }
+        val record = store.current() ?: return@withContext
+        upsertSelf(record, identityStore.getIdentityKeyPair())
+    }
+
+    /**
+     * Signs this device out: withdraws its push address, unlinks it at the server when it is a companion (a primary's
+     * registration can only be replaced by re-registering), and forgets the local registration and tokens. The crypto
+     * identity is kept, so re-registering the same phone keeps safety numbers stable.
+     */
+    suspend fun signOut() = withContext(dispatchers.io) {
+        mutex.withLock {
+            val record = store.current() ?: return@withLock
+            bestEffort("push endpoint withdrawal") { api.clearPushEndpoint() }
+            if (!record.isPrimary) bestEffort("companion unlink") { api.removeDevice(record.deviceId) }
+            store.clear()
+            SafeLogger.i(TAG) { "signed out" }
+        }
+    }
+
+    private suspend fun register(
+        displayName: String?,
+        call: suspend (DeviceRegistrationRequest) -> RegisteredDevice,
+    ): AccountState.Registered = withContext(dispatchers.default) {
+        mutex.withLock {
+            val identity = identityStore.createLocalIdentity()
+            val authKey = Ed25519.generateKeyPair(random)
+            try {
+                val request = DeviceRegistrationRequest(
+                    identityKey = identity.publicKey.signingKey,
+                    identityAgreementKey = identity.publicKey.agreementKey,
+                    identityAgreementSignature = PreKeyUpload.agreementSignature(identity),
+                    authKey = authKey.publicKey,
+                    registrationId = identityStore.getLocalRegistrationId(),
+                )
+                val device = withContext(dispatchers.io) { call(request) }
+                val userId = Ulid.parseOrNull(device.userId) ?: throw IOException("server returned a malformed account id")
+                val record = AccountRecord(
+                    userId = userId,
+                    deviceId = device.deviceId,
+                    isPrimary = device.deviceId == PRIMARY_DEVICE,
+                    displayName = displayName?.trim()?.takeIf { it.isNotEmpty() }?.take(MAX_NAME),
+                    authPrivateKey = authKey.privateKey,
+                    registeredAtMillis = clock.nowMillis(),
+                    preKeysPublished = false,
+                )
+                store.save(record)
+                withContext(dispatchers.io) { upsertSelf(record, identity) }
+                SafeLogger.i(TAG) { "registered as device ${record.deviceId}" }
+                val published = try {
+                    uploadInitialPreKeys()
+                    store.update { it.copy(preKeysPublished = true) }
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IOException) {
+                    SafeLogger.w(TAG, e) { "initial prekey upload failed; retried by the runtime" }
+                    false
+                }
+                record.copy(preKeysPublished = published).toState()
+            } finally {
+                authKey.privateKey.wipe()
+            }
+        }
+    }
+
+    /** Generates and uploads a complete initial prekey set; never-uploaded private keys are rolled back on failure. */
+    private suspend fun uploadInitialPreKeys() {
+        val keys = LocalKeyBootstrapper(identityStore, preKeyStore, clock, random).bootstrap()
+        val identity = identityStore.getIdentityKeyPair()
+        val upload = PreKeyUpload(
+            identityKey = identity.publicKey,
+            signedPreKey = keys.signedPreKey?.let(PreKeyUpload::signed),
+            oneTimePreKeys = keys.oneTimePreKeys.map(PreKeyUpload::oneTime),
+            kyberPreKeys = keys.kyberPreKeys.map(PreKeyUpload::kyber),
+            lastResortKyberPreKey = keys.lastResortKyberPreKey?.let(PreKeyUpload::kyber),
+            identityAgreementSignature = PreKeyUpload.agreementSignature(identity),
+        )
+        try {
+            withContext(dispatchers.io) { preKeyApi.uploadPreKeys(upload) }
+        } catch (e: Exception) {
+            keys.signedPreKey?.let { preKeyStore.removeSignedPreKey(it.id) }
+            keys.lastResortKyberPreKey?.let { preKeyStore.removeKyberPreKey(it.id) }
+            keys.oneTimePreKeys.forEach { preKeyStore.removeOneTimePreKey(it.id) }
+            keys.kyberPreKeys.forEach { preKeyStore.removeKyberPreKey(it.id) }
+            throw e
+        }
+    }
+
+    private suspend fun upsertSelf(record: AccountRecord, identity: IdentityKeyPair) {
+        val now = Instant.ofEpochMilli(clock.nowMillis())
+        val existing = users.get(record.userId.toString())
+        users.upsert(
+            UserEntity(
+                id = record.userId.toString(),
+                username = existing?.username,
+                displayName = record.displayName ?: existing?.displayName.orEmpty(),
+                about = existing?.about,
+                identityKey = identity.publicKey.serialize().toImmutableBytes(),
+                identityVerified = true,
+                isSelf = true,
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now,
+            ),
+        )
+    }
+
+    private suspend fun bestEffort(what: String, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            SafeLogger.w(TAG, e) { "$what failed" }
+        }
+    }
+
+    private companion object {
+        const val TAG = "AccountManager"
+        const val PRIMARY_DEVICE = 1
+        const val MAX_NAME = 64
+    }
+}

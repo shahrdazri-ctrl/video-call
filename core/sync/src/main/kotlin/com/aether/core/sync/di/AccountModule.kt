@@ -1,0 +1,110 @@
+package com.aether.core.sync.di
+
+import com.aether.core.common.dispatchers.AetherDispatchers
+import com.aether.core.common.time.Clock
+import com.aether.core.crypto.di.CryptoStorage
+import com.aether.core.crypto.identity.IdentityStore
+import com.aether.core.crypto.identity.PreKeyStore
+import com.aether.core.crypto.keystore.SecureBlobStore
+import com.aether.core.crypto.prekey.PreKeyServerApi
+import com.aether.core.crypto.session.SessionManager
+import com.aether.core.database.dao.DeviceDao
+import com.aether.core.database.dao.UserDao
+import com.aether.core.network.http.AetherHttpStack
+import com.aether.core.network.http.AuthenticatedHttp
+import com.aether.core.network.http.NetworkConfig
+import com.aether.core.network.relay.AuthTokenCache
+import com.aether.core.network.relay.DeviceCredentials
+import com.aether.core.sync.account.AccountManager
+import com.aether.core.sync.account.AccountPushEndpointRegistry
+import com.aether.core.sync.account.AccountStore
+import com.aether.core.sync.account.HttpAccountApi
+import com.aether.core.sync.backup.BackupKeySource
+import com.aether.core.sync.backup.StoredBackupKeySource
+import com.aether.core.sync.calls.CallKeySender
+import com.aether.core.sync.calls.GroupCallRooms
+import com.aether.core.sync.outbox.OutboxProcessor
+import com.aether.core.sync.prekey.PreKeyBundleSource
+import com.aether.core.sync.prekey.SessionBootstrapper
+import com.aether.core.sync.push.PushEndpointRegistry
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import java.security.SecureRandom
+import javax.inject.Singleton
+
+/**
+ * Phase 019 account layer: the persisted registration ([AccountStore]) is this device's [DeviceCredentials] and the
+ * encrypted [AuthTokenCache]; [AccountManager] runs the backend auth flows; push addresses, backup keys, group-call
+ * rooms, call-key delivery and on-demand session bootstrap are backed by the same gateway.
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class AccountModule {
+    @Binds
+    abstract fun bindDeviceCredentials(impl: AccountStore): DeviceCredentials
+
+    @Binds
+    abstract fun bindAuthTokenCache(impl: AccountStore): AuthTokenCache
+
+    @Binds
+    abstract fun bindPushEndpointRegistry(impl: AccountPushEndpointRegistry): PushEndpointRegistry
+
+    @Binds
+    abstract fun bindBackupKeySource(impl: StoredBackupKeySource): BackupKeySource
+
+    companion object {
+        @Provides
+        @Singleton
+        fun provideAccountStore(@CryptoStorage blobs: SecureBlobStore): AccountStore = AccountStore(blobs)
+
+        @Provides
+        @Singleton
+        fun provideAccountApi(stack: AetherHttpStack, config: NetworkConfig, authed: AuthenticatedHttp): HttpAccountApi =
+            HttpAccountApi({ stack.client() }, config, authed)
+
+        @Provides
+        @Singleton
+        fun provideAccountManager(
+            store: AccountStore,
+            api: HttpAccountApi,
+            identityStore: IdentityStore,
+            preKeyStore: PreKeyStore,
+            preKeyApi: PreKeyServerApi,
+            users: UserDao,
+            clock: Clock,
+            dispatchers: AetherDispatchers,
+            random: SecureRandom,
+        ): AccountManager = AccountManager(store, api, identityStore, preKeyStore, preKeyApi, users, clock, dispatchers, random)
+
+        @Provides
+        @Singleton
+        fun providePushEndpointRegistry(store: AccountStore, api: HttpAccountApi): AccountPushEndpointRegistry =
+            AccountPushEndpointRegistry(store, api)
+
+        @Provides
+        @Singleton
+        fun provideBackupKeySource(@CryptoStorage blobs: SecureBlobStore, clock: Clock): StoredBackupKeySource =
+            StoredBackupKeySource(blobs, clock)
+
+        @Provides
+        @Singleton
+        fun provideGroupCallRooms(http: AuthenticatedHttp): GroupCallRooms = GroupCallRooms(http)
+
+        @Provides
+        @Singleton
+        fun provideCallKeySender(outbox: OutboxProcessor, clock: Clock): CallKeySender = CallKeySender(outbox, clock)
+
+        @Provides
+        @Singleton
+        fun provideSessionBootstrapper(
+            bundles: PreKeyBundleSource,
+            sessions: SessionManager,
+            users: UserDao,
+            devices: DeviceDao,
+            clock: Clock,
+        ): SessionBootstrapper = SessionBootstrapper(bundles, sessions, users, devices, clock)
+    }
+}

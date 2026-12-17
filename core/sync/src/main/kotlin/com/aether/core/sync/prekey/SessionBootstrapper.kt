@@ -1,0 +1,126 @@
+package com.aether.core.sync.prekey
+
+import com.aether.core.common.id.Ulid
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.common.time.Clock
+import com.aether.core.crypto.CryptoException
+import com.aether.core.crypto.identity.ProtocolAddress
+import com.aether.core.crypto.session.SessionManager
+import com.aether.core.database.dao.DeviceDao
+import com.aether.core.database.dao.UserDao
+import com.aether.core.database.entity.DeviceEntity
+import com.aether.core.database.model.toImmutableBytes
+import com.aether.core.sync.outbox.DeviceAddress
+import java.io.IOException
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+
+/**
+ * Closes the loop between the outbox and the key server: when sealing reports devices without a ratchet session
+ * (`OutboxProcessor.sessionsNeeded`), their prekey bundles are fetched, converted ([toSessionBundle]) and run through
+ * PQXDH; newly discovered devices of known users are recorded in the device directory. [onEstablished] then wakes
+ * the outbox so the held messages go out.
+ *
+ * A device (or a whole account, for [DeviceAddress.ALL_DEVICES]) whose bundle could not be fetched or used is not asked
+ * for again for [retryAfterMillis]: the outbox retries with backoff and must not turn into a fetch storm that drains
+ * the recipient's one-time prekeys.
+ */
+class SessionBootstrapper(
+    private val bundles: PreKeyBundleSource,
+    private val sessions: SessionManager,
+    private val users: UserDao,
+    private val devices: DeviceDao,
+    private val clock: Clock,
+    private val retryAfterMillis: Long = DEFAULT_RETRY_AFTER_MS,
+) {
+    private val blockedUntil = ConcurrentHashMap<DeviceAddress, Long>()
+
+    /** Serves [needs] (normally `OutboxProcessor.sessionsNeeded`) until [scope] ends. */
+    fun start(scope: CoroutineScope, needs: Flow<List<DeviceAddress>>, onEstablished: () -> Unit): Job = scope.launch {
+        needs.collect { wanted ->
+            if (establish(wanted) > 0) onEstablished()
+        }
+    }
+
+    /** Establishes sessions with [wanted]; returns how many new sessions were created. */
+    suspend fun establish(wanted: List<DeviceAddress>): Int {
+        var created = 0
+        val now = clock.nowMillis()
+        wanted.distinct().filter { (blockedUntil[it] ?: 0L) <= now }.groupBy { it.userId }.forEach { (user, addresses) ->
+            created += try {
+                establishFor(user, addresses)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                addresses.forEach { block(it) }
+                SafeLogger.w(TAG, e) { "prekey bundle fetch failed for ${addresses.size} device(s)" }
+                0
+            }
+        }
+        return created
+    }
+
+    private suspend fun establishFor(user: String, addresses: List<DeviceAddress>): Int {
+        val ulid = Ulid.parseOrNull(user) ?: return 0
+        val all = addresses.any { it.deviceId == DeviceAddress.ALL_DEVICES }
+        val fetched = if (all) {
+            bundles.fetchBundles(ulid, null)
+        } else {
+            addresses.flatMap { bundles.fetchBundles(ulid, it.deviceId) }
+        }
+        if (fetched.isEmpty()) {
+            addresses.forEach { block(it) }
+            SafeLogger.i(TAG) { "no published prekeys for ${addresses.size} requested device(s)" }
+            return 0
+        }
+        val known = users.get(user) != null
+        var created = 0
+        for (wire in fetched) {
+            val device = wire.deviceId
+            if (device !in 1..ProtocolAddress.MAX_DEVICE_ID) continue
+            val target = DeviceAddress(user, device)
+            try {
+                val bundle = wire.toSessionBundle()
+                if (known && devices.get(user, device) == null) {
+                    devices.upsert(
+                        DeviceEntity(
+                            userId = user,
+                            deviceId = device,
+                            registrationId = bundle.registrationId,
+                            identityKey = bundle.identityKey.serialize().toImmutableBytes(),
+                            linkedAt = Instant.ofEpochMilli(clock.nowMillis()),
+                        ),
+                    )
+                }
+                val address = ProtocolAddress(user, device)
+                if (!sessions.hasSession(address)) {
+                    sessions.processPreKeyBundle(address, bundle)
+                    created++
+                }
+                blockedUntil.remove(target)
+            } catch (e: UnusablePreKeyBundleException) {
+                block(target)
+                SafeLogger.w(TAG, e) { "unusable prekey bundle for device $device" }
+            } catch (e: CryptoException) {
+                block(target)
+                SafeLogger.w(TAG, e) { "PQXDH with device $device failed: ${e.javaClass.simpleName}" }
+            }
+        }
+        if (all) blockedUntil.remove(DeviceAddress(user, DeviceAddress.ALL_DEVICES))
+        return created
+    }
+
+    private fun block(address: DeviceAddress) {
+        blockedUntil[address] = clock.nowMillis() + retryAfterMillis
+    }
+
+    companion object {
+        const val DEFAULT_RETRY_AFTER_MS = 60_000L
+        private const val TAG = "SessionBootstrap"
+    }
+}

@@ -32,7 +32,21 @@ class DeviceTokenAuthenticatorTest {
     @AfterEach
     fun tearDown() = server.close()
 
-    private fun authenticator(): DeviceTokenAuthenticator {
+    private class MemoryCache : AuthTokenCache {
+        var entry: CachedAuthToken? = null
+
+        override suspend fun loadToken() = entry
+
+        override suspend fun storeToken(token: CachedAuthToken) {
+            entry = token
+        }
+
+        override suspend fun clearToken() {
+            entry = null
+        }
+    }
+
+    private fun authenticator(cache: AuthTokenCache? = null): DeviceTokenAuthenticator {
         val trust = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
         val ok = OkHttpClientFactory.create(CertificatePinningPolicy(emptyList()) { 0 }) {
             sslSocketFactory(trust.sslSocketFactory(), trust.trustManager)
@@ -46,7 +60,7 @@ class DeviceTokenAuthenticatorTest {
                 return ByteArray(64) { 5 }
             }
         }
-        return DeviceTokenAuthenticator(stack, NetworkConfig(server.url("/").toString()), credentials, clock)
+        return DeviceTokenAuthenticator(stack, NetworkConfig(server.url("/").toString()), credentials, clock, cache)
     }
 
     private fun enqueueFlow(token: String) {
@@ -75,5 +89,24 @@ class DeviceTokenAuthenticatorTest {
         assertEquals("jwt-2", auth.token(forceRefresh = false))
         enqueueFlow("jwt-3")
         assertEquals("jwt-3", auth.token(forceRefresh = true))
+    }
+
+    @Test
+    fun `a persisted token survives a restart but never crosses registrations`() = runTest {
+        val cache = MemoryCache()
+        enqueueFlow("jwt-1")
+        assertEquals("jwt-1", authenticator(cache).token(forceRefresh = false))
+        assertEquals(2, server.requestCount)
+
+        // A new process (fresh authenticator) reuses the persisted token without a challenge round trip.
+        assertEquals("jwt-1", authenticator(cache).token(forceRefresh = false))
+        assertEquals(2, server.requestCount)
+
+        // A cached token issued to another device of the account is ignored.
+        cache.entry = CachedAuthToken(user, deviceId = 3, token = "foreign", expiresAtMillis = Long.MAX_VALUE)
+        enqueueFlow("jwt-2")
+        assertEquals("jwt-2", authenticator(cache).token(forceRefresh = false))
+        assertEquals("jwt-2", cache.entry?.token)
+        assertEquals(2, cache.entry?.deviceId)
     }
 }

@@ -1,0 +1,129 @@
+package com.aether.app.startup
+
+import android.content.Context
+import androidx.work.WorkManager
+import com.aether.core.common.dispatchers.AetherDispatchers
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.common.time.Clock
+import com.aether.core.crypto.prekey.PreKeyReplenishWorker
+import com.aether.core.database.dao.ChatDao
+import com.aether.core.database.prefs.NotificationPreferencesRepository
+import com.aether.core.network.http.HttpRttProbe
+import com.aether.core.network.nqe.ActiveRttProber
+import com.aether.core.network.nqe.ConnectivityMonitor
+import com.aether.core.network.nqe.NetworkQualityEstimator
+import com.aether.core.network.relay.RelayClient
+import com.aether.core.network.scheduler.PriorityFrameScheduler
+import com.aether.core.sync.account.AccountManager
+import com.aether.core.sync.account.AccountState
+import com.aether.core.sync.engine.ReattachCoordinator
+import com.aether.core.sync.engine.SyncEngine
+import com.aether.core.sync.metering.BandwidthRecorder
+import com.aether.core.sync.outbox.OutboxProcessor
+import com.aether.core.sync.push.NotificationDispatcher
+import com.aether.core.sync.push.PushManager
+import com.aether.core.sync.work.SyncWorkScheduler
+import com.aether.core.webrtc.session.CallManager
+import com.aether.feature.settings.notifications.NotificationChannelManager
+import dagger.Lazy
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/**
+ * Process-lifetime orchestration of the offline-first engine. Network sensing runs always; everything that talks to
+ * the gateway (relay connection, sync, outbox, push registration, call signaling, periodic work) runs only while the
+ * device is registered and is torn down on sign-out (the per-session scope is cancelled by `collectLatest`).
+ */
+@Singleton
+class AppRuntime @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val dispatchers: AetherDispatchers,
+    private val clock: Clock,
+    private val accounts: AccountManager,
+    private val connectivity: ConnectivityMonitor,
+    private val estimator: NetworkQualityEstimator,
+    private val rttProbe: HttpRttProbe,
+    private val bandwidth: BandwidthRecorder,
+    private val relay: Lazy<RelayClient>,
+    private val scheduler: Lazy<PriorityFrameScheduler>,
+    private val sync: Lazy<SyncEngine>,
+    private val reattach: Lazy<ReattachCoordinator>,
+    private val outbox: Lazy<OutboxProcessor>,
+    private val push: Lazy<PushManager>,
+    private val notifications: Lazy<NotificationDispatcher>,
+    private val calls: Lazy<CallManager>,
+    private val workScheduler: Lazy<SyncWorkScheduler>,
+    private val channels: NotificationChannelManager,
+    private val notificationPreferences: NotificationPreferencesRepository,
+    private val chats: ChatDao,
+) {
+    fun start(scope: CoroutineScope) {
+        connectivity.start()
+        estimator.start(scope)
+        ActiveRttProber(estimator, rttProbe, clock).start(scope)
+        bandwidth.start(scope)
+        scope.launch(dispatchers.io) { keepNotificationChannelsInSync() }
+        scope.launch {
+            accounts.state
+                .map { it is AccountState.Registered }
+                .distinctUntilChanged()
+                .collectLatest { registered -> if (registered) runRegisteredSession() }
+        }
+    }
+
+    private suspend fun runRegisteredSession() = coroutineScope {
+        SafeLogger.i(TAG) { "account registered: starting relay, sync and call signaling" }
+        relay.get().start(this)
+        scheduler.get().start(this)
+        sync.get().start(this)
+        reattach.get().start(this)
+        outbox.get().start(this)
+        push.get().start(this)
+        notifications.get().start(this)
+        calls.get().start()
+        launch(dispatchers.io) { schedulePeriodicWork() }
+        launch(dispatchers.default) { publishPendingPreKeys() }
+    }
+
+    private fun schedulePeriodicWork() {
+        val work = WorkManager.getInstance(context)
+        PreKeyReplenishWorker.schedulePeriodic(work)
+        workScheduler.get().schedulePeriodic()
+    }
+
+    private suspend fun publishPendingPreKeys() {
+        try {
+            accounts.publishPreKeysIfNeeded()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SafeLogger.w(TAG, e) { "initial prekey upload still pending; the periodic worker retries" }
+        }
+    }
+
+    /** Android channels follow the stored notification preferences (per-chat custom channels need chat titles). */
+    private suspend fun keepNotificationChannelsInSync() {
+        val titles = chats.observeChatList(archived = false, includeLocked = false).map { list ->
+            list.mapNotNull { item ->
+                val title = item.chat.title ?: item.group?.name ?: item.channel?.name ?: item.peer?.displayName
+                title?.takeIf { it.isNotBlank() }?.let { item.chat.id.value to it }
+            }.toMap()
+        }
+        combine(notificationPreferences.preferences, titles, ::Pair).collect { (prefs, chatTitles) ->
+            channels.sync(prefs, chatTitles)
+        }
+    }
+
+    private companion object {
+        const val TAG = "AppRuntime"
+    }
+}

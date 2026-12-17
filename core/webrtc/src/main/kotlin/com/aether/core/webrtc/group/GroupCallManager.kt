@@ -8,6 +8,7 @@ import com.aether.core.common.toHex
 import com.aether.core.webrtc.audio.ns.NoiseSuppressionController
 import com.aether.core.webrtc.e2ee.CallKeyDistributor
 import com.aether.core.webrtc.engine.CallAudioTaps
+import com.aether.core.webrtc.ice.CallPrivacyPolicy
 import com.aether.core.webrtc.net.CallNetworkSignals
 import com.aether.core.webrtc.session.CallSessionController
 import com.aether.core.webrtc.session.LocalCallIdentity
@@ -31,6 +32,7 @@ class GroupCallManager @Inject constructor(
     private val keyDistributor: CallKeyDistributor,
     private val network: CallNetworkSignals,
     private val noiseSuppression: NoiseSuppressionController,
+    private val privacy: CallPrivacyPolicy,
     private val dispatchers: AetherDispatchers,
     private val clock: Clock,
     private val audioTaps: CallAudioTaps,
@@ -58,6 +60,7 @@ class GroupCallManager @Inject constructor(
             keyDistributor = keyDistributor,
             network = network,
             noiseSuppression = noiseSuppression,
+            relayOnly = privacy.relayOnly(),
             clock = clock,
             audioTaps = audioTaps,
             dispatcher = dispatchers.default.limitedParallelism(1),

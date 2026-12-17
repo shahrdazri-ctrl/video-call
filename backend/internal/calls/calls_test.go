@@ -3,6 +3,7 @@ package calls_test
 import (
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -229,7 +230,7 @@ func runBroker(t *testing.T, rooms calls.RoomRegistry) {
 	now := time.Now()
 	b := newBroker(rooms, &now)
 	owner := auth.Principal{UserID: ulid.New(), DeviceID: 1}
-	g, err := b.CreateRoom(ctx, owner)
+	g, err := b.CreateRoom(ctx, owner, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +294,7 @@ func TestBrokerDisabled(t *testing.T) {
 	now := time.Now()
 	b := newBroker(calls.NewMemoryRooms(), &now)
 	b.APISecret = ""
-	if _, err := b.CreateRoom(context.Background(), auth.Principal{UserID: ulid.New(), DeviceID: 1}); !errors.Is(err, calls.ErrLiveKitDisabled) {
+	if _, err := b.CreateRoom(context.Background(), auth.Principal{UserID: ulid.New(), DeviceID: 1}, ""); !errors.Is(err, calls.ErrLiveKitDisabled) {
 		t.Fatal(err)
 	}
 }
@@ -326,7 +327,7 @@ func TestIntegrationLiveKitAcceptsBrokerTokens(t *testing.T) {
 	b := newBroker(calls.NewMemoryRooms(), &now)
 	b.APIKey = env("AETHER_LIVEKIT_API_KEY", "aether-dev")
 	b.APISecret = env("AETHER_LIVEKIT_API_SECRET", "dev-livekit-secret-change-me-0123456789")
-	g, err := b.CreateRoom(context.Background(), auth.Principal{UserID: ulid.New(), DeviceID: 1})
+	g, err := b.CreateRoom(context.Background(), auth.Principal{UserID: ulid.New(), DeviceID: 1}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,5 +351,34 @@ func TestIntegrationLiveKitAcceptsBrokerTokens(t *testing.T) {
 	}
 	if code := check(forged.Token); code == http.StatusOK {
 		t.Fatal("LiveKit accepted a token signed with the wrong secret")
+	}
+}
+
+func TestBrokerRequestedRoomIsCreateOrJoin(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	b := newBroker(calls.NewMemoryRooms(), &now)
+	room := ulid.New().String()
+	first := auth.Principal{UserID: ulid.New(), DeviceID: 1}
+	second := auth.Principal{UserID: ulid.New(), DeviceID: 2}
+	g1, err := b.CreateRoom(ctx, first, room)
+	if err != nil || g1.Room != room || g1.Participants != 1 {
+		t.Fatalf("first: %+v %v", g1, err)
+	}
+	// A racing member "creating" the same group room joins it instead of resetting its slots.
+	g2, err := b.CreateRoom(ctx, second, room)
+	if err != nil || g2.Room != room || g2.Participants != 2 {
+		t.Fatalf("second: %+v %v", g2, err)
+	}
+	if _, err := b.CreateRoom(ctx, first, "not-a-ulid"); !errors.Is(err, calls.ErrBadRoomID) {
+		t.Fatalf("bad id: %v", err)
+	}
+}
+
+func TestIdentityMatchesClientParticipantID(t *testing.T) {
+	u := ulid.New()
+	want := hex.EncodeToString(u[:]) + ":3"
+	if got := calls.Identity(auth.Principal{UserID: u, DeviceID: 3}); got != want {
+		t.Fatalf("identity %q, want %q", got, want)
 	}
 }

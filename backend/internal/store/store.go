@@ -31,7 +31,21 @@ type User struct {
 	PasskeyCredentialID []byte
 	PasskeyPublicKey    []byte // PKIX DER
 	PasskeySignCount    uint32
-	CreatedAt           time.Time
+	// RegistrationLock is SHA-256 of the client's Two-Step Verification token; nil when no lock is set. Phone
+	// re-registration of a locked account must present the token. Register preserves it.
+	RegistrationLock []byte
+	CreatedAt        time.Time
+}
+
+// AccountPasskey is a WebAuthn credential added to an existing account (beyond the registration passkey kept on
+// User). Any of them can recover the account onto a new primary device. Labels stay on the client.
+type AccountPasskey struct {
+	UserID       ulid.ID
+	CredentialID []byte
+	PublicKey    []byte // PKIX DER
+	SignCount    uint32
+	CreatedAt    time.Time
+	LastUsedAt   *time.Time
 }
 
 type Device struct {
@@ -42,6 +56,22 @@ type Device struct {
 	EncryptedName  []byte
 	CreatedAt      time.Time
 	LastSeenAt     time.Time
+	// Push is the device's wake-up address, nil when it relies on its persistent connection only.
+	Push *PushEndpoint
+}
+
+// PushKind names a push transport.
+type PushKind string
+
+const (
+	PushFCM         PushKind = "fcm"
+	PushUnifiedPush PushKind = "unifiedpush"
+)
+
+// PushEndpoint is an FCM registration token or a UnifiedPush endpoint URL. Pushes never carry content.
+type PushEndpoint struct {
+	Kind    PushKind
+	Address string
 }
 
 type VerificationSession struct {
@@ -57,6 +87,8 @@ type ChallengePurpose string
 const (
 	PurposeDevice  ChallengePurpose = "device"
 	PurposePasskey ChallengePurpose = "passkey"
+	// PurposePasskeyAdd is a creation challenge for adding a passkey to the authenticated account (UserID).
+	PurposePasskeyAdd ChallengePurpose = "passkey-add"
 )
 
 type Challenge struct {
@@ -72,7 +104,17 @@ type Challenge struct {
 type Registration struct {
 	User        User
 	IdentityKey []byte
-	Primary     Device
+	// IdentityAgreement is the account's X25519 identity agreement key (optional at registration; it can be
+	// published later with a prekey upload). Re-registration replaces (or clears) it with the identity key.
+	IdentityAgreement *IdentityAgreement
+	Primary           Device
+}
+
+// IdentityAgreement is the X25519 half of a client identity (PQXDH DH1/DH2), bound to the Ed25519 identity key
+// by Signature = Ed25519(identity, 0x05 || Key).
+type IdentityAgreement struct {
+	Key       []byte // 32 bytes
+	Signature []byte // 64 bytes
 }
 
 // AccountStore holds users, devices, identity keys and short-lived auth state.
@@ -93,7 +135,22 @@ type AccountStore interface {
 	UserByPhoneHash(ctx context.Context, phoneHash []byte) (User, error)
 	UserByPasskey(ctx context.Context, credentialID []byte) (User, error)
 	UpdatePasskeySignCount(ctx context.Context, userID ulid.ID, count uint32) error
+	GetUser(ctx context.Context, userID ulid.ID) (User, error)
+	// SetRegistrationLock stores (or with nil clears) the registration-lock hash (ErrNotFound for unknown users).
+	SetRegistrationLock(ctx context.Context, userID ulid.ID, lockHash []byte) error
+
+	// AddPasskey stores an additional account passkey; ErrConflict when the credential id is already registered
+	// (as an account passkey or as any user's registration passkey), ErrNotFound for unknown users.
+	AddPasskey(ctx context.Context, p AccountPasskey) error
+	// ListPasskeys returns the account's added passkeys, oldest first.
+	ListPasskeys(ctx context.Context, userID ulid.ID) ([]AccountPasskey, error)
+	PasskeyByCredential(ctx context.Context, credentialID []byte) (AccountPasskey, error)
+	// TouchPasskey records a successful assertion (new signature counter and use time).
+	TouchPasskey(ctx context.Context, userID ulid.ID, credentialID []byte, signCount uint32, at time.Time) error
+	RemovePasskey(ctx context.Context, userID ulid.ID, credentialID []byte) error
 	IdentityKey(ctx context.Context, userID ulid.ID) ([]byte, error)
+	// SetIdentityAgreement publishes the account's X25519 identity agreement key (ErrNotFound without an identity).
+	SetIdentityAgreement(ctx context.Context, userID ulid.ID, a IdentityAgreement) error
 
 	GetDevice(ctx context.Context, userID ulid.ID, deviceID uint8) (Device, error)
 	ListDevices(ctx context.Context, userID ulid.ID) ([]Device, error)
@@ -101,6 +158,8 @@ type AccountStore interface {
 	AddDevice(ctx context.Context, d Device) (Device, error)
 	RemoveDevice(ctx context.Context, userID ulid.ID, deviceID uint8) error
 	TouchDevice(ctx context.Context, userID ulid.ID, deviceID uint8, at time.Time) error
+	// SetPushEndpoint stores (or with nil clears) the device's push wake-up address.
+	SetPushEndpoint(ctx context.Context, userID ulid.ID, deviceID uint8, endpoint *PushEndpoint) error
 }
 
 type SignedPreKey struct {
@@ -135,9 +194,11 @@ type Bundle struct {
 	DeviceID       uint8
 	RegistrationID uint32
 	IdentityKey    []byte
-	SignedPreKey   SignedPreKey
-	OneTimePreKey  *OneTimePreKey // nil when exhausted
-	PQPreKey       *PQPreKey      // a one-time PQ key, else the last-resort key
+	// IdentityAgreement is nil when the account never published its X25519 identity key.
+	IdentityAgreement *IdentityAgreement
+	SignedPreKey      SignedPreKey
+	OneTimePreKey     *OneTimePreKey // nil when exhausted
+	PQPreKey          *PQPreKey      // a one-time PQ key, else the last-resort key
 }
 
 type PreKeyCounts struct {

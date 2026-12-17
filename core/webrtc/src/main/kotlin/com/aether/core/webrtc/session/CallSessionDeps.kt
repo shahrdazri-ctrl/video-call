@@ -30,4 +30,6 @@ class CallSessionDeps(
     /** Must be single-threaded (e.g. `limitedParallelism(1)`): the controller's state is confined to it. */
     val dispatcher: CoroutineDispatcher,
     val timeouts: CallTimeouts = CallTimeouts(),
+    /** Relay-only ICE ("protect IP address"), read once per peer connection. */
+    val relayOnly: suspend () -> Boolean = { false },
 )

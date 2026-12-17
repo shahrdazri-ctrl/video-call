@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import livekit.LivekitModels
 import livekit.org.webrtc.AudioTrackSink
+import livekit.org.webrtc.PeerConnection
 import livekit.org.webrtc.ScreenCapturerAndroid
 
 /** A decrypted data message from another member. */
@@ -80,6 +81,8 @@ class LiveKitGroupCall(
     private val keyDistributor: CallKeyDistributor,
     private val network: CallNetworkSignals,
     private val noiseSuppression: NoiseSuppressionController,
+    /** Relay-only ICE ("protect IP address"): the SFU only sees the TURN server's address. */
+    private val relayOnly: Boolean = false,
     clock: Clock,
     audioTaps: CallAudioTaps,
     dispatcher: CoroutineDispatcher,
@@ -137,7 +140,7 @@ class LiveKitGroupCall(
             }
         }
         try {
-            room.connect(grant.url, grant.token, ConnectOptions(autoSubscribe = false))
+            room.connect(grant.url, grant.token, ConnectOptions(autoSubscribe = false, rtcConfig = relayOnlyConfig()))
             room.localParticipant.setMicrophoneEnabled(micEnabled)
             if (video && network.profile.value.allowsVideo) room.localParticipant.setCameraEnabled(true)
             rekey()
@@ -434,6 +437,13 @@ class LiveKitGroupCall(
         TileQuality.LOW -> VideoQuality.LOW
         TileQuality.MEDIUM -> VideoQuality.MEDIUM
         TileQuality.HIGH -> VideoQuality.HIGH
+    }
+
+    /** `null` keeps LiveKit's default (all candidate types); otherwise relay candidates only. */
+    private fun relayOnlyConfig(): PeerConnection.RTCConfiguration? = if (!relayOnly) {
+        null
+    } else {
+        PeerConnection.RTCConfiguration(emptyList()).apply { iceTransportsType = PeerConnection.IceTransportsType.RELAY }
     }
 
     private companion object {

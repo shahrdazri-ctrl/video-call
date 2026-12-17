@@ -1,0 +1,158 @@
+package com.aether.app.notifications
+
+import android.Manifest
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
+import androidx.core.content.ContextCompat
+import com.aether.app.MainActivity
+import com.aether.app.R
+import com.aether.core.common.id.Ulid
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.common.time.Clock
+import com.aether.core.database.dao.ChatDao
+import com.aether.core.database.dao.MessageDao
+import com.aether.core.database.model.ChatType
+import com.aether.core.database.prefs.NotificationPreferencesRepository
+import com.aether.core.sync.account.AccountState
+import com.aether.core.sync.account.AccountStore
+import com.aether.core.sync.push.IncomingMessage
+import com.aether.core.sync.push.MessageNotifier
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.time.Instant
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
+
+/**
+ * Posts one MessagingStyle notification per chat for newly committed incoming messages. Plaintext only ever comes
+ * from the local (SQLCipher) database; the push payload itself never carries content. Honors per-chat mute with the
+ * mention override, the lock-screen privacy level and the per-chat/global channels of Notification Studio.
+ */
+@Singleton
+class AndroidMessageNotifier @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val messages: MessageDao,
+    private val chats: ChatDao,
+    private val preferences: NotificationPreferencesRepository,
+    private val accounts: AccountStore,
+    private val clock: Clock,
+) : MessageNotifier {
+    private val manager = NotificationManagerCompat.from(context)
+
+    override suspend fun onNewMessages(messages: List<IncomingMessage>) {
+        if (!canPost()) return
+        val prefs = preferences.preferences.first()
+        val self = (accounts.state.value as? AccountState.Registered)?.userId?.toString()
+        val now = Instant.ofEpochMilli(clock.nowMillis())
+        messages.filterNot { it.silent }
+            .mapNotNull { this.messages.getWithRelations(it.messageId) }
+            .filterNot { it.message.isOutgoing }
+            .groupBy { it.message.chatId }
+            .forEach { (chatId, items) ->
+                val chat = chats.get(chatId) ?: return@forEach
+                val addressed = items.any { item ->
+                    item.message.mentionsEveryone || item.mentions.any { it.userId == self } ||
+                        (item.replyTo?.isOutgoing == true)
+                }
+                if (!NotificationPolicy.shouldNotify(chat.mutedUntil, now, chat.muteMentionsOverride, addressed)) return@forEach
+                val isGroup = chat.type != ChatType.DIRECT && chat.type != ChatType.NOTE_TO_SELF
+                val detail = NotificationPolicy.detail(prefs.lockScreenPrivacy)
+                val chatTitle = chat.title ?: items.first().sender?.displayName ?: context.getString(R.string.notification_unknown_sender)
+                val me = Person.Builder().setName(context.getString(R.string.notification_you)).build()
+                val style = NotificationCompat.MessagingStyle(me)
+                    .setConversationTitle(if (isGroup) chatTitle else null)
+                    .setGroupConversation(isGroup)
+                items.forEach { item ->
+                    val sender = Person.Builder()
+                        .setName(item.sender?.displayName ?: context.getString(R.string.notification_unknown_sender))
+                        .setKey(item.message.senderUserId)
+                        .build()
+                    val text = when (detail) {
+                        NotificationPolicy.Detail.NAME_AND_MESSAGE -> item.message.body?.takeIf { it.isNotBlank() }
+                            ?: placeholderText(NotificationPolicy.placeholderFor(item.message.type))
+                        NotificationPolicy.Detail.NAME_ONLY, NotificationPolicy.Detail.NOTHING ->
+                            context.getString(R.string.notification_new_message)
+                    }
+                    style.addMessage(text, item.message.timestamp.toEpochMilli(), sender)
+                }
+                post(chatId, prefs.channelFor(chatId.value, isGroup), style, detail, items.size)
+            }
+    }
+
+    private fun post(
+        chatId: Ulid,
+        channel: String,
+        style: NotificationCompat.MessagingStyle,
+        detail: NotificationPolicy.Detail,
+        count: Int,
+    ) {
+        val open = PendingIntent.getActivity(
+            context,
+            chatId.hashCode(),
+            Intent(context, MainActivity::class.java)
+                .setAction(MainActivity.ACTION_OPEN_CHAT)
+                .putExtra(MainActivity.EXTRA_CHAT_ID, chatId.value),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val publicVersion = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.app_name))
+            .setContentText(context.resources.getQuantityString(R.plurals.notification_new_messages, count, count))
+            .build()
+        val builder = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setStyle(style)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setShortcutId(chatId.value)
+            .setPublicVersion(publicVersion)
+            .setVisibility(visibilityFor(detail))
+        try {
+            manager.notify(chatId.value, NOTIFICATION_ID, builder.build())
+        } catch (e: SecurityException) {
+            SafeLogger.w(TAG, e) { "notification permission revoked while posting" }
+        }
+    }
+
+    private fun visibilityFor(detail: NotificationPolicy.Detail): Int = if (detail == NotificationPolicy.Detail.NOTHING) {
+        NotificationCompat.VISIBILITY_SECRET
+    } else {
+        NotificationCompat.VISIBILITY_PRIVATE
+    }
+
+    private fun canPost(): Boolean {
+        if (!manager.areNotificationsEnabled()) return false
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun placeholderText(placeholder: NotificationPolicy.Placeholder): String = context.getString(
+        when (placeholder) {
+            NotificationPolicy.Placeholder.MESSAGE -> R.string.notification_new_message
+            NotificationPolicy.Placeholder.PHOTO -> R.string.notification_photo
+            NotificationPolicy.Placeholder.VIDEO -> R.string.notification_video
+            NotificationPolicy.Placeholder.VOICE -> R.string.notification_voice
+            NotificationPolicy.Placeholder.VIDEO_MESSAGE -> R.string.notification_video_message
+            NotificationPolicy.Placeholder.FILE -> R.string.notification_file
+            NotificationPolicy.Placeholder.STICKER -> R.string.notification_sticker
+            NotificationPolicy.Placeholder.GIF -> R.string.notification_gif
+            NotificationPolicy.Placeholder.LOCATION -> R.string.notification_location
+            NotificationPolicy.Placeholder.CONTACT -> R.string.notification_contact
+            NotificationPolicy.Placeholder.POLL -> R.string.notification_poll
+            NotificationPolicy.Placeholder.CHECKLIST -> R.string.notification_checklist
+            NotificationPolicy.Placeholder.EVENT -> R.string.notification_event
+        },
+    )
+
+    private companion object {
+        const val TAG = "MessageNotifier"
+        const val NOTIFICATION_ID = 1
+    }
+}

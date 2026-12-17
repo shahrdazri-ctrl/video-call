@@ -22,3 +22,6 @@ func TestMedia(t *testing.T) {
 	s := New()
 	storetest.Media(t, s, s)
 }
+
+func TestPushEndpoints(t *testing.T)   { storetest.PushEndpoints(t, New()) }
+func TestAccountSecurity(t *testing.T) { storetest.AccountSecurity(t, New()) }

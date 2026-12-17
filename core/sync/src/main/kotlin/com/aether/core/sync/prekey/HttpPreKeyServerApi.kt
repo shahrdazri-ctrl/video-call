@@ -34,7 +34,9 @@ interface PreKeyBundleSource {
  * [PreKeyServerApi] over the gateway's phase-009 key endpoints: `PUT /v1/keys` (protobuf `PreKeyUpload`, chunked to
  * the server's 200-keys-per-upload limit), `GET /v1/keys/count`, `GET /v1/keys/{user}/{device|*}`.
  *
- * The server identifies accounts by their 32-byte Ed25519 identity, so uploads carry `IdentityKey.signingKey`. The
+ * The server identifies accounts by their 32-byte Ed25519 identity, so uploads carry `IdentityKey.signingKey`; the
+ * X25519 half travels in `identity_agreement_key` with its Ed25519 binding signature (first request only) and comes
+ * back in every bundle, see [toSessionBundle]. The
  * server does not report which signed prekey it serves; the id of the last successful upload is remembered so an
  * unchanged signed prekey is not re-sent on every replenish run (it is re-sent once per process start).
  */
@@ -91,6 +93,10 @@ class HttpPreKeyServerApi(private val http: AuthenticatedHttp) : PreKeyServerApi
             preKeyUpload {
                 identityKey = identity
                 if (index == 0) {
+                    upload.identityAgreementSignature?.let { signature ->
+                        identityAgreementKey = ByteString.copyFrom(upload.identityKey.agreementKey)
+                        identityAgreementSignature = ByteString.copyFrom(signature)
+                    }
                     upload.signedPreKey?.let { spk ->
                         signedPrekey = signedPreKey {
                             keyId = spk.id

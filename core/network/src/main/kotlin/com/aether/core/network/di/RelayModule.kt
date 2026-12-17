@@ -11,6 +11,7 @@ import com.aether.core.network.http.NetworkConfig
 import com.aether.core.network.nqe.ConnectivityMonitor
 import com.aether.core.network.nqe.NetworkQualityEstimator
 import com.aether.core.network.preview.LinkPreviewClient
+import com.aether.core.network.relay.AuthTokenCache
 import com.aether.core.network.relay.AuthTokenProvider
 import com.aether.core.network.relay.DeviceCredentials
 import com.aether.core.network.relay.DeviceTokenAuthenticator
@@ -44,6 +45,10 @@ import javax.inject.Singleton
 abstract class ConnectorDecoratorModule {
     @BindsOptionalOf
     abstract fun optionalDecorator(): FrameConnectorDecorator
+
+    /** The account layer persists device tokens across process restarts; without it tokens live in memory only. */
+    @BindsOptionalOf
+    abstract fun optionalTokenCache(): AuthTokenCache
 }
 
 @Module
@@ -80,7 +85,8 @@ object RelayModule {
         config: NetworkConfig,
         credentials: DeviceCredentials,
         clock: Clock,
-    ): AuthTokenProvider = DeviceTokenAuthenticator(stack, config, credentials, clock)
+        cache: Optional<AuthTokenCache>,
+    ): AuthTokenProvider = DeviceTokenAuthenticator(stack, config, credentials, clock, cache.orElse(null))
 
     @Provides
     @Singleton

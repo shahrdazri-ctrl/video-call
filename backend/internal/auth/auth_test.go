@@ -689,3 +689,144 @@ func TestPreKeyUploadAcceptsTypePrefixedSignatures(t *testing.T) {
 		t.Fatalf("signature over the wrong key type accepted: %d", code)
 	}
 }
+
+// agreement returns a fresh X25519-sized identity agreement key and the identity's signature over 0x05 || key.
+func agreement(k deviceKeys) ([]byte, []byte) {
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	return key, ed25519.Sign(k.identity, append([]byte{keyTypeX25519}, key...))
+}
+
+func TestIdentityAgreementKeyAtRegistrationReachesBundles(t *testing.T) {
+	e := newEnv(t, "123456", nil)
+	alice, bob := newKeys(), newKeys()
+	e.svc.otpRate = newLimiter(0)
+
+	// A forged binding is refused at registration.
+	key, sig := agreement(alice)
+	code, body := e.do("POST", "/v1/auth/phone/start", "", map[string]string{"phone": "+15550007777"})
+	if code != 200 {
+		t.Fatalf("start: %d", code)
+	}
+	req := alice.reg(77)
+	req["session_id"], req["code"] = jsonMap(t, body)["session_id"].(string), "123456"
+	req["identity_agreement_key"], req["identity_agreement_signature"] = key, ed25519.Sign(bob.identity, append([]byte{keyTypeX25519}, key...))
+	if code, _ := e.do("POST", "/v1/auth/phone/verify", "", req); code != 401 {
+		t.Fatalf("forged agreement binding: %d", code)
+	}
+	req["identity_agreement_signature"] = sig
+	code, body = e.do("POST", "/v1/auth/phone/verify", "", req)
+	if code != 200 {
+		t.Fatalf("verify: %d %s", code, body)
+	}
+	aliceID := jsonMap(t, body)["user_id"].(string)
+	bobID := e.registerPhone("+15550008888", bob)
+	_, aliceTok := e.login(aliceID, 1, alice.auth)
+	_, bobTok := e.login(bobID, 1, bob.auth)
+	if code, _ := e.do("PUT", "/v1/keys", aliceTok, signedUpload(alice, 1, 1)); code != 204 {
+		t.Fatalf("upload: %d", code)
+	}
+	code, body = e.do("GET", "/v1/keys/"+aliceID+"/1", bobTok, nil)
+	if code != 200 {
+		t.Fatalf("fetch: %d", code)
+	}
+	var b wire.PreKeyBundle
+	if err := proto.Unmarshal(body, &b); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(b.GetIdentityAgreementKey(), key) || !bytes.Equal(b.GetIdentityAgreementSignature(), sig) {
+		t.Fatal("bundle lacks the registered identity agreement key")
+	}
+	if !ed25519.Verify(b.GetIdentityKey(), append([]byte{keyTypeX25519}, b.GetIdentityAgreementKey()...), b.GetIdentityAgreementSignature()) {
+		t.Fatal("bundle agreement key does not verify against the bundle identity")
+	}
+}
+
+func TestIdentityAgreementKeyPublishedWithPreKeyUpload(t *testing.T) {
+	e := newEnv(t, "123456", nil)
+	alice, bob := newKeys(), newKeys()
+	aliceID := e.registerPhone("+15550004444", alice)
+	e.svc.otpRate = newLimiter(0)
+	bobID := e.registerPhone("+15550005555", bob)
+	_, aliceTok := e.login(aliceID, 1, alice.auth)
+	_, bobTok := e.login(bobID, 1, bob.auth)
+
+	up := signedUpload(alice, 1, 1)
+	key, sig := agreement(alice)
+	up.IdentityAgreementKey, up.IdentityAgreementSignature = key, append([]byte(nil), sig...)
+	up.IdentityAgreementSignature[3] ^= 0x40
+	if code, _ := e.do("PUT", "/v1/keys", aliceTok, up); code != 401 {
+		t.Fatalf("tampered agreement signature: %d", code)
+	}
+	up.IdentityAgreementSignature = sig
+	up.IdentityAgreementKey = key[:31]
+	if code, _ := e.do("PUT", "/v1/keys", aliceTok, up); code != 400 {
+		t.Fatalf("short agreement key: %d", code)
+	}
+	up.IdentityAgreementKey = key
+	if code, body := e.do("PUT", "/v1/keys", aliceTok, up); code != 204 {
+		t.Fatalf("upload: %d %s", code, body)
+	}
+	code, body := e.do("GET", "/v1/keys/"+aliceID+"/*", bobTok, nil)
+	if code != 200 {
+		t.Fatalf("fetch: %d", code)
+	}
+	var all wire.PreKeyBundles
+	if err := proto.Unmarshal(body, &all); err != nil || len(all.GetBundles()) != 1 {
+		t.Fatalf("bundles: %v", err)
+	}
+	if !bytes.Equal(all.GetBundles()[0].GetIdentityAgreementKey(), key) {
+		t.Fatal("published agreement key missing from bundle")
+	}
+
+	// A linked companion holds the same identity and may re-publish it; a forged binding is still refused.
+	companion := newKeys()
+	code, body = e.do("POST", "/v1/devices", aliceTok, map[string]any{"auth_key": companion.auth.Public().(ed25519.PublicKey), "registration_id": 5})
+	if code != 201 {
+		t.Fatalf("link: %d %s", code, body)
+	}
+	dev := uint8(jsonMap(t, body)["device_id"].(float64))
+	_, compTok := e.login(aliceID, dev, companion.auth)
+	if code, _ := e.do("PUT", "/v1/keys", compTok, up); code != 204 {
+		t.Fatalf("companion publishing identity agreement: %d", code)
+	}
+	forged := signedUpload(alice, 0, 0)
+	forged.IdentityAgreementKey, forged.IdentityAgreementSignature = agreement(newKeys())
+	if code, _ := e.do("PUT", "/v1/keys", compTok, forged); code != 401 {
+		t.Fatalf("companion publishing a foreign binding: %d", code)
+	}
+}
+
+func TestPushEndpointRegistry(t *testing.T) {
+	e := newEnv(t, "123456", nil)
+	alice := newKeys()
+	aliceID := e.registerPhone("+15550006666", alice)
+	_, tok := e.login(aliceID, 1, alice.auth)
+	uid, _ := ulid.Parse(aliceID)
+
+	if code, _ := e.do("PUT", "/v1/devices/self/push", "", map[string]string{"kind": "fcm", "address": "tok"}); code != 401 {
+		t.Fatalf("unauthenticated: %d", code)
+	}
+	for _, bad := range []map[string]string{
+		{"kind": "apns", "address": "x"},
+		{"kind": "fcm", "address": ""},
+		{"kind": "unifiedpush", "address": "http://plain.example/up"},
+	} {
+		if code, _ := e.do("PUT", "/v1/devices/self/push", tok, bad); code != 400 {
+			t.Fatalf("%v: %d", bad, code)
+		}
+	}
+	if code, _ := e.do("PUT", "/v1/devices/self/push", tok, map[string]string{"kind": "unifiedpush", "address": "https://up.example/abc"}); code != 204 {
+		t.Fatalf("set: %d", code)
+	}
+	d, err := e.store.GetDevice(t.Context(), uid, 1)
+	if err != nil || d.Push == nil || d.Push.Kind != "unifiedpush" || d.Push.Address != "https://up.example/abc" {
+		t.Fatalf("stored endpoint %+v %v", d.Push, err)
+	}
+	if code, _ := e.do("DELETE", "/v1/devices/self/push", tok, nil); code != 204 {
+		t.Fatalf("clear: %d", code)
+	}
+	if d, _ := e.store.GetDevice(t.Context(), uid, 1); d.Push != nil {
+		t.Fatal("endpoint not cleared")
+	}
+}

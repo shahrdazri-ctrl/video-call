@@ -61,6 +61,7 @@ class CallSessionControllerTest {
         direction: CallDirectionKind,
         video: Boolean,
         timeouts: CallTimeouts = CallTimeouts(),
+        relayOnly: Boolean = false,
     ): CallSessionController = CallSessionController(
         callId = callId,
         direction = direction,
@@ -77,6 +78,7 @@ class CallSessionControllerTest {
             clock = clock,
             dispatcher = StandardTestDispatcher(testScheduler),
             timeouts = timeouts,
+            relayOnly = { relayOnly },
         ),
         initialRemoteDevice = 3,
     ).also { controllers += it }
@@ -107,6 +109,17 @@ class CallSessionControllerTest {
         factory.last.events.tryEmit(PeerEvent.IceState(IceLinkState.CONNECTED))
         runCurrent()
         return c
+    }
+
+    @Test
+    fun `protect IP address forces relay-only ICE on the peer connection`() = callTest {
+        controller(CallDirectionKind.OUTGOING, video = false).start()
+        runCurrent()
+        assertFalse(factory.last.config.relayOnly, "direct candidates allowed by default")
+
+        controller(CallDirectionKind.OUTGOING, video = false, relayOnly = true).start()
+        runCurrent()
+        assertTrue(factory.last.config.relayOnly, "privacy preference must reach the RTCConfiguration")
     }
 
     @Test

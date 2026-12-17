@@ -1624,7 +1624,10 @@ type Content struct {
 	LinkPreview  *LinkPreview `protobuf:"bytes,17,opt,name=link_preview,json=linkPreview,proto3" json:"link_preview,omitempty"`
 	ScheduledFor uint64       `protobuf:"varint,18,opt,name=scheduled_for,json=scheduledFor,proto3" json:"scheduled_for,omitempty"`
 	// Large text messages may be shipped as an attachment; this is the inline prefix for previews.
-	LongText      bool `protobuf:"varint,19,opt,name=long_text,json=longText,proto3" json:"long_text,omitempty"`
+	LongText bool `protobuf:"varint,19,opt,name=long_text,json=longText,proto3" json:"long_text,omitempty"`
+	// Call media key (SFrame) envelope for an ongoing 1:1 or group call: never stored as a chat message, handed to the
+	// calling engine only. Compact binary: version(1) || key index(1) || call id length(1) || call id || key(32).
+	CallKey       []byte `protobuf:"bytes,20,opt,name=call_key,json=callKey,proto3" json:"call_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1790,6 +1793,13 @@ func (x *Content) GetLongText() bool {
 		return x.LongText
 	}
 	return false
+}
+
+func (x *Content) GetCallKey() []byte {
+	if x != nil {
+		return x.CallKey
+	}
+	return nil
 }
 
 type Reply struct {
@@ -3193,14 +3203,19 @@ type PreKeyBundle struct {
 	UserId         []byte                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	DeviceId       uint32                 `protobuf:"varint,2,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
 	RegistrationId uint32                 `protobuf:"varint,3,opt,name=registration_id,json=registrationId,proto3" json:"registration_id,omitempty"`
-	// Ed25519 identity public key (32 bytes); X25519 form is derived.
+	// Ed25519 identity public key (32 bytes): verifies the prekey signatures.
 	IdentityKey  []byte        `protobuf:"bytes,4,opt,name=identity_key,json=identityKey,proto3" json:"identity_key,omitempty"`
 	SignedPrekey *SignedPreKey `protobuf:"bytes,5,opt,name=signed_prekey,json=signedPrekey,proto3" json:"signed_prekey,omitempty"`
 	// Absent when the device has run out of one-time prekeys.
 	OneTimePrekey *OneTimePreKey `protobuf:"bytes,6,opt,name=one_time_prekey,json=oneTimePrekey,proto3" json:"one_time_prekey,omitempty"`
 	PqPrekey      *PqPreKey      `protobuf:"bytes,7,opt,name=pq_prekey,json=pqPrekey,proto3" json:"pq_prekey,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// X25519 identity agreement key (32 bytes) used for PQXDH DH1/DH2; together with identity_key it forms the
+	// 65-byte identity (0x01 || ed25519 || x25519) that safety numbers cover. Empty if the account never published it.
+	IdentityAgreementKey []byte `protobuf:"bytes,8,opt,name=identity_agreement_key,json=identityAgreementKey,proto3" json:"identity_agreement_key,omitempty"`
+	// Ed25519 signature by identity_key over 0x05 || identity_agreement_key (binds the two halves).
+	IdentityAgreementSignature []byte `protobuf:"bytes,9,opt,name=identity_agreement_signature,json=identityAgreementSignature,proto3" json:"identity_agreement_signature,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *PreKeyBundle) Reset() {
@@ -3278,6 +3293,20 @@ func (x *PreKeyBundle) GetOneTimePrekey() *OneTimePreKey {
 func (x *PreKeyBundle) GetPqPrekey() *PqPreKey {
 	if x != nil {
 		return x.PqPrekey
+	}
+	return nil
+}
+
+func (x *PreKeyBundle) GetIdentityAgreementKey() []byte {
+	if x != nil {
+		return x.IdentityAgreementKey
+	}
+	return nil
+}
+
+func (x *PreKeyBundle) GetIdentityAgreementSignature() []byte {
+	if x != nil {
+		return x.IdentityAgreementSignature
 	}
 	return nil
 }
@@ -3387,8 +3416,11 @@ type PreKeyUpload struct {
 	OneTimePrekeys     []*OneTimePreKey       `protobuf:"bytes,3,rep,name=one_time_prekeys,json=oneTimePrekeys,proto3" json:"one_time_prekeys,omitempty"`
 	PqPrekeys          []*PqPreKey            `protobuf:"bytes,4,rep,name=pq_prekeys,json=pqPrekeys,proto3" json:"pq_prekeys,omitempty"`
 	LastResortPqPrekey *PqPreKey              `protobuf:"bytes,5,opt,name=last_resort_pq_prekey,json=lastResortPqPrekey,proto3" json:"last_resort_pq_prekey,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Publishes (or re-publishes) the account's X25519 identity agreement key; see PreKeyBundle.
+	IdentityAgreementKey       []byte `protobuf:"bytes,6,opt,name=identity_agreement_key,json=identityAgreementKey,proto3" json:"identity_agreement_key,omitempty"`
+	IdentityAgreementSignature []byte `protobuf:"bytes,7,opt,name=identity_agreement_signature,json=identityAgreementSignature,proto3" json:"identity_agreement_signature,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *PreKeyUpload) Reset() {
@@ -3452,6 +3484,20 @@ func (x *PreKeyUpload) GetPqPrekeys() []*PqPreKey {
 func (x *PreKeyUpload) GetLastResortPqPrekey() *PqPreKey {
 	if x != nil {
 		return x.LastResortPqPrekey
+	}
+	return nil
+}
+
+func (x *PreKeyUpload) GetIdentityAgreementKey() []byte {
+	if x != nil {
+		return x.IdentityAgreementKey
+	}
+	return nil
+}
+
+func (x *PreKeyUpload) GetIdentityAgreementSignature() []byte {
+	if x != nil {
+		return x.IdentityAgreementSignature
 	}
 	return nil
 }
@@ -4565,7 +4611,7 @@ const file_aether_wire_proto_rawDesc = "" +
 	"\n" +
 	"\x06URGENT\x10\x02\x12\r\n" +
 	"\tEPHEMERAL\x10\x04\x12\r\n" +
-	"\tSELF_SYNC\x10\b\"\xd7\a\n" +
+	"\tSELF_SYNC\x10\b\"\xf2\a\n" +
 	"\aContent\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12+\n" +
 	"\x05reply\x18\x02 \x01(\v2\x15.aether.wire.v1.ReplyR\x05reply\x12A\n" +
@@ -4587,7 +4633,8 @@ const file_aether_wire_proto_rawDesc = "" +
 	"\bmentions\x18\x10 \x03(\v2\x17.aether.wire.v1.MentionR\bmentions\x12>\n" +
 	"\flink_preview\x18\x11 \x01(\v2\x1b.aether.wire.v1.LinkPreviewR\vlinkPreview\x12#\n" +
 	"\rscheduled_for\x18\x12 \x01(\x04R\fscheduledFor\x12\x1b\n" +
-	"\tlong_text\x18\x13 \x01(\bR\blongText\"\x81\x01\n" +
+	"\tlong_text\x18\x13 \x01(\bR\blongText\x12\x19\n" +
+	"\bcall_key\x18\x14 \x01(\fR\acallKey\"\x81\x01\n" +
 	"\x04Flag\x12\x15\n" +
 	"\x11CONTENT_FLAG_NONE\x10\x00\x12\r\n" +
 	"\tVIEW_ONCE\x10\x01\x12\r\n" +
@@ -4750,7 +4797,7 @@ const file_aether_wire_proto_rawDesc = "" +
 	"public_key\x18\x02 \x01(\fR\tpublicKey\x12\x1c\n" +
 	"\tsignature\x18\x03 \x01(\fR\tsignature\x12\x1f\n" +
 	"\vlast_resort\x18\x04 \x01(\bR\n" +
-	"lastResort\"\xd1\x02\n" +
+	"lastResort\"\xc9\x03\n" +
 	"\fPreKeyBundle\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\fR\x06userId\x12\x1b\n" +
 	"\tdevice_id\x18\x02 \x01(\rR\bdeviceId\x12'\n" +
@@ -4758,19 +4805,23 @@ const file_aether_wire_proto_rawDesc = "" +
 	"\fidentity_key\x18\x04 \x01(\fR\videntityKey\x12A\n" +
 	"\rsigned_prekey\x18\x05 \x01(\v2\x1c.aether.wire.v1.SignedPreKeyR\fsignedPrekey\x12E\n" +
 	"\x0fone_time_prekey\x18\x06 \x01(\v2\x1d.aether.wire.v1.OneTimePreKeyR\roneTimePrekey\x125\n" +
-	"\tpq_prekey\x18\a \x01(\v2\x18.aether.wire.v1.PqPreKeyR\bpqPrekey\"G\n" +
+	"\tpq_prekey\x18\a \x01(\v2\x18.aether.wire.v1.PqPreKeyR\bpqPrekey\x124\n" +
+	"\x16identity_agreement_key\x18\b \x01(\fR\x14identityAgreementKey\x12@\n" +
+	"\x1cidentity_agreement_signature\x18\t \x01(\fR\x1aidentityAgreementSignature\"G\n" +
 	"\rPreKeyBundles\x126\n" +
 	"\abundles\x18\x01 \x03(\v2\x1c.aether.wire.v1.PreKeyBundleR\abundles\"K\n" +
 	"\x13PreKeyBundleRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\fR\x06userId\x12\x1b\n" +
-	"\tdevice_id\x18\x02 \x01(\rR\bdeviceId\"\xc3\x02\n" +
+	"\tdevice_id\x18\x02 \x01(\rR\bdeviceId\"\xbb\x03\n" +
 	"\fPreKeyUpload\x12!\n" +
 	"\fidentity_key\x18\x01 \x01(\fR\videntityKey\x12A\n" +
 	"\rsigned_prekey\x18\x02 \x01(\v2\x1c.aether.wire.v1.SignedPreKeyR\fsignedPrekey\x12G\n" +
 	"\x10one_time_prekeys\x18\x03 \x03(\v2\x1d.aether.wire.v1.OneTimePreKeyR\x0eoneTimePrekeys\x127\n" +
 	"\n" +
 	"pq_prekeys\x18\x04 \x03(\v2\x18.aether.wire.v1.PqPreKeyR\tpqPrekeys\x12K\n" +
-	"\x15last_resort_pq_prekey\x18\x05 \x01(\v2\x18.aether.wire.v1.PqPreKeyR\x12lastResortPqPrekey\"\x9f\x04\n" +
+	"\x15last_resort_pq_prekey\x18\x05 \x01(\v2\x18.aether.wire.v1.PqPreKeyR\x12lastResortPqPrekey\x124\n" +
+	"\x16identity_agreement_key\x18\x06 \x01(\fR\x14identityAgreementKey\x12@\n" +
+	"\x1cidentity_agreement_signature\x18\a \x01(\fR\x1aidentityAgreementSignature\"\x9f\x04\n" +
 	"\n" +
 	"GroupEvent\x12\x19\n" +
 	"\bgroup_id\x18\x01 \x01(\fR\agroupId\x123\n" +

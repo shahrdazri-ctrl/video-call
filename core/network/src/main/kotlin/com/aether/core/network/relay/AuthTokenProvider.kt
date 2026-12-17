@@ -33,21 +33,42 @@ interface DeviceCredentials {
 class AuthenticationException(message: String) : IOException(message)
 
 /**
+ * A device access token with its subject and expiry, as persisted by [AuthTokenCache]. The subject lets a cache
+ * entry written for a previous registration (other account or device) be ignored instead of replayed.
+ */
+class CachedAuthToken(val userId: Ulid, val deviceId: Int, val token: String, val expiresAtMillis: Long) {
+    override fun toString(): String = "CachedAuthToken(device=$deviceId, expiresAt=$expiresAtMillis, token=[REDACTED])"
+}
+
+/**
+ * Optional persistence for device tokens (bound by the account layer, encrypted at rest) so a process restart does not
+ * cost a challenge–response round trip before the relay can reconnect.
+ */
+interface AuthTokenCache {
+    suspend fun loadToken(): CachedAuthToken?
+
+    suspend fun storeToken(token: CachedAuthToken)
+
+    suspend fun clearToken()
+}
+
+/**
  * The gateway's challenge–response token flow (`backend/internal/auth`):
  * `POST /v1/auth/challenge {user_id, device_id}` → `{nonce}`; the device signs
  * `"AETHER-AUTH-V1" ‖ nonce ‖ user id (16 bytes) ‖ device id (1 byte)` and exchanges it at
  * `POST /v1/auth/token {user_id, device_id, nonce, signature}` → `{access_token, expires_in}`.
- * Tokens are cached until one minute before expiry.
+ * Tokens are cached (in memory and, when an [AuthTokenCache] is bound, encrypted on disk) until one minute before
+ * expiry, and only for the registration they were issued to.
  */
 class DeviceTokenAuthenticator(
     private val http: AetherHttpStack,
     private val config: NetworkConfig,
     private val credentials: DeviceCredentials,
     private val clock: Clock,
+    private val persistent: AuthTokenCache? = null,
 ) : AuthTokenProvider {
     private val mutex = Mutex()
-    private var cached: String? = null
-    private var expiresAt = 0L
+    private var cached: CachedAuthToken? = null
     private val json = Json { ignoreUnknownKeys = true }
 
     @Serializable
@@ -68,10 +89,15 @@ class DeviceTokenAuthenticator(
     private data class TokenResponse(@SerialName("access_token") val accessToken: String, @SerialName("expires_in") val expiresIn: Long)
 
     override suspend fun token(forceRefresh: Boolean): String = mutex.withLock {
-        val current = cached
-        if (!forceRefresh && current != null && clock.nowMillis() < expiresAt) return@withLock current
         val user = credentials.userId()
         val device = credentials.deviceId()
+        if (!forceRefresh) {
+            usable(cached, user, device)?.let { return@withLock it.token }
+            usable(persistent?.loadToken(), user, device)?.let {
+                cached = it
+                return@withLock it.token
+            }
+        }
         val ref = DeviceRef(user.toString(), device)
         val challenge = json.decodeFromString<Challenge>(post("v1/auth/challenge", json.encodeToString(DeviceRef.serializer(), ref)))
         val nonce = Base64.getDecoder().decode(challenge.nonce)
@@ -81,10 +107,19 @@ class DeviceTokenAuthenticator(
             TokenRequest(ref.userId, device, challenge.nonce, Base64.getEncoder().encodeToString(signature)),
         )
         val response = json.decodeFromString<TokenResponse>(post("v1/auth/token", body))
-        cached = response.accessToken
-        expiresAt = clock.nowMillis() + (response.expiresIn * MILLIS - REFRESH_MARGIN_MS).coerceAtLeast(0)
+        val fresh = CachedAuthToken(
+            userId = user,
+            deviceId = device,
+            token = response.accessToken,
+            expiresAtMillis = clock.nowMillis() + (response.expiresIn * MILLIS - REFRESH_MARGIN_MS).coerceAtLeast(0),
+        )
+        cached = fresh
+        persistent?.storeToken(fresh)
         response.accessToken
     }
+
+    private fun usable(token: CachedAuthToken?, user: Ulid, device: Int): CachedAuthToken? =
+        token?.takeIf { it.userId == user && it.deviceId == device && clock.nowMillis() < it.expiresAtMillis }
 
     private suspend fun post(path: String, body: String): String {
         val response = http.client().execute(

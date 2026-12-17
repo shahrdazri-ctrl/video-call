@@ -59,9 +59,14 @@ func (s *Store) TakeBundle(ctx context.Context, id ulid.ID, dev uint8) (store.Bu
 	b := store.Bundle{UserID: id, DeviceID: dev}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var reg int64
-		if err := tx.QueryRow(ctx, `SELECT d.registration_id, i.public_key FROM devices d JOIN identity_keys i ON i.user_id = d.user_id
-			WHERE d.user_id = $1 AND d.device_id = $2`, id[:], int16(dev)).Scan(&reg, &b.IdentityKey); err != nil {
+		var agreementKey, agreementSig []byte
+		if err := tx.QueryRow(ctx, `SELECT d.registration_id, i.public_key, i.agreement_key, i.agreement_signature FROM devices d
+			JOIN identity_keys i ON i.user_id = d.user_id WHERE d.user_id = $1 AND d.device_id = $2`, id[:], int16(dev)).
+			Scan(&reg, &b.IdentityKey, &agreementKey, &agreementSig); err != nil {
 			return mapErr(err)
+		}
+		if len(agreementKey) > 0 {
+			b.IdentityAgreement = &store.IdentityAgreement{Key: agreementKey, Signature: agreementSig}
 		}
 		b.RegistrationID = uint32(reg)
 		var keyID int64

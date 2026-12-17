@@ -2,6 +2,7 @@ package calls
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"strconv"
 	"sync"
@@ -22,12 +23,14 @@ var (
 	ErrRoomNotFound      = errors.New("calls: no such room")
 	ErrRoomFull          = errors.New("calls: room is full")
 	ErrLiveKitDisabled   = errors.New("calls: LiveKit is not configured")
+	ErrBadRoomID         = errors.New("calls: room id must be a ULID")
 	errRegistryMalformed = errors.New("calls: unexpected registry reply")
 )
 
 // RoomRegistry tracks group-call rooms and their reserved participant slots.
 type RoomRegistry interface {
-	// Create registers a room until expires.
+	// Create registers a room until expires. Creating a room that already exists (and has not expired) keeps it and
+	// its reserved slots, so members racing to start the same group call all end up in one room.
 	Create(ctx context.Context, room string, expires time.Time) error
 	// Join reserves (or refreshes) identity's slot until `until`, failing with ErrRoomFull once max other
 	// identities hold unexpired slots. It returns the number of reserved slots.
@@ -52,6 +55,9 @@ func NewMemoryRooms() *MemoryRooms { return &MemoryRooms{rooms: map[string]*memR
 func (m *MemoryRooms) Create(_ context.Context, room string, expires time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if r, ok := m.rooms[room]; ok && time.Now().Before(r.expires) {
+		return nil
+	}
 	m.rooms[room] = &memRoom{expires: expires, members: map[string]time.Time{}}
 	return nil
 }
@@ -95,7 +101,7 @@ func roomKey(room string) string    { return "aether:room:" + room }
 func membersKey(room string) string { return "aether:room:" + room + ":m" }
 
 func (r *RedisRooms) Create(ctx context.Context, room string, expires time.Time) error {
-	return r.rdb.Set(ctx, roomKey(room), "1", time.Until(expires)).Err()
+	return r.rdb.SetNX(ctx, roomKey(room), "1", time.Until(expires)).Err()
 }
 
 // KEYS[1] room marker, KEYS[2] members; ARGV: identity, now (ms), until (ms), max.
@@ -154,9 +160,10 @@ func (b *Broker) now() time.Time {
 	return time.Now()
 }
 
-// Identity is the LiveKit participant identity of a device.
+// Identity is the LiveKit participant identity of a device: lowercase hex of the 16-byte user id, ':', device id.
+// It equals the client's call participant id, which also names the participant's media sender key.
 func Identity(p auth.Principal) string {
-	return p.UserID.String() + ":" + strconv.Itoa(int(p.DeviceID))
+	return hex.EncodeToString(p.UserID[:]) + ":" + strconv.Itoa(int(p.DeviceID))
 }
 
 // RoomGrant is what a client needs to join a room.
@@ -169,12 +176,21 @@ type RoomGrant struct {
 	MaxParticipants int    `json:"max_participants"`
 }
 
-// CreateRoom registers a fresh room (an unguessable ULID shared inside E2E group messages) and joins it.
-func (b *Broker) CreateRoom(ctx context.Context, p auth.Principal) (RoomGrant, error) {
+// CreateRoom registers a room and joins it. With an empty requested id the room is a fresh, unguessable ULID shared
+// inside E2E group messages; otherwise the client-chosen ULID (group calls derive it from the group secret so every
+// member converges on the same room) is created if absent and joined.
+func (b *Broker) CreateRoom(ctx context.Context, p auth.Principal, requested string) (RoomGrant, error) {
 	if !b.Enabled() {
 		return RoomGrant{}, ErrLiveKitDisabled
 	}
 	room := ulid.New().String()
+	if requested != "" {
+		id, err := ulid.Parse(requested)
+		if err != nil {
+			return RoomGrant{}, ErrBadRoomID
+		}
+		room = id.String()
+	}
 	if err := b.Rooms.Create(ctx, room, b.now().Add(b.RoomTTL)); err != nil {
 		return RoomGrant{}, err
 	}

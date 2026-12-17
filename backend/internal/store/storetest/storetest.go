@@ -263,6 +263,61 @@ func Keys(t *testing.T, accounts store.AccountStore, keys store.KeyStore) {
 	if err := keys.PutPreKeys(ctx, u.ID, 6, up); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("upload for missing device: %v", err)
 	}
+
+	// The X25519 identity agreement key: absent until published, then served with every bundle, cleared by a
+	// re-registration that does not carry one.
+	if b.IdentityAgreement != nil {
+		t.Fatalf("unpublished agreement key in bundle: %+v", b.IdentityAgreement)
+	}
+	a := store.IdentityAgreement{Key: randBytes(32), Signature: randBytes(64)}
+	if err := accounts.SetIdentityAgreement(ctx, u.ID, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.SetIdentityAgreement(ctx, ulid.New(), a); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("agreement for unknown user: %v", err)
+	}
+	if b, err := keys.TakeBundle(ctx, u.ID, 1); err != nil || b.IdentityAgreement == nil ||
+		!bytes.Equal(b.IdentityAgreement.Key, a.Key) || !bytes.Equal(b.IdentityAgreement.Signature, a.Signature) {
+		t.Fatalf("bundle agreement %+v %v", b.IdentityAgreement, err)
+	}
+	withAgreement, err := accounts.Register(ctx, store.Registration{
+		User: store.User{ID: ulid.New(), PhoneHash: randBytes(32)}, IdentityKey: randBytes(32), IdentityAgreement: &a,
+		Primary: store.Device{AuthKey: randBytes(32), RegistrationID: 7},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := keys.PutPreKeys(ctx, withAgreement.ID, 1, store.PreKeyUpload{SignedPreKey: &store.SignedPreKey{KeyID: 1, PublicKey: randBytes(32), Signature: randBytes(64)}}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := keys.TakeBundle(ctx, withAgreement.ID, 1); err != nil || b.IdentityAgreement == nil || !bytes.Equal(b.IdentityAgreement.Key, a.Key) {
+		t.Fatalf("registered agreement %+v %v", b.IdentityAgreement, err)
+	}
+}
+
+// PushEndpoints exercises store.AccountStore.SetPushEndpoint.
+func PushEndpoints(t *testing.T, accounts store.AccountStore) {
+	ctx := context.Background()
+	u := register(t, accounts)
+	e := &store.PushEndpoint{Kind: store.PushUnifiedPush, Address: "https://up.example/endpoint"}
+	if err := accounts.SetPushEndpoint(ctx, u.ID, 1, e); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := accounts.GetDevice(ctx, u.ID, 1); err != nil || d.Push == nil || *d.Push != *e {
+		t.Fatalf("stored %+v %v", d.Push, err)
+	}
+	if devs, _ := accounts.ListDevices(ctx, u.ID); len(devs) != 1 || devs[0].Push == nil {
+		t.Fatalf("listed %+v", devs)
+	}
+	if err := accounts.SetPushEndpoint(ctx, u.ID, 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := accounts.GetDevice(ctx, u.ID, 1); d.Push != nil {
+		t.Fatalf("not cleared: %+v", d.Push)
+	}
+	if err := accounts.SetPushEndpoint(ctx, u.ID, 5, e); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("missing device: %v", err)
+	}
 }
 
 // Mailbox exercises store.MailboxStore.
@@ -426,4 +481,96 @@ func Media(t *testing.T, accounts store.AccountStore, ms store.MediaStore) {
 	if _, err := ms.Chunks(ctx, m.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("chunks survived delete: %v", err)
 	}
+}
+
+// AccountSecurity exercises the registration lock and added account passkeys.
+func AccountSecurity(t *testing.T, s store.AccountStore) {
+	ctx := context.Background()
+	t.Run("registration lock survives re-registration", func(t *testing.T) {
+		u := register(t, s)
+		lock := randBytes(32)
+		if err := s.SetRegistrationLock(ctx, u.ID, lock); err != nil {
+			t.Fatal(err)
+		}
+		again, err := s.Register(ctx, store.Registration{User: store.User{ID: ulid.New(), PhoneHash: u.PhoneHash},
+			IdentityKey: randBytes(32), Primary: store.Device{AuthKey: randBytes(32), RegistrationID: 3}})
+		if err != nil || again.ID != u.ID {
+			t.Fatalf("re-register %+v %v", again, err)
+		}
+		got, err := s.GetUser(ctx, u.ID)
+		if err != nil || !bytes.Equal(got.RegistrationLock, lock) {
+			t.Fatalf("lock lost: %+v %v", got, err)
+		}
+		if byPhone, _ := s.UserByPhoneHash(ctx, u.PhoneHash); !bytes.Equal(byPhone.RegistrationLock, lock) {
+			t.Fatal("lock missing from phone lookup")
+		}
+		if err := s.SetRegistrationLock(ctx, u.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := s.GetUser(ctx, u.ID); got.RegistrationLock != nil {
+			t.Fatal("lock not cleared")
+		}
+		if err := s.SetRegistrationLock(ctx, ulid.New(), lock); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("unknown user: %v", err)
+		}
+		if _, err := s.GetUser(ctx, ulid.New()); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("unknown user lookup: %v", err)
+		}
+	})
+
+	t.Run("account passkeys", func(t *testing.T) {
+		u := register(t, s)
+		other := register(t, s)
+		first := store.AccountPasskey{UserID: u.ID, CredentialID: randBytes(20), PublicKey: randBytes(91), SignCount: 1,
+			CreatedAt: time.Now().Add(-time.Minute).Truncate(time.Millisecond)}
+		second := store.AccountPasskey{UserID: u.ID, CredentialID: randBytes(20), PublicKey: randBytes(91),
+			CreatedAt: time.Now().Truncate(time.Millisecond)}
+		for _, p := range []store.AccountPasskey{first, second} {
+			if err := s.AddPasskey(ctx, p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.AddPasskey(ctx, store.AccountPasskey{UserID: other.ID, CredentialID: first.CredentialID, PublicKey: randBytes(91)}); !errors.Is(err, store.ErrConflict) {
+			t.Fatalf("duplicate credential: %v", err)
+		}
+		if err := s.AddPasskey(ctx, store.AccountPasskey{UserID: ulid.New(), CredentialID: randBytes(20), PublicKey: randBytes(91)}); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("unknown user: %v", err)
+		}
+		cred := randBytes(24)
+		if _, err := s.Register(ctx, store.Registration{User: store.User{ID: ulid.New(), PasskeyCredentialID: cred, PasskeyPublicKey: randBytes(91)},
+			IdentityKey: randBytes(32), Primary: store.Device{AuthKey: randBytes(32), RegistrationID: 9}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddPasskey(ctx, store.AccountPasskey{UserID: u.ID, CredentialID: cred, PublicKey: randBytes(91)}); !errors.Is(err, store.ErrConflict) {
+			t.Fatalf("registration passkey reused: %v", err)
+		}
+		list, err := s.ListPasskeys(ctx, u.ID)
+		if err != nil || len(list) != 2 || !bytes.Equal(list[0].CredentialID, first.CredentialID) || !bytes.Equal(list[1].CredentialID, second.CredentialID) || list[0].LastUsedAt != nil {
+			t.Fatalf("list %+v %v", list, err)
+		}
+		used := time.Now().Truncate(time.Millisecond)
+		if err := s.TouchPasskey(ctx, u.ID, first.CredentialID, 5, used); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.PasskeyByCredential(ctx, first.CredentialID)
+		if err != nil || got.UserID != u.ID || got.SignCount != 5 || got.LastUsedAt == nil || !got.LastUsedAt.Equal(used) ||
+			!bytes.Equal(got.PublicKey, first.PublicKey) {
+			t.Fatalf("lookup %+v %v", got, err)
+		}
+		if err := s.TouchPasskey(ctx, other.ID, first.CredentialID, 6, used); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("cross-account touch: %v", err)
+		}
+		if err := s.RemovePasskey(ctx, other.ID, first.CredentialID); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("cross-account removal: %v", err)
+		}
+		if err := s.RemovePasskey(ctx, u.ID, first.CredentialID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.PasskeyByCredential(ctx, first.CredentialID); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("removed passkey found: %v", err)
+		}
+		if list, _ := s.ListPasskeys(ctx, u.ID); len(list) != 1 {
+			t.Fatalf("after removal %+v", list)
+		}
+	})
 }

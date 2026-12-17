@@ -10,6 +10,7 @@ import com.aether.core.proto.wire.CallSignal
 import com.aether.core.webrtc.audio.AudioRoute
 import com.aether.core.webrtc.audio.AudioRouting
 import com.aether.core.webrtc.e2ee.CallKeyDistributor
+import com.aether.core.webrtc.ice.CallPrivacyPolicy
 import com.aether.core.webrtc.ice.IceServerPlanner
 import com.aether.core.webrtc.ice.TurnCredentialProvider
 import com.aether.core.webrtc.net.CallNetworkSignals
@@ -51,6 +52,7 @@ class CallManagerDeps(
     val dispatcher: CoroutineDispatcher,
     val listeners: Set<CallLifecycleListener>,
     val timeouts: CallTimeouts = CallTimeouts(),
+    val privacy: CallPrivacyPolicy = CallPrivacyPolicy.DIRECT_ALLOWED,
 )
 
 /**
@@ -81,10 +83,11 @@ class CallManager internal constructor(
         dispatchers: AetherDispatchers,
         listeners: Set<@JvmSuppressWildcards CallLifecycleListener>,
         registry: TelecomCallRegistry,
+        privacy: CallPrivacyPolicy,
     ) : this(
         CallManagerDeps(
             transport, peerSessionFactory, turn, network, keyDistributor, audioRouting, identity, peerResolver, system, clock, ids,
-            dispatchers.default.limitedParallelism(1), listeners,
+            dispatchers.default.limitedParallelism(1), listeners, privacy = privacy,
         ),
         registry,
     )
@@ -179,6 +182,7 @@ class CallManager internal constructor(
         clock = deps.clock,
         dispatcher = deps.dispatcher,
         timeouts = deps.timeouts,
+        relayOnly = deps.privacy::relayOnly,
     )
 
     private fun observe(controller: CallSessionController) {

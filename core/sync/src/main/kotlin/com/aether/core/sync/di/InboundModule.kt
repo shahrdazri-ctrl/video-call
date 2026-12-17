@@ -16,6 +16,7 @@ import com.aether.core.network.codec.ZstdDictionaryCompressor
 import com.aether.core.network.relay.DeviceCredentials
 import com.aether.core.network.relay.RelayClient
 import com.aether.core.network.scheduler.PriorityFrameScheduler
+import com.aether.core.sync.calls.CallKeyInbox
 import com.aether.core.sync.crdt.CrdtOperationApplier
 import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.core.sync.crdt.LocalOperations
@@ -56,8 +57,17 @@ object InboundModule {
     ): OperationApplier = CrdtOperationApplier(messages, reactions, polls, checklists, hlc)
 
     @Provides
-    fun provideApplier(chats: ChatDao, users: UserDao, messages: MessageDao, operations: OperationApplier): InboundApplier =
-        ContentApplier(chats, users, messages, operations)
+    @Singleton
+    fun provideCallKeyInbox(): CallKeyInbox = CallKeyInbox()
+
+    @Provides
+    fun provideApplier(
+        chats: ChatDao,
+        users: UserDao,
+        messages: MessageDao,
+        operations: OperationApplier,
+        callKeys: CallKeyInbox,
+    ): InboundApplier = ContentApplier(chats, users, messages, operations, callKeys)
 
     @Provides
     @Singleton

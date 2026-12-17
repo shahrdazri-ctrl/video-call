@@ -433,6 +433,7 @@ class CallSessionController(
                 localParticipantId = localParticipantId,
                 remoteParticipantId = remoteId,
                 keyRing = keyRing,
+                relayOnly = deps.relayOnly(),
             ),
         )
         session = s

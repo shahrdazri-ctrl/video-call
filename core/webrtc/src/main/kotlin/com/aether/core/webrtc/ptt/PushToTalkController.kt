@@ -11,6 +11,7 @@ import com.aether.core.webrtc.engine.CallAudioTaps
 import com.aether.core.webrtc.group.GroupCallPhase
 import com.aether.core.webrtc.group.GroupCallTokenProvider
 import com.aether.core.webrtc.group.LiveKitGroupCall
+import com.aether.core.webrtc.ice.CallPrivacyPolicy
 import com.aether.core.webrtc.net.CallNetworkSignals
 import com.aether.core.webrtc.session.CallSessionController
 import com.aether.core.webrtc.session.LocalCallIdentity
@@ -51,6 +52,7 @@ class PushToTalkController @Inject constructor(
     private val keyDistributor: CallKeyDistributor,
     private val network: CallNetworkSignals,
     private val noiseSuppression: NoiseSuppressionController,
+    private val privacy: CallPrivacyPolicy,
     private val audioTaps: CallAudioTaps,
     private val dispatchers: AetherDispatchers,
     private val clock: Clock,
@@ -83,6 +85,7 @@ class PushToTalkController @Inject constructor(
             keyDistributor = keyDistributor,
             network = network,
             noiseSuppression = noiseSuppression,
+            relayOnly = privacy.relayOnly(),
             clock = clock,
             audioTaps = audioTaps,
             dispatcher = dispatchers.default.limitedParallelism(1),

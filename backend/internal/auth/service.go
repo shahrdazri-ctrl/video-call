@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/aether/backend/internal/store"
@@ -31,6 +32,7 @@ const (
 	pqPublicKeySize  = 1184 // ML-KEM-768 encapsulation key
 	signatureSize    = ed25519.SignatureSize
 	curveKeySize     = 32
+	maxPushAddress   = 2048
 )
 
 // authDomain separates device-auth signatures from every other use of the device key.
@@ -47,15 +49,44 @@ func DeviceAuthMessage(nonce []byte, user ulid.ID, device uint8) []byte {
 
 // DeviceRegistration is the key material a (re-)registering primary or a linked companion presents.
 type DeviceRegistration struct {
-	IdentityKey    []byte // account identity key (primary registration only)
-	AuthKey        []byte // device Ed25519 auth key
-	RegistrationID uint32
-	EncryptedName  []byte
+	IdentityKey []byte // account identity key (primary registration only)
+	// IdentityAgreementKey / IdentityAgreementSignature: the X25519 identity half and Ed25519(identity, 0x05 || key)
+	// (primary registration only, optional: it can also be published with a prekey upload).
+	IdentityAgreementKey       []byte
+	IdentityAgreementSignature []byte
+	AuthKey                    []byte // device Ed25519 auth key
+	RegistrationID             uint32
+	EncryptedName              []byte
+}
+
+// agreement returns the validated identity agreement key of a primary registration (nil when absent).
+func (r DeviceRegistration) agreement() (*store.IdentityAgreement, error) {
+	if len(r.IdentityAgreementKey) == 0 && len(r.IdentityAgreementSignature) == 0 {
+		return nil, nil
+	}
+	return verifyAgreement(r.IdentityKey, r.IdentityAgreementKey, r.IdentityAgreementSignature)
+}
+
+// verifyAgreement checks that identity (Ed25519) signed 0x05 || key, binding the X25519 identity half to it.
+func verifyAgreement(identity, key, signature []byte) (*store.IdentityAgreement, error) {
+	if len(key) != curveKeySize {
+		return nil, fmt.Errorf("%w: identity agreement key must be %d bytes", ErrInvalid, curveKeySize)
+	}
+	if len(signature) != signatureSize || len(identity) != ed25519.PublicKeySize ||
+		!ed25519.Verify(identity, append([]byte{keyTypeX25519}, key...), signature) {
+		return nil, fmt.Errorf("%w: identity agreement key", ErrBadSignature)
+	}
+	return &store.IdentityAgreement{Key: append([]byte(nil), key...), Signature: append([]byte(nil), signature...)}, nil
 }
 
 func (r DeviceRegistration) validate(primary bool) error {
 	if primary && len(r.IdentityKey) != ed25519.PublicKeySize {
 		return fmt.Errorf("%w: identity key must be 32 bytes", ErrInvalid)
+	}
+	if primary {
+		if _, err := r.agreement(); err != nil {
+			return err
+		}
 	}
 	if len(r.AuthKey) != ed25519.PublicKeySize {
 		return fmt.Errorf("%w: auth key must be 32 bytes", ErrInvalid)
@@ -138,7 +169,9 @@ func (s *Service) StartPhone(ctx context.Context, rawPhone string) (ulid.ID, tim
 }
 
 // VerifyPhone checks the code and registers (or re-registers) the account's primary device.
-func (s *Service) VerifyPhone(ctx context.Context, sessionID ulid.ID, code string, reg DeviceRegistration) (store.User, error) {
+// A re-registration of an account with a registration lock must present the matching lockToken; the code is
+// consumed first so a wrong PIN cannot be retried without a fresh OTP.
+func (s *Service) VerifyPhone(ctx context.Context, sessionID ulid.ID, code string, reg DeviceRegistration, lockToken []byte) (store.User, error) {
 	if err := reg.validate(true); err != nil {
 		return store.User{}, err
 	}
@@ -163,10 +196,14 @@ func (s *Service) VerifyPhone(ctx context.Context, sessionID ulid.ID, code strin
 	if err := s.cfg.Accounts.DeleteVerification(ctx, sessionID); err != nil {
 		return store.User{}, err
 	}
+	if err := s.checkRegistrationLock(ctx, v.PhoneHash, lockToken); err != nil {
+		return store.User{}, err
+	}
 	return s.cfg.Accounts.Register(ctx, store.Registration{
-		User:        store.User{ID: ulid.New(), PhoneHash: v.PhoneHash},
-		IdentityKey: reg.IdentityKey,
-		Primary:     store.Device{AuthKey: reg.AuthKey, RegistrationID: reg.RegistrationID, EncryptedName: reg.EncryptedName},
+		User:              store.User{ID: ulid.New(), PhoneHash: v.PhoneHash},
+		IdentityKey:       reg.IdentityKey,
+		IdentityAgreement: agreementOf(reg),
+		Primary:           store.Device{AuthKey: reg.AuthKey, RegistrationID: reg.RegistrationID, EncryptedName: reg.EncryptedName},
 	})
 }
 
@@ -205,9 +242,10 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, challenge, clie
 		return store.User{}, store.ErrConflict
 	}
 	return s.cfg.Accounts.Register(ctx, store.Registration{
-		User:        store.User{ID: c.UserID, PasskeyCredentialID: cred.ID, PasskeyPublicKey: cred.PublicKey, PasskeySignCount: cred.SignCount},
-		IdentityKey: reg.IdentityKey,
-		Primary:     store.Device{AuthKey: reg.AuthKey, RegistrationID: reg.RegistrationID, EncryptedName: reg.EncryptedName},
+		User:              store.User{ID: c.UserID, PasskeyCredentialID: cred.ID, PasskeyPublicKey: cred.PublicKey, PasskeySignCount: cred.SignCount},
+		IdentityKey:       reg.IdentityKey,
+		IdentityAgreement: agreementOf(reg),
+		Primary:           store.Device{AuthKey: reg.AuthKey, RegistrationID: reg.RegistrationID, EncryptedName: reg.EncryptedName},
 	})
 }
 
@@ -232,7 +270,7 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, challenge, credentialI
 	}
 	u, err := s.cfg.Accounts.UserByPasskey(ctx, credentialID)
 	if err != nil {
-		return store.User{}, ErrUnauthorized
+		return s.finishAddedPasskeyLogin(ctx, challenge, credentialID, clientDataJSON, authenticatorData, signature, reg)
 	}
 	count, err := s.cfg.RP.VerifyAssertion(challenge, clientDataJSON, authenticatorData, signature, u.PasskeyPublicKey, u.PasskeySignCount)
 	if err != nil {
@@ -242,9 +280,10 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, challenge, credentialI
 		return store.User{}, err
 	}
 	return s.cfg.Accounts.Register(ctx, store.Registration{
-		User:        store.User{ID: u.ID, PasskeyCredentialID: u.PasskeyCredentialID, PasskeyPublicKey: u.PasskeyPublicKey, PasskeySignCount: count},
-		IdentityKey: reg.IdentityKey,
-		Primary:     store.Device{AuthKey: reg.AuthKey, RegistrationID: reg.RegistrationID, EncryptedName: reg.EncryptedName},
+		User:              store.User{ID: u.ID, PasskeyCredentialID: u.PasskeyCredentialID, PasskeyPublicKey: u.PasskeyPublicKey, PasskeySignCount: count},
+		IdentityKey:       reg.IdentityKey,
+		IdentityAgreement: agreementOf(reg),
+		Primary:           store.Device{AuthKey: reg.AuthKey, RegistrationID: reg.RegistrationID, EncryptedName: reg.EncryptedName},
 	})
 }
 
@@ -328,6 +367,15 @@ const (
 	keyTypeMLKEM768 byte = 0x0A
 )
 
+// agreementOf returns the identity agreement key of an already validated registration.
+func agreementOf(reg DeviceRegistration) *store.IdentityAgreement {
+	a, err := reg.agreement()
+	if err != nil {
+		return nil
+	}
+	return a
+}
+
 func (s *Service) UploadKeys(ctx context.Context, p Principal, up *wire.PreKeyUpload) error {
 	identity, err := s.cfg.Accounts.IdentityKey(ctx, p.UserID)
 	if err != nil {
@@ -335,6 +383,14 @@ func (s *Service) UploadKeys(ctx context.Context, p Principal, up *wire.PreKeyUp
 	}
 	if len(up.GetIdentityKey()) != 0 && !codesEqual(up.GetIdentityKey(), identity) {
 		return ErrIdentityMatch
+	}
+	var agreement *store.IdentityAgreement
+	if len(up.GetIdentityAgreementKey()) != 0 || len(up.GetIdentityAgreementSignature()) != 0 {
+		// The signature proves possession of the account identity key (shared by linked devices), so any device
+		// of the account may (re-)publish it.
+		if agreement, err = verifyAgreement(identity, up.GetIdentityAgreementKey(), up.GetIdentityAgreementSignature()); err != nil {
+			return err
+		}
 	}
 	// Clients sign either the raw public key or its canonical type-prefixed encoding (0x05 X25519, 0x0A ML-KEM-768,
 	// as produced by the Android crypto core); both bind the key to the identity.
@@ -390,7 +446,28 @@ func (s *Service) UploadKeys(ctx context.Context, p Principal, up *wire.PreKeyUp
 		}
 		out.LastResortPQ = &pq
 	}
+	if agreement != nil {
+		if err := s.cfg.Accounts.SetIdentityAgreement(ctx, p.UserID, *agreement); err != nil {
+			return err
+		}
+	}
 	return s.cfg.Keys.PutPreKeys(ctx, p.UserID, p.DeviceID, out)
+}
+
+// SetPushEndpoint stores (nil: clears) the calling device's push wake-up address.
+func (s *Service) SetPushEndpoint(ctx context.Context, p Principal, e *store.PushEndpoint) error {
+	if e != nil {
+		if e.Kind != store.PushFCM && e.Kind != store.PushUnifiedPush {
+			return fmt.Errorf("%w: unknown push kind", ErrInvalid)
+		}
+		if e.Address == "" || len(e.Address) > maxPushAddress {
+			return fmt.Errorf("%w: push address", ErrInvalid)
+		}
+		if e.Kind == store.PushUnifiedPush && !strings.HasPrefix(e.Address, "https://") {
+			return fmt.Errorf("%w: UnifiedPush endpoints must be https URLs", ErrInvalid)
+		}
+	}
+	return s.cfg.Accounts.SetPushEndpoint(ctx, p.UserID, p.DeviceID, e)
 }
 
 func bundleToWire(b store.Bundle) *wire.PreKeyBundle {
@@ -400,6 +477,9 @@ func bundleToWire(b store.Bundle) *wire.PreKeyBundle {
 		RegistrationId: b.RegistrationID,
 		IdentityKey:    b.IdentityKey,
 		SignedPrekey:   &wire.SignedPreKey{KeyId: b.SignedPreKey.KeyID, PublicKey: b.SignedPreKey.PublicKey, Signature: b.SignedPreKey.Signature},
+	}
+	if a := b.IdentityAgreement; a != nil {
+		w.IdentityAgreementKey, w.IdentityAgreementSignature = a.Key, a.Signature
 	}
 	if k := b.OneTimePreKey; k != nil {
 		w.OneTimePrekey = &wire.OneTimePreKey{KeyId: k.KeyID, PublicKey: k.PublicKey}

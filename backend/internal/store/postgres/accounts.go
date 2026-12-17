@@ -108,13 +108,13 @@ func (s *Store) TakeChallenge(ctx context.Context, nonce []byte, now time.Time) 
 	return c, nil
 }
 
-const userCols = `id, phone_hash, passkey_credential_id, passkey_public_key, passkey_sign_count, created_at`
+const userCols = `id, phone_hash, passkey_credential_id, passkey_public_key, passkey_sign_count, registration_lock, created_at`
 
 func scanUser(row pgx.Row) (store.User, error) {
 	var u store.User
 	var id []byte
 	var count int64
-	if err := row.Scan(&id, &u.PhoneHash, &u.PasskeyCredentialID, &u.PasskeyPublicKey, &count, &u.CreatedAt); err != nil {
+	if err := row.Scan(&id, &u.PhoneHash, &u.PasskeyCredentialID, &u.PasskeyPublicKey, &count, &u.RegistrationLock, &u.CreatedAt); err != nil {
 		return u, mapErr(err)
 	}
 	u.ID = idOf(id)
@@ -132,9 +132,10 @@ func (s *Store) Register(ctx context.Context, r store.Registration) (store.User,
 			WHERE ($1::bytea IS NOT NULL AND phone_hash = $1) OR ($2::bytea IS NOT NULL AND passkey_credential_id = $2)
 			FOR UPDATE`, r.User.PhoneHash, r.User.PasskeyCredentialID))
 		u := r.User
+		u.RegistrationLock = nil
 		switch {
 		case err == nil:
-			u.ID, u.CreatedAt = existing.ID, existing.CreatedAt
+			u.ID, u.CreatedAt, u.RegistrationLock = existing.ID, existing.CreatedAt, existing.RegistrationLock
 			if u.PhoneHash == nil {
 				u.PhoneHash = existing.PhoneHash
 			}
@@ -158,8 +159,13 @@ func (s *Store) Register(ctx context.Context, r store.Registration) (store.User,
 		default:
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO identity_keys (user_id, public_key) VALUES ($1, $2)
-			ON CONFLICT (user_id) DO UPDATE SET public_key = EXCLUDED.public_key, updated_at = now()`, u.ID[:], r.IdentityKey); err != nil {
+		var agreementKey, agreementSig []byte
+		if a := r.IdentityAgreement; a != nil {
+			agreementKey, agreementSig = a.Key, a.Signature
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO identity_keys (user_id, public_key, agreement_key, agreement_signature) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (user_id) DO UPDATE SET public_key = EXCLUDED.public_key, agreement_key = EXCLUDED.agreement_key,
+			agreement_signature = EXCLUDED.agreement_signature, updated_at = now()`, u.ID[:], r.IdentityKey, agreementKey, agreementSig); err != nil {
 			return mapErr(err)
 		}
 		d := r.Primary
@@ -189,21 +195,127 @@ func (s *Store) UpdatePasskeySignCount(ctx context.Context, id ulid.ID, count ui
 	return err
 }
 
+func (s *Store) GetUser(ctx context.Context, id ulid.ID) (store.User, error) {
+	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE id = $1`, id[:]))
+}
+
+func (s *Store) SetRegistrationLock(ctx context.Context, id ulid.ID, lockHash []byte) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE users SET registration_lock = $2 WHERE id = $1`, id[:], lockHash)
+	if err == nil && tag.RowsAffected() == 0 {
+		return store.ErrNotFound
+	}
+	return mapErr(err)
+}
+
+const passkeyCols = `user_id, credential_id, public_key, sign_count, created_at, last_used_at`
+
+func scanPasskey(row pgx.Row) (store.AccountPasskey, error) {
+	var p store.AccountPasskey
+	var user []byte
+	var count int64
+	if err := row.Scan(&user, &p.CredentialID, &p.PublicKey, &count, &p.CreatedAt, &p.LastUsedAt); err != nil {
+		return p, mapErr(err)
+	}
+	p.UserID, p.SignCount = idOf(user), uint32(count)
+	return p, nil
+}
+
+func (s *Store) AddPasskey(ctx context.Context, p store.AccountPasskey) error {
+	if len(p.CredentialID) == 0 || len(p.PublicKey) == 0 {
+		return store.ErrInvalidInput
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 FOR UPDATE)`, p.UserID[:]).Scan(&exists); err != nil {
+			return mapErr(err)
+		}
+		if !exists {
+			return store.ErrNotFound
+		}
+		var taken bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE passkey_credential_id = $1)`, p.CredentialID).Scan(&taken); err != nil {
+			return mapErr(err)
+		}
+		if taken {
+			return store.ErrConflict
+		}
+		created := p.CreatedAt
+		if created.IsZero() {
+			created = time.Now()
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO account_passkeys (credential_id, user_id, public_key, sign_count, created_at)
+			VALUES ($1, $2, $3, $4, $5)`, p.CredentialID, p.UserID[:], p.PublicKey, int64(p.SignCount), created)
+		return mapErr(err)
+	})
+}
+
+func (s *Store) ListPasskeys(ctx context.Context, id ulid.ID) ([]store.AccountPasskey, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+passkeyCols+` FROM account_passkeys WHERE user_id = $1
+		ORDER BY created_at, credential_id`, id[:])
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []store.AccountPasskey
+	for rows.Next() {
+		p, err := scanPasskey(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) PasskeyByCredential(ctx context.Context, cred []byte) (store.AccountPasskey, error) {
+	return scanPasskey(s.pool.QueryRow(ctx, `SELECT `+passkeyCols+` FROM account_passkeys WHERE credential_id = $1`, cred))
+}
+
+func (s *Store) TouchPasskey(ctx context.Context, id ulid.ID, cred []byte, count uint32, at time.Time) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE account_passkeys SET sign_count = $3, last_used_at = $4
+		WHERE user_id = $1 AND credential_id = $2`, id[:], cred, int64(count), at)
+	if err == nil && tag.RowsAffected() == 0 {
+		return store.ErrNotFound
+	}
+	return mapErr(err)
+}
+
+func (s *Store) RemovePasskey(ctx context.Context, id ulid.ID, cred []byte) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM account_passkeys WHERE user_id = $1 AND credential_id = $2`, id[:], cred)
+	if err == nil && tag.RowsAffected() == 0 {
+		return store.ErrNotFound
+	}
+	return mapErr(err)
+}
+
+func (s *Store) SetIdentityAgreement(ctx context.Context, id ulid.ID, a store.IdentityAgreement) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE identity_keys SET agreement_key = $2, agreement_signature = $3, updated_at = now()
+		WHERE user_id = $1`, id[:], a.Key, a.Signature)
+	if err == nil && tag.RowsAffected() == 0 {
+		return store.ErrNotFound
+	}
+	return mapErr(err)
+}
+
 func (s *Store) IdentityKey(ctx context.Context, id ulid.ID) ([]byte, error) {
 	var k []byte
 	err := s.pool.QueryRow(ctx, `SELECT public_key FROM identity_keys WHERE user_id = $1`, id[:]).Scan(&k)
 	return k, mapErr(err)
 }
 
-const deviceCols = `user_id, device_id, auth_key, registration_id, encrypted_name, created_at, last_seen_at`
+const deviceCols = `user_id, device_id, auth_key, registration_id, encrypted_name, created_at, last_seen_at, push_kind, push_address`
 
 func scanDevice(row pgx.Row) (store.Device, error) {
 	var d store.Device
 	var user []byte
 	var dev int16
 	var reg int64
-	if err := row.Scan(&user, &dev, &d.AuthKey, &reg, &d.EncryptedName, &d.CreatedAt, &d.LastSeenAt); err != nil {
+	var pushKind, pushAddress *string
+	if err := row.Scan(&user, &dev, &d.AuthKey, &reg, &d.EncryptedName, &d.CreatedAt, &d.LastSeenAt, &pushKind, &pushAddress); err != nil {
 		return d, mapErr(err)
+	}
+	if pushKind != nil && pushAddress != nil {
+		d.Push = &store.PushEndpoint{Kind: store.PushKind(*pushKind), Address: *pushAddress}
 	}
 	d.UserID, d.DeviceID, d.RegistrationID = idOf(user), uint8(dev), uint32(reg)
 	return d, nil
@@ -260,6 +372,20 @@ func (s *Store) RemoveDevice(ctx context.Context, id ulid.ID, dev uint8) error {
 		return store.ErrNotFound
 	}
 	return err
+}
+
+func (s *Store) SetPushEndpoint(ctx context.Context, id ulid.ID, dev uint8, e *store.PushEndpoint) error {
+	var kind, address *string
+	if e != nil {
+		k := string(e.Kind)
+		kind, address = &k, &e.Address
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE devices SET push_kind = $3, push_address = $4 WHERE user_id = $1 AND device_id = $2`,
+		id[:], int16(dev), kind, address)
+	if err == nil && tag.RowsAffected() == 0 {
+		return store.ErrNotFound
+	}
+	return mapErr(err)
 }
 
 func (s *Store) TouchDevice(ctx context.Context, id ulid.ID, dev uint8, at time.Time) error {

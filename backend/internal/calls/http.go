@@ -26,7 +26,7 @@ type turnJSON struct {
 // Routes registers (all behind authn):
 //
 //	GET    /v1/calls/turn                         ephemeral TURN credentials
-//	POST   /v1/calls/rooms                        create a group-call room and get a LiveKit token
+//	POST   /v1/calls/rooms                        create (or, with {"room": ULID}, create-or-join) a room + token
 //	POST   /v1/calls/rooms/{room}/token           join an existing room (≤64 participants)
 //	DELETE /v1/calls/rooms/{room}/participant     release the caller's slot
 func (s *Service) Routes(mux *http.ServeMux, authn func(http.Handler) http.Handler) {
@@ -51,6 +51,8 @@ func (s *Service) writeRoomError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrLiveKitDisabled):
 		httpx.WriteError(w, http.StatusServiceUnavailable, "livekit_unavailable", err.Error())
+	case errors.Is(err, ErrBadRoomID):
+		httpx.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
 	case errors.Is(err, ErrRoomNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "no such room")
 	case errors.Is(err, ErrRoomFull):
@@ -67,7 +69,17 @@ func (s *Service) writeRoomError(w http.ResponseWriter, err error) {
 
 func (s *Service) createRoom(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFrom(r.Context())
-	g, err := s.Broker.CreateRoom(r.Context(), p)
+	// Optional body {"room": "<ULID>"}: create-or-join a client-chosen room id. An empty body creates a fresh room.
+	var body struct {
+		Room string `json:"room"`
+	}
+	if r.ContentLength != 0 {
+		if err := httpx.DecodeJSON(w, r, &body); err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+			return
+		}
+	}
+	g, err := s.Broker.CreateRoom(r.Context(), p, body.Room)
 	if err != nil {
 		s.writeRoomError(w, err)
 		return

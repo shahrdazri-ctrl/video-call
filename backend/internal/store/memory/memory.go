@@ -37,6 +37,8 @@ type Store struct {
 	mu            sync.Mutex
 	users         map[ulid.ID]store.User
 	identity      map[ulid.ID][]byte
+	agreement     map[ulid.ID]store.IdentityAgreement
+	passkeys      map[string]store.AccountPasskey
 	devices       map[devKey]store.Device
 	verifications map[ulid.ID]store.VerificationSession
 	challenges    map[string]store.Challenge
@@ -59,6 +61,8 @@ func New() *Store {
 	return &Store{
 		users:         map[ulid.ID]store.User{},
 		identity:      map[ulid.ID][]byte{},
+		agreement:     map[ulid.ID]store.IdentityAgreement{},
+		passkeys:      map[string]store.AccountPasskey{},
 		devices:       map[devKey]store.Device{},
 		verifications: map[ulid.ID]store.VerificationSession{},
 		challenges:    map[string]store.Challenge{},
@@ -174,9 +178,11 @@ func (s *Store) Register(_ context.Context, r store.Registration) (store.User, e
 	defer s.mu.Unlock()
 	u := r.User
 	u.PhoneHash, u.PasskeyCredentialID, u.PasskeyPublicKey = clone(u.PhoneHash), clone(u.PasskeyCredentialID), clone(u.PasskeyPublicKey)
+	u.RegistrationLock = nil
 	if existing, ok := s.findExisting(u); ok {
 		u.ID = existing.ID
 		u.CreatedAt = existing.CreatedAt
+		u.RegistrationLock = existing.RegistrationLock
 		if u.PhoneHash == nil {
 			u.PhoneHash = existing.PhoneHash
 		}
@@ -193,6 +199,11 @@ func (s *Store) Register(_ context.Context, r store.Registration) (store.User, e
 	}
 	s.users[u.ID] = u
 	s.identity[u.ID] = clone(r.IdentityKey)
+	if a := r.IdentityAgreement; a != nil {
+		s.agreement[u.ID] = store.IdentityAgreement{Key: clone(a.Key), Signature: clone(a.Signature)}
+	} else {
+		delete(s.agreement, u.ID)
+	}
 	d := r.Primary
 	d.UserID, d.DeviceID = u.ID, store.PrimaryDevice
 	d.AuthKey, d.EncryptedName = clone(d.AuthKey), clone(d.EncryptedName)
@@ -227,6 +238,120 @@ func (s *Store) UpdatePasskeySignCount(_ context.Context, id ulid.ID, count uint
 	}
 	u.PasskeySignCount = count
 	s.users[id] = u
+	return nil
+}
+
+func (s *Store) GetUser(_ context.Context, id ulid.ID) (store.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.users[id]
+	if !ok {
+		return store.User{}, store.ErrNotFound
+	}
+	return u, nil
+}
+
+func (s *Store) SetRegistrationLock(_ context.Context, id ulid.ID, lockHash []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.users[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	u.RegistrationLock = clone(lockHash)
+	s.users[id] = u
+	return nil
+}
+
+func clonePasskey(p store.AccountPasskey) store.AccountPasskey {
+	p.CredentialID, p.PublicKey = clone(p.CredentialID), clone(p.PublicKey)
+	if p.LastUsedAt != nil {
+		at := *p.LastUsedAt
+		p.LastUsedAt = &at
+	}
+	return p
+}
+
+func (s *Store) AddPasskey(_ context.Context, p store.AccountPasskey) error {
+	if len(p.CredentialID) == 0 || len(p.PublicKey) == 0 {
+		return store.ErrInvalidInput
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.users[p.UserID]; !ok {
+		return store.ErrNotFound
+	}
+	if _, taken := s.passkeys[string(p.CredentialID)]; taken {
+		return store.ErrConflict
+	}
+	if _, taken := s.findExisting(store.User{PasskeyCredentialID: p.CredentialID}); taken {
+		return store.ErrConflict
+	}
+	if p.CreatedAt.IsZero() {
+		p.CreatedAt = time.Now()
+	}
+	s.passkeys[string(p.CredentialID)] = clonePasskey(p)
+	return nil
+}
+
+func (s *Store) ListPasskeys(_ context.Context, id ulid.ID) ([]store.AccountPasskey, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []store.AccountPasskey
+	for _, p := range s.passkeys {
+		if p.UserID == id {
+			out = append(out, clonePasskey(p))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.Before(out[j].CreatedAt)
+		}
+		return bytes.Compare(out[i].CredentialID, out[j].CredentialID) < 0
+	})
+	return out, nil
+}
+
+func (s *Store) PasskeyByCredential(_ context.Context, cred []byte) (store.AccountPasskey, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.passkeys[string(cred)]
+	if !ok {
+		return store.AccountPasskey{}, store.ErrNotFound
+	}
+	return clonePasskey(p), nil
+}
+
+func (s *Store) TouchPasskey(_ context.Context, id ulid.ID, cred []byte, count uint32, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.passkeys[string(cred)]
+	if !ok || p.UserID != id {
+		return store.ErrNotFound
+	}
+	p.SignCount, p.LastUsedAt = count, &at
+	s.passkeys[string(cred)] = p
+	return nil
+}
+
+func (s *Store) RemovePasskey(_ context.Context, id ulid.ID, cred []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.passkeys[string(cred)]
+	if !ok || p.UserID != id {
+		return store.ErrNotFound
+	}
+	delete(s.passkeys, string(cred))
+	return nil
+}
+
+func (s *Store) SetIdentityAgreement(_ context.Context, id ulid.ID, a store.IdentityAgreement) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.identity[id]; !ok {
+		return store.ErrNotFound
+	}
+	s.agreement[id] = store.IdentityAgreement{Key: clone(a.Key), Signature: clone(a.Signature)}
 	return nil
 }
 
@@ -292,6 +417,24 @@ func (s *Store) RemoveDevice(_ context.Context, id ulid.ID, dev uint8) error {
 	return nil
 }
 
+func (s *Store) SetPushEndpoint(_ context.Context, id ulid.ID, dev uint8, e *store.PushEndpoint) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := devKey{id, dev}
+	d, ok := s.devices[k]
+	if !ok {
+		return store.ErrNotFound
+	}
+	if e != nil {
+		c := *e
+		d.Push = &c
+	} else {
+		d.Push = nil
+	}
+	s.devices[k] = d
+	return nil
+}
+
 func (s *Store) TouchDevice(_ context.Context, id ulid.ID, dev uint8, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -353,6 +496,9 @@ func (s *Store) TakeBundle(_ context.Context, id ulid.ID, dev uint8) (store.Bund
 		return store.Bundle{}, store.ErrNotFound
 	}
 	b := store.Bundle{UserID: id, DeviceID: dev, RegistrationID: d.RegistrationID, IdentityKey: clone(s.identity[id]), SignedPreKey: *ks.signed}
+	if a, ok := s.agreement[id]; ok {
+		b.IdentityAgreement = &store.IdentityAgreement{Key: clone(a.Key), Signature: clone(a.Signature)}
+	}
 	if len(ks.oneTime) > 0 {
 		otk := ks.oneTime[0]
 		ks.oneTime = ks.oneTime[1:]

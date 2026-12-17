@@ -185,6 +185,9 @@ message Content {
   uint64 scheduled_for = 18;
   // Large text messages may be shipped as an attachment; this is the inline prefix for previews.
   bool long_text = 19;
+  // Call media key (SFrame) envelope for an ongoing 1:1 or group call: never stored as a chat message, handed to the
+  // calling engine only. Compact binary: version(1) || key index(1) || call id length(1) || call id || key(32).
+  bytes call_key = 20;
 }
 
 message Reply {
@@ -406,12 +409,17 @@ message PreKeyBundle {
   bytes user_id = 1;
   uint32 device_id = 2;
   uint32 registration_id = 3;
-  // Ed25519 identity public key (32 bytes); X25519 form is derived.
+  // Ed25519 identity public key (32 bytes): verifies the prekey signatures.
   bytes identity_key = 4;
   SignedPreKey signed_prekey = 5;
   // Absent when the device has run out of one-time prekeys.
   OneTimePreKey one_time_prekey = 6;
   PqPreKey pq_prekey = 7;
+  // X25519 identity agreement key (32 bytes) used for PQXDH DH1/DH2; together with identity_key it forms the
+  // 65-byte identity (0x01 || ed25519 || x25519) that safety numbers cover. Empty if the account never published it.
+  bytes identity_agreement_key = 8;
+  // Ed25519 signature by identity_key over 0x05 || identity_agreement_key (binds the two halves).
+  bytes identity_agreement_signature = 9;
 }
 
 // Bundles for several devices of one user (GET /v1/keys/{user}/*).
@@ -431,6 +439,9 @@ message PreKeyUpload {
   repeated OneTimePreKey one_time_prekeys = 3;
   repeated PqPreKey pq_prekeys = 4;
   PqPreKey last_resort_pq_prekey = 5;
+  // Publishes (or re-publishes) the account's X25519 identity agreement key; see PreKeyBundle.
+  bytes identity_agreement_key = 6;
+  bytes identity_agreement_signature = 7;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

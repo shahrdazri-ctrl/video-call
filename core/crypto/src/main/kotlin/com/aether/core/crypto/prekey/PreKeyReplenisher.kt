@@ -75,6 +75,7 @@ class PreKeyReplenisher(
             oneTimePreKeys = oneTime.map(PreKeyUpload::oneTime),
             kyberPreKeys = kyber.map(PreKeyUpload::kyber),
             lastResortKyberPreKey = newLastResort?.let(PreKeyUpload::kyber),
+            identityAgreementSignature = PreKeyUpload.agreementSignature(identity),
         )
         if (upload.isEmpty) return@withLock ReplenishOutcome(0, 0, rotatedSignedPreKey = false, prunedKeys = 0)
         try {

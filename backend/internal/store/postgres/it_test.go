@@ -90,6 +90,10 @@ func TestIntegrationMigrationsApplyOnceAndCreateSchema(t *testing.T) {
 
 func TestIntegrationAccounts(t *testing.T) { storetest.Accounts(t, New(itPool(t))) }
 
+func TestIntegrationPushEndpoints(t *testing.T) { storetest.PushEndpoints(t, New(itPool(t))) }
+
+func TestIntegrationAccountSecurity(t *testing.T) { storetest.AccountSecurity(t, New(itPool(t))) }
+
 func TestIntegrationKeys(t *testing.T) {
 	s := New(itPool(t))
 	storetest.Keys(t, s, s)

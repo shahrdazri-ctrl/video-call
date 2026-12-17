@@ -1,0 +1,105 @@
+package com.aether.app.calls
+
+import com.aether.core.common.id.Ulid
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.database.dao.UserDao
+import com.aether.core.database.prefs.PrivacyPreferencesRepository
+import com.aether.core.network.relay.RelayClient
+import com.aether.core.proto.wire.CallSignal
+import com.aether.core.proto.wire.ClientFrame
+import com.aether.core.sync.account.AccountState
+import com.aether.core.sync.account.AccountStore
+import com.aether.core.sync.calls.CallKeyInbox
+import com.aether.core.sync.calls.CallKeySender
+import com.aether.core.sync.calls.GroupCallRooms
+import com.aether.core.webrtc.e2ee.CallKeyDistributor
+import com.aether.core.webrtc.e2ee.CallKeyEnvelope
+import com.aether.core.webrtc.e2ee.IncomingCallKey
+import com.aether.core.webrtc.group.GroupCallGrant
+import com.aether.core.webrtc.group.GroupCallTokenProvider
+import com.aether.core.webrtc.ice.CallPrivacyPolicy
+import com.aether.core.webrtc.session.CallPeerResolver
+import com.aether.core.webrtc.session.LocalCallIdentity
+import com.aether.core.webrtc.signaling.CallSignalingTransport
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+
+/** Call signaling over the relay WebSocket: `ClientFrame.call` out, `ServerFrame.call` in (P0 lane on the gateway). */
+@Singleton
+class RelayCallSignalingTransport @Inject constructor(private val relay: RelayClient) : CallSignalingTransport {
+    override suspend fun send(signal: CallSignal) {
+        relay.post(ClientFrame.newBuilder().setCall(signal).build())
+    }
+
+    override val incoming: Flow<CallSignal> = relay.calls.filter { it.hasCall() }.map { it.call }
+}
+
+/**
+ * SFrame call keys travel as Signal-encrypted `Content.call_key` through the outbox (pairwise Double Ratchet per
+ * recipient device, never a chat message). Malformed envelopes are dropped, never surfaced to the engine.
+ */
+@Singleton
+class SignalCallKeyDistributor @Inject constructor(
+    private val sender: CallKeySender,
+    inbox: CallKeyInbox,
+) : CallKeyDistributor {
+    override suspend fun send(callId: ByteArray, recipients: List<String>, envelope: CallKeyEnvelope) {
+        val users = recipients.mapNotNull(CallParticipants::userOf).distinct()
+        sender.send(users, envelope.encode())
+    }
+
+    override val incoming: Flow<IncomingCallKey> = inbox.keys.mapNotNull { received ->
+        val participant = CallParticipants.participantId(received.senderUser, received.senderDevice) ?: return@mapNotNull null
+        val envelope = runCatching { CallKeyEnvelope.decode(received.envelope) }
+            .onFailure { SafeLogger.w(TAG, it) { "dropping malformed call key envelope" } }
+            .getOrNull() ?: return@mapNotNull null
+        IncomingCallKey(participant, envelope)
+    }
+
+    private companion object {
+        const val TAG = "CallKeys"
+    }
+}
+
+/** This device's call identity, read from the registered account. Calls are only reachable once registered. */
+@Singleton
+class AccountCallIdentity @Inject constructor(private val accounts: AccountStore) : LocalCallIdentity {
+    private val registered: AccountState.Registered
+        get() = checkNotNull(accounts.state.value as? AccountState.Registered) { "calls need a registered account" }
+
+    override val userId: ByteArray get() = registered.userId.toBytes()
+    override val deviceId: Int get() = registered.deviceId
+}
+
+/** Display name for notifications / Telecom: the local contact name, else a neutral fallback from the account id. */
+@Singleton
+class RoomCallPeerResolver @Inject constructor(private val users: UserDao) : CallPeerResolver {
+    override suspend fun displayName(userId: ByteArray): String {
+        val id = Ulid.fromBytes(userId).toString()
+        return users.get(id)?.displayName?.takeIf { it.isNotBlank() } ?: id.takeLast(SHORT_ID).uppercase()
+    }
+
+    private companion object {
+        const val SHORT_ID = 6
+    }
+}
+
+/** LiveKit admissions from the gateway's room broker; the room id doubles as the E2EE call id. */
+@Singleton
+class GatewayGroupCallTokens @Inject constructor(private val rooms: GroupCallRooms) : GroupCallTokenProvider {
+    override suspend fun grant(groupId: ByteArray, video: Boolean): GroupCallGrant {
+        val grant = rooms.join(groupId)
+        return GroupCallGrant(url = grant.url, token = grant.token, callId = grant.room.toBytes())
+    }
+}
+
+/** "Protect IP address in calls" (Privacy dashboard) → relay-only ICE for 1:1, group and push-to-talk calls. */
+@Singleton
+class PreferenceCallPrivacyPolicy @Inject constructor(private val privacy: PrivacyPreferencesRepository) : CallPrivacyPolicy {
+    override suspend fun relayOnly(): Boolean = privacy.protectIpAddressInCalls.first()
+}

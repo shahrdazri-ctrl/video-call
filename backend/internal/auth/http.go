@@ -61,6 +61,8 @@ func WriteServiceError(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "authentication failed")
 	case errors.Is(err, ErrIdentityMatch):
 		httpx.WriteError(w, http.StatusConflict, "identity_mismatch", err.Error())
+	case errors.Is(err, ErrRegistrationLocked):
+		httpx.WriteError(w, http.StatusLocked, "registration_locked", "two-step verification PIN required")
 	case errors.Is(err, ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "not allowed for this device")
 	case errors.Is(err, ErrTooManyAttempts), errors.Is(err, ErrRateLimited):
@@ -79,14 +81,19 @@ func WriteServiceError(w http.ResponseWriter, err error) {
 }
 
 type registrationBody struct {
-	IdentityKey    httpx.Bytes `json:"identity_key"`
-	AuthKey        httpx.Bytes `json:"auth_key"`
-	RegistrationID uint32      `json:"registration_id"`
-	EncryptedName  httpx.Bytes `json:"encrypted_name,omitempty"`
+	IdentityKey                httpx.Bytes `json:"identity_key"`
+	IdentityAgreementKey       httpx.Bytes `json:"identity_agreement_key,omitempty"`
+	IdentityAgreementSignature httpx.Bytes `json:"identity_agreement_signature,omitempty"`
+	AuthKey                    httpx.Bytes `json:"auth_key"`
+	RegistrationID             uint32      `json:"registration_id"`
+	EncryptedName              httpx.Bytes `json:"encrypted_name,omitempty"`
 }
 
 func (b registrationBody) reg() DeviceRegistration {
-	return DeviceRegistration{IdentityKey: b.IdentityKey, AuthKey: b.AuthKey, RegistrationID: b.RegistrationID, EncryptedName: b.EncryptedName}
+	return DeviceRegistration{
+		IdentityKey: b.IdentityKey, IdentityAgreementKey: b.IdentityAgreementKey, IdentityAgreementSignature: b.IdentityAgreementSignature,
+		AuthKey: b.AuthKey, RegistrationID: b.RegistrationID, EncryptedName: b.EncryptedName,
+	}
 }
 
 type registeredResponse struct {
@@ -107,6 +114,7 @@ func b64url(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 // Routes registers the auth, device and key endpoints on mux.
 func (s *Service) Routes(mux *http.ServeMux) {
 	authed := func(h http.HandlerFunc) http.Handler { return s.Middleware(h) }
+	s.accountRoutes(mux, authed)
 
 	mux.HandleFunc("POST /v1/auth/phone/start", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -126,8 +134,9 @@ func (s *Service) Routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /v1/auth/phone/verify", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			SessionID string `json:"session_id"`
-			Code      string `json:"code"`
+			SessionID        string      `json:"session_id"`
+			Code             string      `json:"code"`
+			RegistrationLock httpx.Bytes `json:"registration_lock,omitempty"`
 			registrationBody
 		}
 		if err := httpx.DecodeJSON(w, r, &body); err != nil {
@@ -139,7 +148,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 			WriteServiceError(w, ErrBadCode)
 			return
 		}
-		u, err := s.VerifyPhone(r.Context(), sid, body.Code, body.reg())
+		u, err := s.VerifyPhone(r.Context(), sid, body.Code, body.reg(), body.RegistrationLock)
 		if err != nil {
 			WriteServiceError(w, err)
 			return
@@ -291,6 +300,32 @@ func (s *Service) Routes(mux *http.ServeMux) {
 			return
 		}
 		if err := s.RemoveDevice(r.Context(), p, uint8(dev)); err != nil {
+			WriteServiceError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	mux.Handle("PUT /v1/devices/self/push", authed(func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFrom(r.Context())
+		var body struct {
+			Kind    string `json:"kind"`
+			Address string `json:"address"`
+		}
+		if err := httpx.DecodeJSON(w, r, &body); err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+			return
+		}
+		if err := s.SetPushEndpoint(r.Context(), p, &store.PushEndpoint{Kind: store.PushKind(body.Kind), Address: body.Address}); err != nil {
+			WriteServiceError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	mux.Handle("DELETE /v1/devices/self/push", authed(func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFrom(r.Context())
+		if err := s.SetPushEndpoint(r.Context(), p, nil); err != nil {
 			WriteServiceError(w, err)
 			return
 		}

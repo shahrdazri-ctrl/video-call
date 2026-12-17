@@ -14,6 +14,8 @@ import com.aether.core.database.relation.MessageBundle
 import com.aether.core.proto.WireIds.toUlidOrNull
 import com.aether.core.proto.wire.Content
 import com.aether.core.proto.wire.MediaAttachment
+import com.aether.core.sync.calls.CallKeyInbox
+import com.aether.core.sync.calls.ReceivedCallKey
 import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.core.sync.crdt.OpStamp
 import com.google.protobuf.ByteString
@@ -38,9 +40,15 @@ class ContentApplier(
     private val users: UserDao,
     private val messages: MessageDao,
     private val operations: OperationApplier? = null,
+    /** Receives `Content.call_key` envelopes, which are handed to the calling engine and never stored. */
+    private val callKeys: CallKeyInbox? = null,
 ) : InboundApplier {
     override suspend fun apply(item: Opened.Decrypted, receivedAt: Instant): Boolean {
         val content = item.content
+        if (!content.callKey.isEmpty) {
+            callKeys?.deliver(ReceivedCallKey(item.senderUser, item.senderDevice, content.callKey.toByteArray()))
+            return false
+        }
         val id = item.envelope.id.toUlidOrNull() ?: return false
         val chatId = resolveChat(item)
         if (content.isOperation()) return operations?.apply(chatId, id, item, receivedAt) ?: false
