@@ -65,6 +65,14 @@ class JdbcFts5Database : AutoCloseable {
         }
     }
 
+    /** Rows on which the FTS5 index and the indexable `messages` rows disagree (see [MessageFts5Schema.driftQuery]). */
+    fun drift(): Long = connection.createStatement().use { st ->
+        st.executeQuery(MessageFts5Schema.driftQuery).use { rs ->
+            rs.next()
+            rs.getLong(1)
+        }
+    }
+
     override fun close() = connection.close()
 
     companion object {

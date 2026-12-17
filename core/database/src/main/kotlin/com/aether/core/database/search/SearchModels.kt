@@ -20,7 +20,12 @@ data class MessageSearchHit(
 )
 
 enum class SearchOrder {
-    /** Most recent message first (`timestamp DESC`). */
+    /**
+     * Most recently stored first (`rowid DESC` = `local_id DESC`). The FTS index streams matches in this order, so
+     * the query stops after `limit` rows instead of sorting every match — this keeps very common prefixes fast.
+     * It equals chronological order except for back-filled history (linked-device transfer, restore), which ranks
+     * by arrival time.
+     */
     NEWEST_FIRST,
 
     /** Best BM25 match first (FTS5); the FTS4 fallback has no BM25 and degrades to [NEWEST_FIRST]. */

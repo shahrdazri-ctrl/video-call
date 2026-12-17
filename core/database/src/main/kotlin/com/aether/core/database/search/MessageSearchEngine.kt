@@ -81,6 +81,16 @@ class MessageSearchEngine @Inject constructor(private val database: AetherDataba
         if (engine() == SearchEngineKind.FTS5) MessageFts5Schema.optimize(database.openHelper.writableDatabase)
     }
 
+    /**
+     * Verifies the FTS5 index against `messages` (maintenance worker); on mismatch it is rebuilt. Returns whether the
+     * index was consistent. The FTS4 fallback is Room-managed and always rebuilt by [rebuild].
+     */
+    suspend fun verifyOrRepair(): Boolean = database.withTransaction {
+        if (engine() != SearchEngineKind.FTS5) return@withTransaction true
+        val sql = database.openHelper.writableDatabase
+        MessageFts5Schema.verify(sql).also { consistent -> if (!consistent) MessageFts5Schema.repopulate(sql) }
+    }
+
     private suspend fun resolveEngine(): SearchEngineKind =
         if (dao.fts5TableCount() > 0) SearchEngineKind.FTS5 else SearchEngineKind.FTS4
 
@@ -120,7 +130,7 @@ class MessageSearchEngine @Inject constructor(private val database: AetherDataba
             sql.append(
                 when (query.order) {
                     SearchOrder.RELEVANCE -> " ORDER BY $table.rank, m.local_id DESC"
-                    SearchOrder.NEWEST_FIRST -> " ORDER BY m.timestamp DESC, m.local_id DESC"
+                    SearchOrder.NEWEST_FIRST -> " ORDER BY $table.rowid DESC"
                 },
             )
             sql.append(" LIMIT ?")

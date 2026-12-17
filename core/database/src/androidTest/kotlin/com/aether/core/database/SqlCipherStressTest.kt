@@ -1,0 +1,162 @@
+package com.aether.core.database
+
+import android.util.Log
+import androidx.paging.PagingConfig
+import androidx.paging.PagingSource
+import androidx.paging.testing.TestPager
+import androidx.room.withTransaction
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.aether.core.common.id.UlidGenerator
+import com.aether.core.common.time.FakeClock
+import com.aether.core.database.entity.ChatEntity
+import com.aether.core.database.entity.MessageEntity
+import com.aether.core.database.model.ChatType
+import com.aether.core.database.model.MessageStatus
+import com.aether.core.database.model.MessageType
+import com.aether.core.database.relation.MessageWithRelations
+import com.aether.core.database.search.MessageFts5Schema
+import com.aether.core.database.search.MessageSearchEngine
+import com.aether.core.database.search.MessageSearchQuery
+import com.aether.core.database.search.SearchEngineKind
+import com.aether.core.database.search.SearchOrder
+import java.time.Instant
+import kotlinx.coroutines.runBlocking
+import org.junit.AfterClass
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.BeforeClass
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Phase 018 stress suite on SQLCipher 4 (emulator/device): 50,000 messages, FTS5 search latency budget (< 15 ms),
+ * paging speed, and trigger synchronisation at scale verified with FTS5's content-table integrity check.
+ */
+@RunWith(AndroidJUnit4::class)
+class SqlCipherStressTest {
+    @Test
+    fun searchUsesFts5AndMeetsTheLatencyBudget() = runBlocking {
+        val engine = MessageSearchEngine(db)
+        assertEquals(SearchEngineKind.FTS5, engine.engine())
+
+        val newest = measure(engine, SearchOrder.NEWEST_FIRST)
+        val relevance = measure(engine, SearchOrder.RELEVANCE)
+        Log.i(TAG, "FTS5 newest-first over 50k: $newest")
+        Log.i(TAG, "FTS5 bm25 over 50k: $relevance")
+
+        assertTrue("as-you-type search p50 $newest exceeds 15ms", newest.p50 < BUDGET_MS)
+        assertTrue("as-you-type search p95 $newest exceeds 15ms", newest.p95 < BUDGET_MS)
+        assertTrue("relevance search p50 $relevance exceeds 15ms", relevance.p50 < BUDGET_MS)
+    }
+
+    @Test
+    fun pagingThroughHistoryIsFast() = runBlocking {
+        val config = PagingConfig(pageSize = PAGE, initialLoadSize = PAGE, enablePlaceholders = false)
+        val pager = TestPager(config, db.messageDao().pagingSource(chatId))
+        val nanos = ArrayList<Long>()
+        var rows = 0
+        var start = System.nanoTime()
+        rows += (pager.refresh() as PagingSource.LoadResult.Page<Int, MessageWithRelations>).data.size
+        nanos += System.nanoTime() - start
+        repeat(40) {
+            start = System.nanoTime()
+            rows += (pager.append() as PagingSource.LoadResult.Page<Int, MessageWithRelations>).data.size
+            nanos += System.nanoTime() - start
+        }
+        val stats = LatencyStats.of(nanos)
+        Log.i(TAG, "paging 41 x $PAGE rows: $stats")
+        assertEquals(41 * PAGE, rows)
+        assertTrue("page load p50 $stats exceeds ${PAGE_BUDGET_MS}ms", stats.p50 < PAGE_BUDGET_MS)
+    }
+
+    @Test
+    fun triggersKeepTheIndexExactUnderMixedWrites() = runBlocking {
+        val sql = db.openHelper.writableDatabase
+        val ids = sql.query("SELECT id FROM messages ORDER BY local_id DESC LIMIT 3000").use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0)) }
+        }
+        db.withTransaction {
+            ids.forEachIndexed { i, id ->
+                when (i % 3) {
+                    0 -> sql.execSQL("UPDATE messages SET body = ? WHERE id = ?", arrayOf("edited zzqedit $i", id))
+                    1 -> sql.execSQL("UPDATE messages SET body = NULL, is_revoked = 1 WHERE id = ?", arrayOf(id))
+                    else -> sql.execSQL("DELETE FROM messages WHERE id = ?", arrayOf(id))
+                }
+            }
+        }
+        assertTrue("FTS5 index drifted from messages", MessageFts5Schema.verify(sql))
+        assertEquals(1_000, MessageSearchEngine(db).search(MessageSearchQuery("zzqedit", limit = 5_000)).size)
+        val indexable = sql.query("SELECT COUNT(*) FROM messages WHERE ${MessageFts5Schema.indexable("messages")}").use {
+            it.moveToFirst()
+            it.getInt(0)
+        }
+        val indexed = sql.query("SELECT COUNT(*) FROM ${MessageFts5Schema.TABLE}_docsize").use {
+            it.moveToFirst()
+            it.getInt(0)
+        }
+        assertEquals(indexable, indexed)
+    }
+
+    private suspend fun measure(engine: MessageSearchEngine, order: SearchOrder): LatencyStats {
+        corpus.queries(20).forEach { engine.search(MessageSearchQuery(it, order = order)) }
+        return LatencyStats.of(
+            corpus.queries(SEARCHES).map { q ->
+                val t = System.nanoTime()
+                engine.search(MessageSearchQuery(q, order = order))
+                System.nanoTime() - t
+            },
+        )
+    }
+
+    companion object {
+        private const val TAG = "AetherStress"
+        private const val NAME = "stress-sqlcipher.db"
+        private const val MESSAGES = 50_000
+        private const val BATCH = 1_000
+        private const val PAGE = 50
+        private const val SEARCHES = 100
+        private const val BUDGET_MS = 15.0
+        private const val PAGE_BUDGET_MS = 50.0
+        private val corpus = MessageCorpus()
+        private val ulids = UlidGenerator(FakeClock())
+        private val chatId = ulids.next()
+        private lateinit var db: AetherDatabase
+
+        @BeforeClass
+        @JvmStatic
+        fun seed() = runBlocking {
+            db = SqlCipherTestDatabases.open(NAME)
+            db.chatDao().insert(ChatEntity(id = chatId, type = ChatType.GROUP, createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH))
+            val start = System.nanoTime()
+            var ts = 1_700_000_000_000L
+            repeat(MESSAGES / BATCH) {
+                val batch = List(BATCH) {
+                    MessageEntity(
+                        id = ulids.next(),
+                        chatId = chatId,
+                        senderUserId = "u${it % 40}",
+                        isOutgoing = false,
+                        type = MessageType.TEXT,
+                        body = corpus.nextBody(),
+                        status = MessageStatus.RECEIVED,
+                        timestamp = Instant.ofEpochMilli(ts++),
+                    )
+                }
+                db.withTransaction { db.messageDao().insertAll(batch) }
+            }
+            Log.i(TAG, "inserted $MESSAGES messages into SQLCipher in ${(System.nanoTime() - start) / 1_000_000}ms")
+            val count = db.openHelper.writableDatabase.query("SELECT COUNT(*) FROM messages").use {
+                it.moveToFirst()
+                it.getInt(0)
+            }
+            assertEquals(MESSAGES, count)
+        }
+
+        @AfterClass
+        @JvmStatic
+        fun tearDown() {
+            db.close()
+            SqlCipherTestDatabases.context.deleteDatabase(NAME)
+        }
+    }
+}

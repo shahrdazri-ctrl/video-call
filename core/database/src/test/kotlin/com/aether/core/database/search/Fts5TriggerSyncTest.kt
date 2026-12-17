@@ -16,7 +16,12 @@ class Fts5TriggerSyncTest {
     private var clock = 1_000L
 
     @AfterEach
-    fun tearDown() = db.close()
+    fun tearDown() {
+        // Every scenario must leave the index byte-for-byte consistent with the content table.
+        db.exec(MessageFts5Schema.integrityCheckStatement)
+        assertEquals(0L, db.drift(), "FTS5 index drifted from messages")
+        db.close()
+    }
 
     private fun insert(body: String?, chat: com.aether.core.common.id.Ulid = chatA, viewOnce: Boolean = false) =
         ulids.next().also { db.insertMessage(it, chat, body, clock++, viewOnce) }
@@ -95,5 +100,17 @@ class Fts5TriggerSyncTest {
         db.exec(MessageFts5Schema.optimizeStatement)
 
         assertEquals(listOf(second.toString()), ids("rebuild"))
+    }
+
+    @Test
+    fun `drift query detects writes that bypassed the triggers until repopulated`() {
+        insert("tracked body")
+        db.exec("DROP TRIGGER ${MessageFts5Schema.TABLE}_after_insert")
+        insert("untracked body")
+        assertEquals(1L, db.drift())
+
+        MessageFts5Schema.createStatements.forEach { db.exec(it) }
+        MessageFts5Schema.repopulateStatements.forEach { db.exec(it) }
+        assertEquals(0L, db.drift())
     }
 }

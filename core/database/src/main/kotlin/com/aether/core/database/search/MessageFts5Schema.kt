@@ -40,6 +40,26 @@ object MessageFts5Schema {
 
     val optimizeStatement: String get() = "INSERT INTO $TABLE($TABLE) VALUES ('optimize')"
 
+    /**
+     * FTS5 `integrity-check` of the index structure itself. The content-table variant (rank 1) is not usable here:
+     * it expects *every* `messages` row to be indexed, while revoked/view-once/body-less rows are excluded on purpose.
+     * Drift against `messages` is detected by [driftQuery] instead.
+     */
+    val integrityCheckStatement: String get() = "INSERT INTO $TABLE($TABLE) VALUES ('integrity-check')"
+
+    /**
+     * Single-row count of index/content disagreements: indexable messages missing from the index plus indexed
+     * rowids that are absent from `messages` or no longer indexable. Zero means the triggers kept the index exact.
+     */
+    val driftQuery: String
+        get() = """
+            SELECT
+                (SELECT COUNT(*) FROM messages m
+                    WHERE ${indexable("m")} AND NOT EXISTS (SELECT 1 FROM ${TABLE}_docsize d WHERE d.id = m.local_id))
+              + (SELECT COUNT(*) FROM ${TABLE}_docsize d LEFT JOIN messages m ON m.local_id = d.id
+                    WHERE m.local_id IS NULL OR NOT (${indexable("m")}))
+        """.trimIndent()
+
     private val createTable = """
         CREATE VIRTUAL TABLE IF NOT EXISTS $TABLE USING fts5(
             body,
@@ -104,6 +124,17 @@ object MessageFts5Schema {
     /** Merges b-tree segments; run from an idle maintenance worker. */
     fun optimize(db: SupportSQLiteDatabase) {
         db.execSQL(optimizeStatement)
+    }
+
+    /** Returns `true` when the index exactly matches the indexable rows of `messages`. */
+    fun verify(db: SupportSQLiteDatabase): Boolean = try {
+        db.execSQL(integrityCheckStatement)
+        val drift = db.query(driftQuery).use { if (it.moveToFirst()) it.getLong(0) else 0L }
+        if (drift != 0L) SafeLogger.w(TAG) { "FTS5 index drifted from messages by $drift rows; rebuild required" }
+        drift == 0L
+    } catch (e: SQLException) {
+        SafeLogger.w(TAG) { "FTS5 integrity check failed (${e.javaClass.simpleName}); rebuild required" }
+        false
     }
 
     fun exists(db: SupportSQLiteDatabase): Boolean =

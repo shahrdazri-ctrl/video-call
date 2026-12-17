@@ -64,7 +64,7 @@ interface MessageSearchDao {
             WHERE messages_fts MATCH :match
               AND (:chatId IS NULL OR m.chat_id = :chatId)
               AND m.is_revoked = 0 AND m.is_view_once = 0
-            ORDER BY m.timestamp DESC, m.local_id DESC
+            ORDER BY messages_fts.rowid DESC
             LIMIT :limit
         """
     }
