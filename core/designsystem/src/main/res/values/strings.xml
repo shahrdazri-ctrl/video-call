@@ -25,4 +25,5 @@
     <string name="aether_sheet_handle">Drag handle, double tap to resize</string>
     <string name="aether_sheet_dismiss">Dismiss</string>
     <string name="aether_reaction_description">React with %1$s</string>
+    <string name="aether_list_detail_empty">Select a conversation</string>
 </resources>

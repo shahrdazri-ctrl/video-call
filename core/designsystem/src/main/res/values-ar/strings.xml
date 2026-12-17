@@ -33,4 +33,5 @@
     <string name="aether_sheet_handle">مقبض السحب، انقر مرتين لتغيير الحجم</string>
     <string name="aether_sheet_dismiss">إغلاق</string>
     <string name="aether_reaction_description">التفاعل بـ %1$s</string>
+    <string name="aether_list_detail_empty">اختر محادثة</string>
 </resources>
