@@ -48,6 +48,8 @@ data class GroupCallState(
     val micMuted: Boolean = false,
     val cameraOn: Boolean = false,
     val screenSharing: Boolean = false,
+    /** Binaural placement of speakers (Phase 156; headphones only). */
+    val spatialAudio: Boolean = false,
     val error: String? = null,
 ) {
     companion object {

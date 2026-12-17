@@ -5,6 +5,8 @@ import android.os.Build
 import com.aether.core.common.log.SafeLogger
 import com.aether.core.common.time.Clock
 import com.aether.core.webrtc.audio.ns.NoiseSuppressionController
+import com.aether.core.webrtc.audio.spatial.SpatialAudioOutput
+import com.aether.core.webrtc.audio.spatial.SpatialMixer
 import com.aether.core.webrtc.e2ee.AetherFrameKeyProvider
 import com.aether.core.webrtc.e2ee.CallKeyDistributor
 import com.aether.core.webrtc.e2ee.CallKeyEnvelope
@@ -31,6 +33,7 @@ import io.livekit.android.room.track.DataPublishReliability
 import io.livekit.android.room.track.LocalAudioTrack
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
+import io.livekit.android.room.track.RemoteAudioTrack
 import io.livekit.android.room.track.RemoteTrackPublication
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoCaptureParameter
@@ -53,6 +56,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import livekit.LivekitModels
+import livekit.org.webrtc.AudioTrackSink
 import livekit.org.webrtc.ScreenCapturerAndroid
 
 /** A decrypted data message from another member. */
@@ -210,6 +214,58 @@ class LiveKitGroupCall(
 
     private var screenAudio: ScreenAudioCapturer? = null
 
+    // ------------------------------------------------------------------------------------------ Phase 156
+
+    private val spatialMixer = SpatialMixer()
+    private val spatialOutput = SpatialAudioOutput(spatialMixer)
+    private val spatialSinks = HashMap<String, Pair<RemoteAudioTrack, AudioTrackSink>>()
+
+    /**
+     * Binaural mode: each member's decoded audio is diverted from the normal mixer (track volume 0, sink tapped) into
+     * the [SpatialMixer] and played on a stereo track with its own semicircle position. Offer it only on headphones
+     * ([SpatialAudioOutput.availableOn]).
+     */
+    fun setSpatialAudio(enabled: Boolean) = scope.launch {
+        _state.update { it.copy(spatialAudio = enabled) }
+        syncSpatial()
+    }
+
+    private fun syncSpatial() {
+        if (!_state.value.spatialAudio) {
+            if (spatialSinks.isEmpty()) return
+            spatialSinks.values.forEach { (track, sink) ->
+                track.removeSink(sink)
+                track.setVolume(1.0)
+            }
+            spatialSinks.clear()
+            spatialOutput.stop()
+            return
+        }
+        val tracks = room.remoteParticipants.values.mapNotNull { p ->
+            val id = p.identity?.value ?: return@mapNotNull null
+            val track = p.getTrackPublication(Track.Source.MICROPHONE)?.track as? RemoteAudioTrack ?: return@mapNotNull null
+            id to track
+        }.sortedBy { (id, _) -> joinOrder[id] ?: Int.MAX_VALUE }
+        spatialMixer.setSources(tracks.map { it.first })
+        val current = tracks.toMap()
+        spatialSinks.entries.removeAll { (id, attached) ->
+            val stale = current[id] !== attached.first
+            if (stale) {
+                attached.first.removeSink(attached.second)
+                attached.first.setVolume(1.0)
+            }
+            stale
+        }
+        tracks.forEach { (id, track) ->
+            if (id in spatialSinks) return@forEach
+            val sink = spatialOutput.sinkFor(id)
+            track.addSink(sink)
+            track.setVolume(0.0)
+            spatialSinks[id] = track to sink
+        }
+        spatialOutput.start()
+    }
+
     private fun attachSystemAudio() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         val screenTrack = room.localParticipant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? LocalVideoTrack
@@ -240,6 +296,7 @@ class LiveKitGroupCall(
     }
 
     private fun release() {
+        spatialOutput.stop()
         room.release()
         sealer.close()
         keyProvider.dispose()
@@ -264,6 +321,7 @@ class LiveKitGroupCall(
             else -> Unit
         }
         refresh()
+        syncSpatial()
     }
 
     private fun onData(event: RoomEvent.DataReceived) {
