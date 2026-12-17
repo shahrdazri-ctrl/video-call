@@ -67,4 +67,13 @@
     <string name="media_sticker_gifs_disabled">GIF search is turned off</string>
     <string name="media_sticker_empty">Nothing here yet</string>
     <string name="media_sticker_favorite_toggle">Toggle favorite</string>
+    <plurals name="media_doc_pages">
+        <item quantity="one">%d page</item>
+        <item quantity="other">%d pages</item>
+    </plurals>
+    <string name="media_doc_open">Open document</string>
+    <string name="media_doc_binary">Binary file — no preview</string>
+    <string name="media_doc_truncated">Preview shows the first 512 KB</string>
+    <string name="media_doc_unreadable">This document can’t be previewed</string>
+    <string name="media_doc_unknown_artist">Unknown artist</string>
 </resources>
