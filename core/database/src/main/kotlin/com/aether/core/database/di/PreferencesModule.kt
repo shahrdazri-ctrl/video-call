@@ -1,0 +1,51 @@
+package com.aether.core.database.di
+
+import android.content.Context
+import com.aether.core.common.dispatchers.AetherDispatchers
+import com.aether.core.database.prefs.JsonPreferencesStore
+import com.aether.core.database.prefs.PrivacyPreferences
+import com.aether.core.database.prefs.PrivacyPreferencesRepository
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Qualifier
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+
+/** Process-lifetime I/O scope that owns every preferences DataStore. */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class PreferencesScope
+
+/**
+ * Shared user-preference repositories (privacy, notifications, accessibility, language, …). They live in
+ * `:core:database` so every feature and core module can read them without depending on `:feature:settings`.
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+object PreferencesModule {
+    @Provides
+    @Singleton
+    @PreferencesScope
+    fun providePreferencesScope(dispatchers: AetherDispatchers): CoroutineScope = CoroutineScope(dispatchers.io + SupervisorJob())
+
+    @Provides
+    @Singleton
+    fun providePrivacyPreferences(
+        @ApplicationContext context: Context,
+        @PreferencesScope scope: CoroutineScope,
+    ): PrivacyPreferencesRepository = PrivacyPreferencesRepository(
+        JsonPreferencesStore.create(
+            context = context,
+            fileName = PrivacyPreferencesRepository.FILE_NAME,
+            serializer = PrivacyPreferences.serializer(),
+            defaultValue = PrivacyPreferencesRepository.DEFAULT,
+            scope = scope,
+            tag = PrivacyPreferencesRepository.TAG,
+            sanitize = PrivacyPreferencesRepository.sanitize,
+        ),
+    )
+}

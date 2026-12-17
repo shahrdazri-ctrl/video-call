@@ -1,0 +1,21 @@
+package com.aether.feature.settings.navigation
+
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.compose.composable
+import com.aether.core.common.navigation.AetherDestination
+import com.aether.core.common.navigation.AetherNavigator
+import com.aether.feature.settings.privacy.PrivacyDashboardRoute
+import com.aether.feature.settings.root.SettingsRootRoute
+
+/**
+ * Registers every `:feature:settings` destination. `:app` calls this inside its `NavHost`; cross-feature targets
+ * (e.g. [AetherDestination.LinkedDevices], [AetherDestination.NetworkLab]) are routed through [navigator].
+ */
+fun NavGraphBuilder.settingsGraph(navigator: AetherNavigator) {
+    composable<AetherDestination.Settings> {
+        SettingsRootRoute(onNavigate = { navigator.navigate(it) }, onBack = navigator::back)
+    }
+    composable<AetherDestination.PrivacyDashboard> {
+        PrivacyDashboardRoute(onBack = navigator::back)
+    }
+}

@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.aether.android.library)
     alias(libs.plugins.aether.android.hilt)
     alias(libs.plugins.room)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -31,6 +32,9 @@ dependencies {
     api(libs.androidx.sqlite)
     ksp(libs.room.compiler)
     implementation(libs.sqlcipher.android)
+    // Shared user preferences (privacy, notifications, accessibility, …) read across modules (Phases 167–177).
+    api(libs.androidx.datastore)
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.room.testing)
     testImplementation(libs.androidx.paging.testing)

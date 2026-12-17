@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Common -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_navigate_back">Navigate back</string>
+    <string name="settings_state_on">On</string>
+    <string name="settings_state_off">Off</string>
+    <string name="settings_state_included">Included</string>
+    <string name="settings_state_excluded">Excluded</string>
+    <string name="settings_action_cancel">Cancel</string>
+    <string name="settings_action_save">Save</string>
+    <string name="settings_username_format">\@%1$s</string>
+
+    <!-- Root -->
+    <string name="settings_root_profile_missing">Your profile is still being set up</string>
+    <string name="settings_root_section_account">Account</string>
+    <string name="settings_root_section_personalize">Personalize</string>
+    <string name="settings_root_section_data">Data</string>
+    <string name="settings_root_privacy_summary">Last seen, profile photo, read receipts</string>
+    <string name="settings_root_security_summary">Passkeys, two-step PIN, security codes</string>
+    <string name="settings_root_linked_devices">Linked devices</string>
+    <string name="settings_root_linked_devices_summary">Companion phones, tablets and computers</string>
+    <string name="settings_root_theme_summary">Palettes, accent, bubbles and wallpapers</string>
+    <string name="settings_root_notifications_summary">Tones, vibration and lock-screen privacy</string>
+    <string name="settings_root_language_summary">App language</string>
+    <string name="settings_root_accessibility_summary">Contrast, motion and screen readers</string>
+    <string name="settings_root_storage_summary">Storage per chat and compression savings</string>
+    <string name="settings_root_backup_summary">End-to-end encrypted backups</string>
+    <string name="settings_root_network_lab">Network lab</string>
+    <string name="settings_root_network_lab_summary">Connection profile and diagnostics</string>
+    <string name="settings_privacy_title">Privacy</string>
+    <string name="settings_security_title">Security</string>
+    <string name="settings_theme_title">Theme studio</string>
+    <string name="settings_notifications_title">Notifications</string>
+    <string name="settings_language_title">Language</string>
+    <string name="settings_accessibility_title">Accessibility</string>
+    <string name="settings_storage_title">Storage and data</string>
+    <string name="settings_backup_title">Encrypted backup</string>
+
+    <!-- Phase 167: Privacy Control Center -->
+    <string name="settings_privacy_intro">Choose exactly who can see your activity and details. Changes apply instantly on all your devices.</string>
+    <string name="settings_privacy_who_can_see">Who can see and do</string>
+    <string name="settings_privacy_last_seen">Last seen</string>
+    <string name="settings_privacy_online_status">Online status</string>
+    <string name="settings_privacy_profile_photo">Profile photo</string>
+    <string name="settings_privacy_bio">About</string>
+    <string name="settings_privacy_group_add">Add me to groups</string>
+    <string name="settings_privacy_read_receipts">Read receipts</string>
+    <string name="settings_privacy_last_seen_description">If you hide your last seen from someone, you will not see theirs either.</string>
+    <string name="settings_privacy_online_status_description">Online status is never shown to people who cannot see your last seen.</string>
+    <string name="settings_privacy_profile_photo_description">People outside this audience see your initials instead.</string>
+    <string name="settings_privacy_bio_description">Controls who can read your About text.</string>
+    <string name="settings_privacy_group_add_description">People outside this audience must send you an invite link instead.</string>
+    <string name="settings_privacy_read_receipts_description">Read receipts are always sent in groups. Hiding yours also hides theirs from you.</string>
+    <string name="settings_audience_everyone">Everyone</string>
+    <string name="settings_audience_my_contacts">My contacts</string>
+    <string name="settings_audience_my_contacts_except">My contacts except…</string>
+    <string name="settings_audience_nobody">Nobody</string>
+    <plurals name="settings_audience_except_count">
+        <item quantity="one">%1$s (%2$d excluded)</item>
+        <item quantity="other">%1$s (%2$d excluded)</item>
+    </plurals>
+    <plurals name="settings_privacy_excluded_count">
+        <item quantity="one">%d contact excluded</item>
+        <item quantity="other">%d contacts excluded</item>
+    </plurals>
+    <plurals name="settings_privacy_exclude_action">
+        <item quantity="one">Exclude %d contact</item>
+        <item quantity="other">Exclude %d contacts</item>
+    </plurals>
+    <string name="settings_privacy_exceptions_title">%1$s: exclude contacts</string>
+    <string name="settings_privacy_search_contacts">Search contacts</string>
+    <string name="settings_privacy_no_contacts">You have no contacts yet.</string>
+</resources>
