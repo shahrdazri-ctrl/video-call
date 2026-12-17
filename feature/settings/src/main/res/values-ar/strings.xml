@@ -461,4 +461,18 @@
     <string name="settings_a11y_large_targets_summary">تكبير الأزرار والصفوف من 48 dp إلى 56 dp</string>
     <string name="settings_a11y_system">إعدادات تسهيل الاستخدام في Android</string>
     <string name="settings_a11y_system_summary">TalkBack، حجم الخط، تصحيح الألوان</string>
+    <!-- Phase 193: zero-PII crash reports -->
+    <string name="settings_diagnostics_title">تقارير الأعطال</string>
+    <string name="settings_root_diagnostics_summary">اختياري وخاص، راجِعه قبل المشاركة</string>
+    <string name="settings_diagnostics_opt_in">حفظ تقارير الأعطال على هذا الجهاز</string>
+    <string name="settings_diagnostics_opt_in_summary">مواقع الشيفرة فقط. تُحذف الرسائل وأرقام الهواتف ومعرّفات المحادثات.</string>
+    <string name="settings_diagnostics_footer">لا تغادر التقارير جهازك من تلقاء نفسها. افتح تقريرًا لقراءة JSON كما هو، ثم شاركه فقط إذا أردت. يؤدي إيقاف هذا الخيار إلى حذف كل التقارير المحفوظة.</string>
+    <string name="settings_diagnostics_reports">التقارير المحفوظة</string>
+    <string name="settings_diagnostics_empty">لا توجد تقارير أعطال محفوظة</string>
+    <string name="settings_diagnostics_delete_all">حذف كل التقارير</string>
+    <string name="settings_diagnostics_inspect_footer">هذا بالضبط ما ستتم مشاركته، حرفًا بحرف.</string>
+    <string name="settings_diagnostics_share">مشاركة التقرير</string>
+    <string name="settings_diagnostics_delete">حذف التقرير</string>
+    <string name="settings_diagnostics_share_chooser">مشاركة تقرير العطل</string>
+    <string name="settings_diagnostics_share_subject">تقرير عطل Aether</string>
 </resources>

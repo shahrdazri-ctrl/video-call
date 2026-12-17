@@ -8,6 +8,7 @@ import com.aether.feature.settings.accessibility.AccessibilityRoute
 import com.aether.feature.settings.accessibility.SettingsEnvironment
 import com.aether.feature.settings.appearance.ChatAppearanceRoute
 import com.aether.feature.settings.backup.BackupRoute
+import com.aether.feature.settings.diagnostics.DiagnosticsRoute
 import com.aether.feature.settings.language.LanguageRoute
 import com.aether.feature.settings.notifications.NotificationStudioRoute
 import com.aether.feature.settings.privacy.PrivacyDashboardRoute
@@ -54,5 +55,8 @@ fun NavGraphBuilder.settingsGraph(navigator: AetherNavigator) {
     }
     composable<AetherDestination.Accessibility> {
         SettingsEnvironment { AccessibilityRoute(onBack = navigator::back) }
+    }
+    composable<AetherDestination.Diagnostics> {
+        SettingsEnvironment { DiagnosticsRoute(onBack = navigator::back) }
     }
 }

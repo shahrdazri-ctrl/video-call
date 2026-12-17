@@ -428,4 +428,18 @@
     <string name="settings_a11y_large_targets_summary">Agrandir boutons et lignes de 48 dp à 56 dp</string>
     <string name="settings_a11y_system">Paramètres d’accessibilité Android</string>
     <string name="settings_a11y_system_summary">TalkBack, taille de police, correction des couleurs</string>
+    <!-- Phase 193: zero-PII crash reports -->
+    <string name="settings_diagnostics_title">Rapports de plantage</string>
+    <string name="settings_root_diagnostics_summary">Facultatif, privé, à vérifier avant tout partage</string>
+    <string name="settings_diagnostics_opt_in">Enregistrer les rapports de plantage sur cet appareil</string>
+    <string name="settings_diagnostics_opt_in_summary">Emplacements du code uniquement. Les messages, numéros de téléphone et identifiants de discussion sont supprimés.</string>
+    <string name="settings_diagnostics_footer">Les rapports ne quittent jamais votre appareil d\'eux-mêmes. Ouvrez-en un pour lire le JSON exact, puis partagez-le seulement si vous le souhaitez. Désactiver cette option supprime tous les rapports enregistrés.</string>
+    <string name="settings_diagnostics_reports">Rapports enregistrés</string>
+    <string name="settings_diagnostics_empty">Aucun rapport de plantage enregistré</string>
+    <string name="settings_diagnostics_delete_all">Supprimer tous les rapports</string>
+    <string name="settings_diagnostics_inspect_footer">Voici exactement ce qui sera partagé, caractère pour caractère.</string>
+    <string name="settings_diagnostics_share">Partager le rapport</string>
+    <string name="settings_diagnostics_delete">Supprimer le rapport</string>
+    <string name="settings_diagnostics_share_chooser">Partager le rapport de plantage</string>
+    <string name="settings_diagnostics_share_subject">Rapport de plantage Aether</string>
 </resources>

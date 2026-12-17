@@ -1,5 +1,7 @@
 package com.aether.feature.settings.di
 
+import android.content.Context
+import com.aether.core.common.diagnostics.CrashReportStore
 import com.aether.core.common.dispatchers.AetherDispatchers
 import com.aether.core.common.time.Clock
 import com.aether.core.crypto.backup.BackupEngine
@@ -21,7 +23,9 @@ import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.File
 import java.security.SecureRandom
 import javax.inject.Provider
 import javax.inject.Singleton
@@ -43,6 +47,12 @@ object SettingsModule {
         dispatchers: AetherDispatchers,
         random: SecureRandom,
     ): TwoStepPinManager = TwoStepPinManager(store, gateway, clock, dispatchers, random = random)
+
+    /** Phase 193: the same app-private, non-backed-up directory the crash handler in `:app` writes to. */
+    @Provides
+    @Singleton
+    fun provideCrashReportStore(@ApplicationContext context: Context): CrashReportStore =
+        CrashReportStore(File(context.noBackupFilesDir, CrashReportStore.DIRECTORY_NAME))
 
     @Provides
     fun providePasskeyCreator(): PasskeyCreator = PasskeyCreator()

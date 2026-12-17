@@ -417,4 +417,18 @@
     <string name="settings_a11y_large_targets_summary">बटन और पंक्तियों को 48 dp से 56 dp तक बड़ा करें</string>
     <string name="settings_a11y_system">Android सुलभता सेटिंग</string>
     <string name="settings_a11y_system_summary">TalkBack, फ़ॉन्ट आकार, रंग सुधार</string>
+    <!-- Phase 193: zero-PII crash reports -->
+    <string name="settings_diagnostics_title">क्रैश रिपोर्ट</string>
+    <string name="settings_root_diagnostics_summary">वैकल्पिक, निजी, साझा करने से पहले जांचें</string>
+    <string name="settings_diagnostics_opt_in">इस डिवाइस पर क्रैश रिपोर्ट सहेजें</string>
+    <string name="settings_diagnostics_opt_in_summary">केवल कोड की जगहें। संदेश, फ़ोन नंबर और चैट आईडी हटा दिए जाते हैं।</string>
+    <string name="settings_diagnostics_footer">रिपोर्ट अपने आप आपके डिवाइस से बाहर नहीं जातीं। सटीक JSON पढ़ने के लिए कोई रिपोर्ट खोलें, फिर चाहें तो ही उसे साझा करें। इसे बंद करने पर सभी सहेजी गई रिपोर्ट मिट जाती हैं।</string>
+    <string name="settings_diagnostics_reports">सहेजी गई रिपोर्ट</string>
+    <string name="settings_diagnostics_empty">कोई क्रैश रिपोर्ट सहेजी नहीं गई</string>
+    <string name="settings_diagnostics_delete_all">सभी रिपोर्ट मिटाएं</string>
+    <string name="settings_diagnostics_inspect_footer">ठीक यही साझा किया जाएगा, अक्षरशः।</string>
+    <string name="settings_diagnostics_share">रिपोर्ट साझा करें</string>
+    <string name="settings_diagnostics_delete">रिपोर्ट मिटाएं</string>
+    <string name="settings_diagnostics_share_chooser">क्रैश रिपोर्ट साझा करें</string>
+    <string name="settings_diagnostics_share_subject">Aether क्रैश रिपोर्ट</string>
 </resources>

@@ -83,6 +83,7 @@ internal enum class SettingsEntry(val section: Int, val titleRes: Int, val summa
     Storage(2, R.string.settings_storage_title, R.string.settings_root_storage_summary, AetherDestination.StorageAndData),
     Backup(2, R.string.settings_backup_title, R.string.settings_root_backup_summary, AetherDestination.Backup),
     NetworkLab(2, R.string.settings_root_network_lab, R.string.settings_root_network_lab_summary, AetherDestination.NetworkLab),
+    Diagnostics(2, R.string.settings_diagnostics_title, R.string.settings_root_diagnostics_summary, AetherDestination.Diagnostics),
 }
 
 private val SectionTitles = intArrayOf(
@@ -102,6 +103,7 @@ private fun SettingsEntry.icon() = when (this) {
     SettingsEntry.Storage -> Icons.Filled.Settings
     SettingsEntry.Backup -> Icons.Filled.Refresh
     SettingsEntry.NetworkLab -> Icons.Filled.Build
+    SettingsEntry.Diagnostics -> Icons.Filled.Warning
 }
 
 @Composable

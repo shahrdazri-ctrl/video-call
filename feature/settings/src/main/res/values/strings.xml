@@ -443,4 +443,18 @@
     <string name="settings_a11y_large_targets_summary">Grow buttons and rows from 48 dp to 56 dp</string>
     <string name="settings_a11y_system">Android accessibility settings</string>
     <string name="settings_a11y_system_summary">TalkBack, font size, color correction</string>
+    <!-- Phase 193: zero-PII crash reports -->
+    <string name="settings_diagnostics_title">Crash reports</string>
+    <string name="settings_root_diagnostics_summary">Opt-in, private, inspect before sharing</string>
+    <string name="settings_diagnostics_opt_in">Save crash reports on this device</string>
+    <string name="settings_diagnostics_opt_in_summary">Code locations only. Messages, phone numbers and chat IDs are removed.</string>
+    <string name="settings_diagnostics_footer">Reports never leave your device on their own. Open one to read the exact JSON, then share it only if you choose to. Turning this off deletes every saved report.</string>
+    <string name="settings_diagnostics_reports">Saved reports</string>
+    <string name="settings_diagnostics_empty">No crash reports saved</string>
+    <string name="settings_diagnostics_delete_all">Delete all reports</string>
+    <string name="settings_diagnostics_inspect_footer">This is exactly what will be shared, character for character.</string>
+    <string name="settings_diagnostics_share">Share report</string>
+    <string name="settings_diagnostics_delete">Delete report</string>
+    <string name="settings_diagnostics_share_chooser">Share crash report</string>
+    <string name="settings_diagnostics_share_subject">Aether crash report</string>
 </resources>
