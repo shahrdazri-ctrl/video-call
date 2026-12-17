@@ -71,6 +71,23 @@ abstract class ChatDao {
     )
     abstract fun observeVaultOf(folderId: Ulid): Flow<List<ChatListItem>>
 
+    /** Global search (Phase 088): groups, communities and channels whose title has a word starting with [prefix]. */
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM chats
+        WHERE is_locked = 0 AND type IN (2, 3, 4) AND title IS NOT NULL
+          AND (title LIKE :prefix || '%' ESCAPE '\' OR title LIKE '% ' || :prefix || '%' ESCAPE '\')
+        ORDER BY COALESCE(last_message_at, created_at) DESC
+        LIMIT :limit
+        """,
+    )
+    abstract suspend fun searchByTitle(prefix: String, limit: Int): List<ChatListItem>
+
+    /** Vault chat ids, so global results never reveal hidden chats. */
+    @Query("SELECT id FROM chats WHERE is_locked = 1")
+    abstract suspend fun lockedIds(): List<Ulid>
+
     /** Hidden Vault contents (Phase 054). */
     @Transaction
     @Query("SELECT * FROM chats WHERE is_locked = 1 ORDER BY COALESCE(last_message_at, created_at) DESC")

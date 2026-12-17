@@ -86,4 +86,18 @@
     <string name="home_peek_open">Open chat</string>
     <string name="home_peek_close">Close preview</string>
     <string name="home_peek_private">Peeking does not send read receipts.</string>
+    <string name="search_placeholder">Search messages, people and chats</string>
+    <string name="search_in_chat">Search in %1$s</string>
+    <string name="search_back">Back</string>
+    <string name="search_idle">Search runs on this device only. Nothing you type leaves your phone.</string>
+    <string name="search_empty">No results for “%1$s”</string>
+    <string name="search_people">People</string>
+    <string name="search_chats">Groups and channels</string>
+    <string name="search_messages">Messages</string>
+    <string name="search_filter_photos">Photos</string>
+    <string name="search_filter_videos">Videos</string>
+    <string name="search_filter_links">Links</string>
+    <string name="search_filter_documents">Documents</string>
+    <string name="search_filter_audio">Audio</string>
+    <string name="search_filter_unread">Unread</string>
 </resources>

@@ -8,6 +8,8 @@ import com.aether.feature.home.data.HomeRepository
 import com.aether.feature.home.data.ReadMarker
 import com.aether.feature.home.data.RoomChatListActions
 import com.aether.feature.home.data.RoomHomeRepository
+import com.aether.feature.home.search.GlobalSearch
+import com.aether.feature.home.search.RoomGlobalSearch
 import com.aether.feature.home.vault.ManagedVaultGateway
 import com.aether.feature.home.vault.VaultGateway
 import dagger.Binds
@@ -24,6 +26,9 @@ abstract class HomeModule {
 
     @Binds
     abstract fun bindChatListActions(impl: RoomChatListActions): ChatListActions
+
+    @Binds
+    abstract fun bindGlobalSearch(impl: RoomGlobalSearch): GlobalSearch
 
     @Binds
     abstract fun bindVaultGateway(impl: ManagedVaultGateway): VaultGateway

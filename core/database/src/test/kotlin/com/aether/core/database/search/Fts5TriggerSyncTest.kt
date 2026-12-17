@@ -90,6 +90,26 @@ class Fts5TriggerSyncTest {
     }
 
     @Test
+    fun `relevance ranks the newest window of matches and honours the chat filter inside it`() {
+        val window = MessageSearchEngine.RELEVANCE_WINDOW
+        val oldBest = insert("orbit orbit orbit orbit", chat = chatA)
+        repeat(window) { insert("orbit " + "padding ".repeat(20), chat = chatB) }
+        val newBest = insert("orbit orbit orbit", chat = chatB)
+        val inA = insert("orbit " + "padding ".repeat(10), chat = chatA)
+
+        val ranked = ids("orb", SearchOrder.RELEVANCE)
+        assertEquals(newBest.toString(), ranked.first(), "best match in the window ranks first")
+        assertTrue(oldBest.toString() !in ranked, "matches older than the window are left to newest-first paging")
+        assertEquals(MessageSearchQuery.DEFAULT_LIMIT, ranked.size)
+
+        // Chat-scoped relevance builds its window from that chat's matches only, so older chat-A hits still rank.
+        assertEquals(listOf(oldBest.toString(), inA.toString()), ids("orb", SearchOrder.RELEVANCE, chatA))
+        assertEquals(newBest.toString(), ids("orb", SearchOrder.RELEVANCE, chatB).first())
+        val snippet = db.search(MessageSearchQuery("orb", order = SearchOrder.RELEVANCE)).first().second
+        assertTrue(snippet.contains("${SearchHighlight.START}orbit${SearchHighlight.END}"), snippet)
+    }
+
+    @Test
     fun `repopulate rebuilds an index that was dropped while messages kept changing`() {
         val first = insert("rebuild target one")
         MessageFts5Schema.dropStatements.forEach { db.exec(it) }

@@ -100,22 +100,40 @@ class MessageSearchEngine @Inject constructor(private val database: AetherDataba
             return SimpleSQLiteQuery(sql, args.toTypedArray())
         }
 
+        /**
+         * Relevance is ranked over the newest [RELEVANCE_WINDOW] matches only (gap G7): the window's lower `rowid`
+         * bound comes from the FTS5 doclist streamed newest-first, so BM25 scores at most that many rows, and
+         * `snippet()`/`highlight()` run only for the final page instead of for every match of a common prefix. The page
+         * is re-read by one streaming scan bounded to the same window (probing FTS5 by `rowid` per row would re-expand
+         * the prefix query every time).
+         */
+        const val RELEVANCE_WINDOW = 256
+
         /** The FTS5 search statement and its positional bind arguments (shared with the JDBC FTS5 tests). */
-        fun fts5Statement(match: String, query: MessageSearchQuery): Pair<String, List<Any>> {
+        fun fts5Statement(match: String, query: MessageSearchQuery): Pair<String, List<Any>> = when (query.order) {
+            SearchOrder.NEWEST_FIRST -> newestFirst(match, query)
+            SearchOrder.RELEVANCE -> relevance(match, query)
+        }
+
+        private const val PROJECTION = """
+            m.id AS message_id, m.chat_id AS chat_id, m.local_id AS local_id, m.sender_user_id AS sender_user_id,
+            m.type AS type, m.timestamp AS timestamp"""
+
+        private fun highlightArgs(): List<Any> = listOf(
+            SearchHighlight.START,
+            SearchHighlight.END,
+            SearchHighlight.ELLIPSIS,
+            SearchHighlight.SNIPPET_TOKENS,
+            SearchHighlight.START,
+            SearchHighlight.END,
+        )
+
+        private fun newestFirst(match: String, query: MessageSearchQuery): Pair<String, List<Any>> {
             val table = MessageFts5Schema.TABLE
-            val args = mutableListOf<Any>(
-                SearchHighlight.START,
-                SearchHighlight.END,
-                SearchHighlight.ELLIPSIS,
-                SearchHighlight.SNIPPET_TOKENS,
-                SearchHighlight.START,
-                SearchHighlight.END,
-                match,
-            )
+            val args = highlightArgs().toMutableList<Any>().apply { add(match) }
             val sql = StringBuilder(
                 """
-                SELECT m.id AS message_id, m.chat_id AS chat_id, m.local_id AS local_id, m.sender_user_id AS sender_user_id,
-                       m.type AS type, m.timestamp AS timestamp,
+                SELECT $PROJECTION,
                        snippet($table, 0, ?, ?, ?, ?) AS snippet,
                        highlight($table, 0, ?, ?) AS highlighted
                 FROM $table
@@ -127,15 +145,44 @@ class MessageSearchEngine @Inject constructor(private val database: AetherDataba
                 sql.append(" AND m.chat_id = ?")
                 args += it.toString()
             }
-            sql.append(
-                when (query.order) {
-                    SearchOrder.RELEVANCE -> " ORDER BY $table.rank, m.local_id DESC"
-                    SearchOrder.NEWEST_FIRST -> " ORDER BY $table.rowid DESC"
-                },
-            )
-            sql.append(" LIMIT ?")
+            sql.append(" ORDER BY $table.rowid DESC LIMIT ?")
             args += query.limit
             return sql.toString() to args
+        }
+
+        private fun relevance(match: String, query: MessageSearchQuery): Pair<String, List<Any>> {
+            val table = MessageFts5Schema.TABLE
+            val chat = query.chatId?.toString()
+            val chatJoin = if (chat != null) " JOIN messages cm ON cm.local_id = $table.rowid AND cm.chat_id = ?" else ""
+            val args = mutableListOf<Any>()
+            // 1. Lower rowid bound of the newest RELEVANCE_WINDOW matches (streamed, no sort).
+            args.addAll(listOfNotNull<Any>(chat, match, RELEVANCE_WINDOW - 1))
+            // 2. BM25 over that window only.
+            args.addAll(listOfNotNull<Any>(chat, match, query.limit))
+            // 3. Snippets for the final page.
+            args.addAll(highlightArgs())
+            args += match
+            val sql = """
+                WITH bound AS (
+                    SELECT $table.rowid AS rid FROM $table$chatJoin
+                    WHERE $table MATCH ? ORDER BY $table.rowid DESC LIMIT 1 OFFSET ?
+                ),
+                ranked AS (
+                    SELECT $table.rowid AS rid, $table.rank AS score FROM $table$chatJoin
+                    WHERE $table MATCH ? AND $table.rowid >= COALESCE((SELECT rid FROM bound), 0)
+                    ORDER BY $table.rank LIMIT ?
+                )
+                SELECT $PROJECTION,
+                       snippet($table, 0, ?, ?, ?, ?) AS snippet,
+                       highlight($table, 0, ?, ?) AS highlighted
+                FROM $table
+                JOIN ranked ON ranked.rid = $table.rowid
+                JOIN messages m ON m.local_id = $table.rowid
+                WHERE $table MATCH ? AND $table.rowid >= COALESCE((SELECT rid FROM bound), 0)
+                  AND m.is_revoked = 0 AND m.is_view_once = 0
+                ORDER BY ranked.score, m.local_id DESC
+            """.trimIndent()
+            return sql to args
         }
     }
 }

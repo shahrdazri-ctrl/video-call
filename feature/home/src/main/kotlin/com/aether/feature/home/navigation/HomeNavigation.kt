@@ -5,6 +5,7 @@ import androidx.navigation.compose.composable
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherNavigator
 import com.aether.feature.home.HomeRoute
+import com.aether.feature.home.search.SearchRoute
 import com.aether.feature.home.ui.HomeActions
 
 /** Registers `:feature:home` destinations; every exit is a typed [AetherDestination] routed by `:app`. */
@@ -20,6 +21,15 @@ fun NavGraphBuilder.homeGraph(navigator: AetherNavigator) {
                 onOpenStory = { navigator.navigate(AetherDestination.StoryViewer(it)) },
                 onArchived = { navigator.navigate(AetherDestination.Archived) },
             ),
+        )
+    }
+    composable<AetherDestination.Search> {
+        SearchRoute(
+            onBack = navigator::back,
+            onOpenChat = { chat, message -> navigator.navigate(AetherDestination.Chat(chat, focusMessageId = message)) },
+            onOpenPerson = { user, chat ->
+                navigator.navigate(chat?.let { AetherDestination.Chat(it) } ?: AetherDestination.ContactInfo(user))
+            },
         )
     }
 }
