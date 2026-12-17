@@ -44,6 +44,9 @@ class KeyStoreFailureException(val reason: Reason, cause: Throwable? = null) : C
     }
 }
 
+/** The backup credential (recovery key / passkey) does not match the backup header MAC. */
+class WrongBackupKeyException : CryptoException("backup key does not match")
+
 /** Maps a crypto failure onto the shared [AppError] hierarchy. */
 fun CryptoException.toAppError(): AppError.Crypto = when (this) {
     is InvalidSignatureException -> AppError.Crypto.InvalidSignature
@@ -51,7 +54,7 @@ fun CryptoException.toAppError(): AppError.Crypto = when (this) {
     is NoSessionException -> AppError.Crypto.NoSession
     is DuplicateMessageException -> AppError.Crypto.DuplicateMessage(counter)
     is KeyStoreFailureException -> AppError.Crypto.KeyStore(reason.description)
-    is InvalidMessageException, is MalformedDataException, is InvalidKeyException, is InvalidPreKeyException ->
+    is InvalidMessageException, is MalformedDataException, is InvalidKeyException, is InvalidPreKeyException, is WrongBackupKeyException ->
         AppError.Crypto.DecryptionFailed
 }
 
