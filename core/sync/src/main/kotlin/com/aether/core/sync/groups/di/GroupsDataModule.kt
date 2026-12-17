@@ -24,12 +24,16 @@ import com.aether.core.sync.fanout.SenderKeyDistributor
 import com.aether.core.sync.fanout.SenderKeyPolicy
 import com.aether.core.sync.fanout.SenderKeyShareLedger
 import com.aether.core.sync.groups.AdminLogEventHandler
+import com.aether.core.sync.groups.ContentFilter
 import com.aether.core.sync.groups.ContentInterceptor
+import com.aether.core.sync.groups.EveryoneMentionFilter
 import com.aether.core.sync.groups.GroupAdminLog
 import com.aether.core.sync.groups.GroupAvatarStore
 import com.aether.core.sync.groups.GroupEventApplier
 import com.aether.core.sync.groups.GroupEventHandler
 import com.aether.core.sync.groups.GroupEventSender
+import com.aether.core.sync.groups.GroupInviteEventHandler
+import com.aether.core.sync.groups.GroupInviteRepository
 import com.aether.core.sync.groups.GroupPostingInterceptor
 import com.aether.core.sync.groups.GroupPostingPolicy
 import com.aether.core.sync.groups.GroupRepository
@@ -70,6 +74,9 @@ abstract class GroupsDataModule {
 
     @Multibinds
     abstract fun contentInterceptors(): Set<ContentInterceptor>
+
+    @Multibinds
+    abstract fun contentFilters(): Set<ContentFilter>
 
     companion object {
         @Provides
@@ -128,6 +135,29 @@ abstract class GroupsDataModule {
         @Provides
         @IntoSet
         fun provideGroupPostingInterceptor(groups: GroupDao): ContentInterceptor = GroupPostingInterceptor(groups)
+
+        @Provides
+        @Singleton
+        @Suppress("LongParameterList") // One provider wiring the repository's collaborators; each is a distinct binding.
+        fun provideGroupInviteRepository(
+            transaction: DatabaseTransactionRunner,
+            groups: GroupDao,
+            users: UserDao,
+            meta: DbMetaDao,
+            repository: GroupRepository,
+            events: GroupEventSender,
+            distributor: SenderKeyDistributor,
+            clock: Clock,
+            self: SelfUserId,
+        ): GroupInviteRepository = GroupInviteRepository(transaction, groups, users, meta, repository, events, distributor, clock, self)
+
+        @Provides
+        @IntoSet
+        fun provideGroupInviteEventHandler(invites: GroupInviteRepository): GroupEventHandler = GroupInviteEventHandler(invites)
+
+        @Provides
+        @IntoSet
+        fun provideEveryoneMentionFilter(groups: GroupDao): ContentFilter = EveryoneMentionFilter(groups)
 
         @Provides
         fun provideGroupEventSender(outbox: OutboxProcessor): GroupEventSender = GroupEventSender(outbox)

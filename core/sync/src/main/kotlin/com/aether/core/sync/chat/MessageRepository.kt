@@ -17,6 +17,7 @@ import com.aether.core.database.dao.StarDao
 import com.aether.core.database.entity.AttachmentEntity
 import com.aether.core.database.entity.ChecklistItemEntity
 import com.aether.core.database.entity.ContactCardEntity
+import com.aether.core.database.entity.MentionEntity
 import com.aether.core.database.entity.MessageEditEntity
 import com.aether.core.database.entity.MessageEntity
 import com.aether.core.database.entity.MessageLocationEntity
@@ -232,7 +233,10 @@ class RoomMessageRepository @Inject constructor(
     )
 
     private fun compose(base: MessageEntity, content: OutgoingContent, self: String, at: Instant): Composed = when (content) {
-        is OutgoingContent.Text -> Composed(MessageBundle(base.copy(type = MessageType.TEXT, body = content.text.trim())))
+        is OutgoingContent.Text -> {
+            val mentions = Mentions.forBody(content.text, content.mentions).map { MentionEntity(base.id, it.userId, it.start, it.length) }
+            Composed(MessageBundle(base.copy(type = MessageType.TEXT, body = content.text.trim()), mentions = mentions))
+        }
         is OutgoingContent.Media -> {
             val attachments = content.attachments.mapIndexed { index, prepared -> prepared.toEntity(base.id, index, at) }
             val message = base.copy(

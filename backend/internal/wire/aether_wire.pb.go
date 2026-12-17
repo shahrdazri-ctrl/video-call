@@ -546,6 +546,9 @@ const (
 	GroupEvent_JOIN_APPROVED GroupEvent_Type = 11
 	// Admin-only: one sealed Admin Action Log entry (`admin_log`) for the other admins (Phase 111).
 	GroupEvent_ADMIN_LOG GroupEvent_Type = 12
+	// Phase 112: a request to join through an invite link (`invite_token`), sent pairwise to the link's admin; staff
+	// forward pending requests to each other with the requester in `members`.
+	GroupEvent_JOIN_REQUESTED GroupEvent_Type = 13
 )
 
 // Enum value maps for GroupEvent_Type.
@@ -564,6 +567,7 @@ var (
 		10: "POLICY_CHANGED",
 		11: "JOIN_APPROVED",
 		12: "ADMIN_LOG",
+		13: "JOIN_REQUESTED",
 	}
 	GroupEvent_Type_value = map[string]int32{
 		"TYPE_UNSPECIFIED":   0,
@@ -579,6 +583,7 @@ var (
 		"POLICY_CHANGED":     10,
 		"JOIN_APPROVED":      11,
 		"ADMIN_LOG":          12,
+		"JOIN_REQUESTED":     13,
 	}
 )
 
@@ -1988,10 +1993,11 @@ func (x *Reply) GetQuotedKind() MediaAttachment_Kind {
 }
 
 type Mention struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Start         uint32                 `protobuf:"varint,1,opt,name=start,proto3" json:"start,omitempty"`
-	Length        uint32                 `protobuf:"varint,2,opt,name=length,proto3" json:"length,omitempty"`
-	UserId        []byte                 `protobuf:"bytes,3,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Start  uint32                 `protobuf:"varint,1,opt,name=start,proto3" json:"start,omitempty"`
+	Length uint32                 `protobuf:"varint,2,opt,name=length,proto3" json:"length,omitempty"`
+	// 16-byte user ULID; empty = `@everyone` (admins only, Phase 112).
+	UserId        []byte `protobuf:"bytes,3,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3969,8 +3975,10 @@ type GroupEvent struct {
 	// With `community_id`: the community's name/description so members can build the umbrella from any topic snapshot.
 	CommunityTitle       string `protobuf:"bytes,19,opt,name=community_title,json=communityTitle,proto3" json:"community_title,omitempty"`
 	CommunityDescription string `protobuf:"bytes,20,opt,name=community_description,json=communityDescription,proto3" json:"community_description,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// INVITE_LINK_RESET / JOIN_REQUESTED: the current invite-link secret (empty = link revoked).
+	InviteToken   string `protobuf:"bytes,21,opt,name=invite_token,json=inviteToken,proto3" json:"invite_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GroupEvent) Reset() {
@@ -4139,6 +4147,13 @@ func (x *GroupEvent) GetCommunityTitle() string {
 func (x *GroupEvent) GetCommunityDescription() string {
 	if x != nil {
 		return x.CommunityDescription
+	}
+	return ""
+}
+
+func (x *GroupEvent) GetInviteToken() string {
+	if x != nil {
+		return x.InviteToken
 	}
 	return ""
 }
@@ -5928,7 +5943,7 @@ const file_aether_wire_proto_rawDesc = "" +
 	"pq_prekeys\x18\x04 \x03(\v2\x18.aether.wire.v1.PqPreKeyR\tpqPrekeys\x12K\n" +
 	"\x15last_resort_pq_prekey\x18\x05 \x01(\v2\x18.aether.wire.v1.PqPreKeyR\x12lastResortPqPrekey\x124\n" +
 	"\x16identity_agreement_key\x18\x06 \x01(\fR\x14identityAgreementKey\x12@\n" +
-	"\x1cidentity_agreement_signature\x18\a \x01(\fR\x1aidentityAgreementSignature\"\x90\b\n" +
+	"\x1cidentity_agreement_signature\x18\a \x01(\fR\x1aidentityAgreementSignature\"\xc7\b\n" +
 	"\n" +
 	"GroupEvent\x12\x19\n" +
 	"\bgroup_id\x18\x01 \x01(\fR\agroupId\x123\n" +
@@ -5951,7 +5966,8 @@ const file_aether_wire_proto_rawDesc = "" +
 	"\fannouncement\x18\x11 \x01(\bR\fannouncement\x12\"\n" +
 	"\radmin_log_key\x18\x12 \x01(\fR\vadminLogKey\x12'\n" +
 	"\x0fcommunity_title\x18\x13 \x01(\tR\x0ecommunityTitle\x123\n" +
-	"\x15community_description\x18\x14 \x01(\tR\x14communityDescription\"\xfc\x01\n" +
+	"\x15community_description\x18\x14 \x01(\tR\x14communityDescription\x12!\n" +
+	"\finvite_token\x18\x15 \x01(\tR\vinviteToken\"\x90\x02\n" +
 	"\x04Type\x12\x14\n" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\v\n" +
 	"\aCREATED\x10\x01\x12\x11\n" +
@@ -5966,7 +5982,8 @@ const file_aether_wire_proto_rawDesc = "" +
 	"\x0ePOLICY_CHANGED\x10\n" +
 	"\x12\x11\n" +
 	"\rJOIN_APPROVED\x10\v\x12\r\n" +
-	"\tADMIN_LOG\x10\f\"M\n" +
+	"\tADMIN_LOG\x10\f\x12\x12\n" +
+	"\x0eJOIN_REQUESTED\x10\r\"M\n" +
 	"\x04Role\x12\x14\n" +
 	"\x10ROLE_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +

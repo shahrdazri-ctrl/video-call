@@ -3,6 +3,7 @@ package com.aether.core.sync.chat
 import com.aether.core.common.id.Ulid
 import com.aether.core.database.entity.AttachmentEntity
 import com.aether.core.database.entity.ContactCardEntity
+import com.aether.core.database.entity.MentionEntity
 import com.aether.core.database.entity.MessageEntity
 import com.aether.core.database.entity.MessageLocationEntity
 import com.aether.core.database.model.AttachmentKind
@@ -16,6 +17,7 @@ import com.aether.core.proto.wire.contactCard
 import com.aether.core.proto.wire.content
 import com.aether.core.proto.wire.location
 import com.aether.core.proto.wire.mediaAttachment
+import com.aether.core.proto.wire.mention
 import com.aether.core.proto.wire.poll
 import com.aether.core.proto.wire.pollVote
 import com.aether.core.proto.wire.reply
@@ -42,8 +44,17 @@ object ChatContentCodec {
         location: MessageLocationEntity? = null,
         contactCards: List<ContactCardEntity> = emptyList(),
         poll: OutgoingPoll? = null,
+        mentions: List<MentionEntity> = emptyList(),
     ): ByteArray = content {
         message.body?.let { text = it }
+        mentions.sortedBy { it.start }.forEach { m ->
+            val user = if (m.userId == Mentions.EVERYONE) null else Ulid.parseOrNull(m.userId) ?: return@forEach
+            this.mentions += mention {
+                start = m.start
+                length = m.length
+                user?.let { userId = it.toByteString() }
+            }
+        }
         if (replyTo != null) {
             reply = reply {
                 messageId = replyTo.id.toByteString()

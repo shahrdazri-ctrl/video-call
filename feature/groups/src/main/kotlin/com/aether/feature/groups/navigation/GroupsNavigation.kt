@@ -2,12 +2,15 @@ package com.aether.feature.groups.navigation
 
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import androidx.navigation.navDeepLink
 import androidx.navigation.toRoute
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherNavigator
 import com.aether.feature.groups.create.CreateGroupRoute
 import com.aether.feature.groups.info.GroupInfoNavigation
 import com.aether.feature.groups.info.GroupInfoRoute
+import com.aether.feature.groups.invite.GroupInviteRoute
+import com.aether.feature.groups.invite.JoinGroupRoute
 import com.aether.feature.groups.permissions.GroupPermissionsRoute
 
 /**
@@ -25,7 +28,19 @@ fun NavGraphBuilder.groupsGraph(navigator: AetherNavigator) {
         GroupInfoRoute(navigation = groupInfoNavigation(navigator, entry.toRoute<AetherDestination.GroupInfo>().groupId))
     }
     composable<AetherDestination.GroupPermissions> { GroupPermissionsRoute(onBack = navigator::back) }
+    composable<AetherDestination.GroupInvite> { GroupInviteRoute(onBack = navigator::back) }
+    composable<AetherDestination.JoinGroup>(
+        deepLinks = listOf(navDeepLink<AetherDestination.JoinGroup>(basePath = JOIN_DEEP_LINK)),
+    ) {
+        JoinGroupRoute(
+            onBack = navigator::back,
+            onOpenGroup = { groupId -> navigator.navigate(AetherDestination.Chat(groupId), popUpToHome = true) },
+        )
+    }
 }
+
+/** `aether://join/<code>` (see `GroupInvite.uri`); the manifest's VIEW filter delivers it to the nav host. */
+private const val JOIN_DEEP_LINK = "aether://join"
 
 private fun groupInfoNavigation(navigator: AetherNavigator, groupId: String) = GroupInfoNavigation(
     onBack = navigator::back,

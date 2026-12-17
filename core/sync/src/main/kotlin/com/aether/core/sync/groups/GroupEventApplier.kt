@@ -92,12 +92,14 @@ class GroupEventApplier(
         val listed = GroupEvents.unpackUsers(event.members)
         val roles = listed.mapIndexed { i, user -> user to GroupEvents.roleFromNumber(event.memberRolesList.getOrElse(i) { 0 }) }.toMap()
         val existing = groups.get(groupId)
-        val senderIsAdmin = if (existing == null) {
-            GroupPermissionEngine.isAdmin(roles[sender] ?: GroupRole.UNKNOWN)
+        // A first snapshot comes from whoever admitted us: an admin, or a moderator approving a join request (Phase 112).
+        // Overwriting a group we already know (policy included) stays admin-only.
+        val trusted = if (existing == null) {
+            GroupPermissionEngine.isStaff(roles[sender] ?: GroupRole.UNKNOWN)
         } else {
             groups.member(groupId, sender)?.takeIf { it.status == MemberStatus.ACTIVE }?.role?.let(GroupPermissionEngine::isAdmin) == true
         }
-        if (!senderIsAdmin || selfId !in roles) return false
+        if (!trusted || selfId !in roles) return false
         val title = GroupLimits.normalizeName(event.title).ifEmpty { groupId.toString() }
         val avatarVersion = event.encryptedMetadata.takeIf { !it.isEmpty }?.let { avatars.write(groupId, it.toByteArray()) }
         val base = existing ?: GroupEntity(
@@ -256,6 +258,11 @@ fun interface ContentInterceptor {
     suspend fun intercept(item: Opened.Decrypted, receivedAt: Instant): Boolean?
 }
 
+/** Rewrites a decrypted item before it is applied (e.g. strips an `@everyone` a non-admin was not allowed to send). */
+fun interface ContentFilter {
+    suspend fun filter(item: Opened.Decrypted): Opened.Decrypted
+}
+
 /**
  * Wraps the production `ContentApplier`: group events (and the other power-feature control content registered as
  * [interceptors]) are applied by their owners instead of being stored as chat bubbles. Group events are applied first
@@ -265,11 +272,13 @@ class PowerFeaturesInboundApplier(
     private val delegate: InboundApplier,
     private val groupEvents: GroupEventApplier,
     private val interceptors: List<ContentInterceptor> = emptyList(),
+    private val filters: List<ContentFilter> = emptyList(),
 ) : InboundApplier {
     override suspend fun apply(item: Opened.Decrypted, receivedAt: Instant): Boolean {
         if (item.content.hasGroupEvent()) return groupEvents.apply(item, receivedAt)
-        interceptors.forEach { interceptor -> interceptor.intercept(item, receivedAt)?.let { return it } }
-        return delegate.apply(item, receivedAt)
+        val filtered = filters.fold(item) { current, filter -> filter.filter(current) }
+        interceptors.forEach { interceptor -> interceptor.intercept(filtered, receivedAt)?.let { return it } }
+        return delegate.apply(filtered, receivedAt)
     }
 
     override fun order(items: List<Opened.Decrypted>): List<Opened.Decrypted> {

@@ -18,7 +18,8 @@ data class ChatSnapshot(
 
 /** What the user composed. Each variant maps to one message type. */
 sealed interface OutgoingContent {
-    data class Text(val text: String) : OutgoingContent
+    /** [mentions] use offsets into [text] as typed (see [Mentions.forBody]). */
+    data class Text(val text: String, val mentions: List<OutgoingMention> = emptyList()) : OutgoingContent
 
     /** Media already prepared (transcoded) on disk; uploads start once the rows exist. */
     data class Media(val attachments: List<PreparedAttachment>, val caption: String? = null) : OutgoingContent {

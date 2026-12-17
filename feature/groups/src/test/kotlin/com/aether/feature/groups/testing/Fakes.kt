@@ -8,6 +8,7 @@ import com.aether.feature.groups.create.CreateGroupActions
 import com.aether.feature.groups.info.GroupInfoActions
 import com.aether.feature.groups.info.GroupInfoNavigation
 import com.aether.feature.groups.info.MemberUi
+import com.aether.feature.groups.invite.GroupInviteActions
 import com.aether.feature.groups.permissions.GroupPermissionsActions
 
 /** Records every call as a readable string ("toggle:<id>") so tests can assert interaction order. */
@@ -79,5 +80,25 @@ class RecordingPermissionsActions : GroupPermissionsActions {
 
     override fun onJoinApproval(enabled: Boolean) {
         calls += "approval:$enabled"
+    }
+}
+
+class RecordingInviteActions : GroupInviteActions {
+    val calls = mutableListOf<String>()
+
+    override fun onResetLink() {
+        calls += "reset"
+    }
+
+    override fun onRevokeLink() {
+        calls += "revoke"
+    }
+
+    override fun onApprove(userId: String) {
+        calls += "approve:$userId"
+    }
+
+    override fun onDecline(userId: String) {
+        calls += "decline:$userId"
     }
 }

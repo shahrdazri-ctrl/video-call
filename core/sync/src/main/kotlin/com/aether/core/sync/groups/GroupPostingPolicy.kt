@@ -21,6 +21,7 @@ object GroupPosting {
     const val NOT_A_MEMBER = "GROUP_NOT_A_MEMBER"
     const val ANNOUNCEMENT_ONLY = "GROUP_ANNOUNCEMENT_ONLY"
     const val NO_PERMISSION = "GROUP_NO_PERMISSION"
+    const val EVERYONE_ADMIN_ONLY = "GROUP_EVERYONE_ADMIN_ONLY"
 
     fun kindOf(content: OutgoingContent): PostKind = when (content) {
         is OutgoingContent.Media -> PostKind.MEDIA
@@ -69,6 +70,10 @@ class GroupPostingPolicy(
         val member = groups.member(group.id, self())
         val role = member?.takeIf { it.status == MemberStatus.ACTIVE }?.role ?: GroupRole.UNKNOWN
         GroupPosting.refusal(group, role, GroupPosting.kindOf(content))?.let { return OutgoingGuard.Verdict.Denied(it) }
+        val everyone = content is OutgoingContent.Text && content.mentions.any { it.isEveryone }
+        if (everyone && !GroupPermissionEngine.canMentionEveryone(role)) {
+            return OutgoingGuard.Verdict.Denied(GroupPosting.EVERYONE_ADMIN_ONLY)
+        }
         val until = GroupPosting.slowModeUntil(group, role, messages.lastOutgoingAt(chatId), at)
         return if (until == null) OutgoingGuard.Verdict.Allowed else OutgoingGuard.Verdict.Delayed(until)
     }
@@ -89,5 +94,21 @@ class GroupPostingInterceptor(private val groups: GroupDao) : ContentInterceptor
         val member = groups.member(groupId, item.senderUser)
         val role = member?.takeIf { it.status == MemberStatus.ACTIVE }?.role ?: GroupRole.UNKNOWN
         return if (GroupPosting.refusal(group, role, kind) == null) null else false
+    }
+}
+
+/**
+ * `@everyone` (an empty `Mention.user_id`) notifies every member, so peers honour it only from group admins: from
+ * anyone else, and outside groups, the mention is stripped before the message is stored.
+ */
+class EveryoneMentionFilter(private val groups: GroupDao) : ContentFilter {
+    override suspend fun filter(item: Opened.Decrypted): Opened.Decrypted {
+        val content = item.content
+        if (content.mentionsList.none { it.userId.isEmpty }) return item
+        val groupId = runCatching { item.envelope.groupId.toUlidOrNull() }.getOrNull()
+        val role = groupId?.let { groups.member(it, item.senderUser) }?.takeIf { it.status == MemberStatus.ACTIVE }?.role
+        if (role != null && GroupPermissionEngine.canMentionEveryone(role)) return item
+        val stripped = content.toBuilder().clearMentions().addAllMentions(content.mentionsList.filter { !it.userId.isEmpty }).build()
+        return Opened.Decrypted(item.envelope, item.senderUser, item.senderDevice, stripped)
     }
 }

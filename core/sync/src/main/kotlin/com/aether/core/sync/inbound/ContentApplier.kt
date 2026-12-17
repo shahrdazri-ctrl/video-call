@@ -45,7 +45,10 @@ class ContentApplier(
     /** Receives `Content.call_key` envelopes, which are handed to the calling engine and never stored. */
     private val callKeys: CallKeyInbox? = null,
     private val polls: PollDao? = null,
-    /** Account state from the user's other devices (Phase 166); [selfUserId] gates it to envelopes this account sent. */
+    /**
+     * Account state from the user's other devices (Phase 166); [selfUserId] gates it to envelopes this account sent,
+     * and also tells mentions of us (or `@everyone`) from mentions of others (`null` = any mention).
+     */
     private val selfSync: SelfSyncApplier? = null,
     private val selfUserId: (suspend () -> String?)? = null,
 ) : InboundApplier {
@@ -84,7 +87,10 @@ class ContentApplier(
             isSilent = content.flags and Content.Flag.SILENT_CONTENT_VALUE != 0,
             hlc = HybridLogicalClock.of(id),
         )
-        val mentionsSelf = content.mentionsList.isNotEmpty()
+        val selfId = selfUserId?.invoke()
+        val mentionsSelf = content.mentionsList.any { m ->
+            selfId == null || m.userId.isEmpty || runCatching { m.userId.toUlidOrNull()?.toString() }.getOrNull() == selfId
+        }
         val bundle = InboundContent.bundle(message, content, receivedAt)
         val inserted = messages.insertIncoming(bundle, countAsUnread = true, mentionsSelf = mentionsSelf)
         if (inserted && content.hasPoll()) polls?.let { InboundContent.createPoll(it, id, content.poll, receivedAt) }

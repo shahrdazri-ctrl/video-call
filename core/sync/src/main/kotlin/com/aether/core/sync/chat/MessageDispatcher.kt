@@ -42,6 +42,7 @@ class MessageDispatcher @Inject constructor(
             location = bundle.location,
             contactCards = bundle.contactCards,
             poll = poll,
+            mentions = bundle.mentions,
         )
         return outbox.newOperation(
             kind = OutboxKind.MESSAGE,

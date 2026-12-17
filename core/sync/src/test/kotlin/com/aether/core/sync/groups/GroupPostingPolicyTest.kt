@@ -9,7 +9,9 @@ import com.aether.core.database.model.ChatType
 import com.aether.core.database.model.GroupRole
 import com.aether.core.database.model.MemberStatus
 import com.aether.core.database.model.MessageStatus
+import com.aether.core.sync.chat.Mentions
 import com.aether.core.sync.chat.OutgoingContent
+import com.aether.core.sync.chat.OutgoingMention
 import com.aether.core.sync.testing.ChatHarness
 import com.aether.core.sync.testing.Fixtures
 import kotlinx.coroutines.runBlocking
@@ -100,6 +102,17 @@ class GroupPostingPolicyTest {
 
         val feed = seedGroup(announcement = true)
         assertEquals(MessageStatus.FAILED, status(h.messages.send(feed, OutgoingContent.Text("hi all")).messageId))
+    }
+
+    @Test
+    fun `only admins may mention everyone`() = runBlocking<Unit> {
+        val everyone = OutgoingContent.Text("@everyone hi", listOf(OutgoingMention(0, 9, Mentions.EVERYONE)))
+        val asMember = seedGroup()
+        assertEquals(MessageStatus.FAILED, status(h.messages.send(asMember, everyone).messageId))
+        val asAdmin = seedGroup(role = GroupRole.ADMIN)
+        val sent = h.messages.send(asAdmin, everyone).messageId
+        assertEquals(MessageStatus.QUEUED, status(sent))
+        assertEquals(listOf(Mentions.EVERYONE), h.db.messageDao().getWithRelations(sent)?.mentions?.map { it.userId })
     }
 
     @Test

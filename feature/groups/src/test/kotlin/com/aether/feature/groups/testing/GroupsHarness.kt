@@ -18,6 +18,9 @@ import com.aether.feature.groups.common.GroupAvatarUi
 import com.aether.feature.groups.create.ContactUi
 import com.aether.feature.groups.info.GroupHeaderUi
 import com.aether.feature.groups.info.MemberUi
+import com.aether.feature.groups.invite.GroupInviteUiState
+import com.aether.feature.groups.invite.JoinRequestUi
+import com.aether.feature.groups.invite.QrMatrix
 import com.aether.feature.groups.permissions.AdminLogRowUi
 import com.aether.feature.groups.permissions.GroupPermissionsUiState
 import com.aether.feature.groups.permissions.LogPersonUi
@@ -100,6 +103,22 @@ object GroupSamples {
         } else {
             persistentListOf()
         },
+    )
+
+    const val INVITE_URI = "aether://join/01J9Z3K4M5N6P7Q8R9S0T1V2W3.01J9Z3K4M5N6P7Q8R9S0T1V2AZ.q7Vd2xL0aT9cR4mNp1sWbg"
+
+    fun invite(withLink: Boolean = true, requests: Int = 2) = GroupInviteUiState(
+        loading = false,
+        groupName = "Lisbon trip",
+        avatar = header().avatar,
+        isAdmin = true,
+        canApprove = true,
+        joinApproval = true,
+        link = if (withLink) INVITE_URI else null,
+        qr = if (withLink) QrMatrix.encode(INVITE_URI) else null,
+        requests = names.drop(4).take(requests).mapIndexed { i, name ->
+            JoinRequestUi(userId(4 + i), name, name.substringBefore(' ').lowercase(), null)
+        }.toImmutableList(),
     )
 
     fun header(role: GroupRole = GroupRole.OWNER, pending: Int = 0) = GroupHeaderUi(

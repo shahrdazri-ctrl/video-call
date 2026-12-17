@@ -215,6 +215,7 @@ message Reply {
 message Mention {
   uint32 start = 1;
   uint32 length = 2;
+  // 16-byte user ULID; empty = `@everyone` (admins only, Phase 112).
   bytes user_id = 3;
 }
 
@@ -573,6 +574,9 @@ message GroupEvent {
     JOIN_APPROVED = 11;
     // Admin-only: one sealed Admin Action Log entry (`admin_log`) for the other admins (Phase 111).
     ADMIN_LOG = 12;
+    // Phase 112: a request to join through an invite link (`invite_token`), sent pairwise to the link's admin; staff
+    // forward pending requests to each other with the requester in `members`.
+    JOIN_REQUESTED = 13;
   }
   enum Role {
     ROLE_UNSPECIFIED = 0;
@@ -612,6 +616,8 @@ message GroupEvent {
   // With `community_id`: the community's name/description so members can build the umbrella from any topic snapshot.
   string community_title = 19;
   string community_description = 20;
+  // INVITE_LINK_RESET / JOIN_REQUESTED: the current invite-link secret (empty = link revoked).
+  string invite_token = 21;
 }
 
 message PresenceUpdate {

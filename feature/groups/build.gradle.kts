@@ -14,6 +14,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material.iconsExtended)
     implementation(libs.androidx.exifinterface)
+    implementation(libs.zxing.core)
 
     testImplementation(libs.androidx.paging.testing)
     testImplementation(libs.roborazzi)

@@ -24,6 +24,7 @@ import com.aether.core.network.relay.DeviceCredentials
 import com.aether.core.proto.WireIds
 import com.aether.core.proto.WireIds.toByteString
 import com.aether.core.proto.wire.ClientFrame
+import com.aether.core.proto.wire.Content
 import com.aether.core.proto.wire.EncryptedMessage
 import com.aether.core.proto.wire.ServerFrame
 import com.aether.core.proto.wire.content
@@ -227,6 +228,7 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
         scope,
         adminLog,
     )
+    val invites = GroupInviteRepository(tx, db.groupDao(), db.userDao(), db.dbMetaDao(), groups, events, distributor, clock, self)
     var extraHandlers: Set<GroupEventHandler> = emptySet()
     val applier by lazy {
         GroupEventApplier(
@@ -239,14 +241,15 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
             hlc,
             self,
             scope,
-            extraHandlers + AdminLogEventHandler(adminLog),
+            extraHandlers + AdminLogEventHandler(adminLog) + GroupInviteEventHandler(invites),
         )
     }
     val inbound by lazy {
         PowerFeaturesInboundApplier(
-            ContentApplier(db.chatDao(), db.userDao(), db.messageDao()),
+            ContentApplier(db.chatDao(), db.userDao(), db.messageDao(), polls = db.pollDao()) { userId },
             applier,
             listOf(GroupPostingInterceptor(db.groupDao())),
+            listOf(EveryoneMentionFilter(db.groupDao())),
         )
     }
 
@@ -281,17 +284,22 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
     }
 
     /** Queues a plain group text through the real outbox (Sender-Key sealed because it carries the group id). */
-    suspend fun sendGroupText(groupId: Ulid, text: String): Ulid {
-        val recipients = groups.recipients(groupId)
+    suspend fun sendGroupText(groupId: Ulid, text: String): Ulid = sendGroupContent(
+        groupId,
+        content {
+            this.text = text
+            sentAt = clock.nowMillis()
+        },
+    )
+
+    /** Queues arbitrary content as a group message, bypassing every local check (a modified client). */
+    suspend fun sendGroupContent(groupId: Ulid, content: Content): Ulid {
         val entry = outbox.newOperation(
             kind = OutboxKind.MESSAGE,
             chatId = groupId,
             targetMessageId = null,
-            recipients = recipients,
-            content = content {
-                this.text = text
-                sentAt = clock.nowMillis()
-            }.toByteArray(),
+            recipients = groups.recipients(groupId),
+            content = content.toByteArray(),
             groupId = groupId,
         )
         outbox.enqueue(entry)

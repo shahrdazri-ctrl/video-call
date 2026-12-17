@@ -13,12 +13,16 @@ import com.aether.feature.groups.create.CreateGroupStep
 import com.aether.feature.groups.create.CreateGroupUiState
 import com.aether.feature.groups.info.GroupInfoScreen
 import com.aether.feature.groups.info.GroupInfoUiState
+import com.aether.feature.groups.invite.GroupInviteScreen
+import com.aether.feature.groups.invite.JoinGroupScreen
+import com.aether.feature.groups.invite.JoinGroupUiState
 import com.aether.feature.groups.permissions.GroupPermissionsScreen
 import com.aether.feature.groups.testing.GroupSamples
 import com.aether.feature.groups.testing.GroupsUnderTest
 import com.aether.feature.groups.testing.GroupsVariant
 import com.aether.feature.groups.testing.RecordingCreateActions
 import com.aether.feature.groups.testing.RecordingInfoActions
+import com.aether.feature.groups.testing.RecordingInviteActions
 import com.aether.feature.groups.testing.RecordingPermissionsActions
 import com.aether.feature.groups.testing.recordingNavigation
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -37,6 +41,8 @@ enum class GroupsScenario {
     CreateDetails,
     GroupInfoOwner,
     PermissionsAdmin,
+    InviteAdmin,
+    JoinRequest,
 }
 
 /**
@@ -103,6 +109,21 @@ private fun Scenario(scenario: GroupsScenario) {
             state = GroupSamples.permissions(),
             actions = RecordingPermissionsActions(),
             onBack = {},
+            snackbar = remember { SnackbarHostState() },
+        )
+        GroupsScenario.InviteAdmin -> GroupInviteScreen(
+            state = GroupSamples.invite(),
+            actions = RecordingInviteActions(),
+            onBack = {},
+            snackbar = remember { SnackbarHostState() },
+            onShare = {},
+            onCopy = {},
+        )
+        GroupsScenario.JoinRequest -> JoinGroupScreen(
+            state = JoinGroupUiState(groupId = GroupSamples.GROUP_ID),
+            onBack = {},
+            onRequest = {},
+            onOpenGroup = {},
             snackbar = remember { SnackbarHostState() },
         )
     }

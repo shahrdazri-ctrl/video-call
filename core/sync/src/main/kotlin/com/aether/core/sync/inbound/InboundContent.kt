@@ -4,6 +4,7 @@ import com.aether.core.common.id.Ulid
 import com.aether.core.database.dao.PollDao
 import com.aether.core.database.entity.AttachmentEntity
 import com.aether.core.database.entity.ContactCardEntity
+import com.aether.core.database.entity.MentionEntity
 import com.aether.core.database.entity.MessageEntity
 import com.aether.core.database.entity.MessageLocationEntity
 import com.aether.core.database.entity.PollEntity
@@ -15,6 +16,7 @@ import com.aether.core.proto.WireIds.toUlidOrNull
 import com.aether.core.proto.wire.Content
 import com.aether.core.proto.wire.MediaAttachment
 import com.aether.core.proto.wire.Poll
+import com.aether.core.sync.chat.Mentions
 import com.google.protobuf.ByteString
 import java.time.Instant
 
@@ -66,7 +68,21 @@ internal object InboundContent {
             content.hasPoll() -> content.poll.question
             else -> message.body
         }
-        return MessageBundle(message.copy(body = body), attachments = attachments, location = location, contactCards = cards)
+        val textLength = body?.length ?: 0
+        val mentions = content.mentionsList
+            .filter { it.length > 0 && it.start.toLong() + it.length <= textLength }
+            .mapNotNull { m ->
+                val user = if (m.userId.isEmpty) Mentions.EVERYONE else m.userId.ulidOrNull()?.toString() ?: return@mapNotNull null
+                MentionEntity(id, user, m.start, m.length)
+            }
+            .distinctBy { it.start }
+        return MessageBundle(
+            message.copy(body = body),
+            attachments = attachments,
+            mentions = mentions,
+            location = location,
+            contactCards = cards,
+        )
     }
 
     suspend fun createPoll(polls: PollDao, messageId: Ulid, poll: Poll, receivedAt: Instant) {

@@ -103,4 +103,28 @@
     <string name="groups_log_approved">%1$s approved %2$s</string>
     <string name="groups_log_invite">%1$s reset the invite link</string>
     <string name="groups_log_other">%1$s changed a group setting</string>
+
+    <!-- Phase 112: invite links, QR, join approvals -->
+    <string name="groups_invite_title">Invite to group</string>
+    <string name="groups_invite_qr_description">QR code to join %1$s</string>
+    <string name="groups_invite_hint">Anyone with this link or QR code can ask to join. Reset it to invalidate old links.</string>
+    <string name="groups_invite_hint_approval">Anyone with this link can ask to join; an admin approves each request.</string>
+    <string name="groups_invite_none">No active invite link</string>
+    <string name="groups_invite_create">Create invite link</string>
+    <string name="groups_invite_share">Share link</string>
+    <string name="groups_invite_copy">Copy link</string>
+    <string name="groups_invite_copied">Link copied</string>
+    <string name="groups_invite_reset">Reset link</string>
+    <string name="groups_invite_revoke">Revoke link</string>
+    <string name="groups_invite_admin_only">Only admins can create invite links.</string>
+    <string name="groups_join_requests">Join requests</string>
+    <string name="groups_join_requests_empty">No one is waiting</string>
+    <string name="groups_approve">Approve</string>
+    <string name="groups_decline">Decline</string>
+    <string name="groups_join_title">Join group</string>
+    <string name="groups_join_body">You were invited to an end-to-end encrypted group. An admin will add you once your request is accepted.</string>
+    <string name="groups_join_invalid">This invite link is not valid.</string>
+    <string name="groups_join_request">Ask to join</string>
+    <string name="groups_join_requested">Request sent. You\'ll be added when an admin accepts it.</string>
+    <string name="groups_join_open">Open group</string>
 </resources>

@@ -446,7 +446,7 @@ class GroupRepository(
      * Appends an entry to the encrypted Admin Action Log and shares it (pairwise) with the other admins. Only admins
      * hold the log key; for anyone else this is a no-op. Never fails the action it records.
      */
-    private suspend fun logAdminAction(groupId: Ulid, action: AdminAction, targets: List<String> = emptyList(), detail: String? = null) {
+    internal suspend fun logAdminAction(groupId: Ulid, action: AdminAction, targets: List<String> = emptyList(), detail: String? = null) {
         runCatching {
             val selfId = self()
             val sealed = adminLog.record(groupId, selfId, action, targets, detail) ?: return
@@ -470,7 +470,7 @@ class GroupRepository(
         }.onFailure { SafeLogger.w(TAG, it) { "admin log append failed" } }
     }
 
-    private fun background(what: String, block: suspend () -> Any) {
+    internal fun background(what: String, block: suspend () -> Any) {
         scope.launch {
             runCatching { block() }.onFailure { SafeLogger.w(TAG, it) { "group background $what failed" } }
         }
