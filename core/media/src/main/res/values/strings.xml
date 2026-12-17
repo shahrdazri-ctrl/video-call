@@ -50,4 +50,13 @@
     <string name="media_editor_text_hint">Type something</string>
     <string name="media_editor_aspect_free">Free</string>
     <string name="media_editor_aspect_original">Original</string>
+    <string name="media_trim_mute">Mute</string>
+    <string name="media_trim_unmute">Sound on</string>
+    <string name="media_trim_video">Video</string>
+    <string name="media_trim_gif">GIF</string>
+    <string name="media_trim_webp">WebP loop</string>
+    <string name="media_trim_done">Done</string>
+    <string name="media_trim_start_handle">Trim start</string>
+    <string name="media_trim_end_handle">Trim end</string>
+    <string name="media_trim_exporting">Preparing…</string>
 </resources>
