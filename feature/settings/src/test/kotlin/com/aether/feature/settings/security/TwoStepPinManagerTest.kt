@@ -4,6 +4,7 @@ import com.aether.core.common.dispatchers.SingleAetherDispatchers
 import com.aether.core.common.time.FakeClock
 import com.aether.core.crypto.keystore.InMemorySecureBlobStore
 import com.aether.core.crypto.primitives.Argon2Params
+import com.aether.core.crypto.twostep.RegistrationLockKey
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -17,11 +18,13 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
 class TwoStepPinManagerTest {
-    private class RecordingGateway : TwoStepVerificationGateway {
+    private class RecordingGateway(var phone: String? = PHONE) : TwoStepVerificationGateway {
         val tokens = mutableListOf<ByteArray?>()
         override suspend fun setRegistrationLock(token: ByteArray?) {
             tokens += token?.copyOf()
         }
+
+        override suspend fun accountPhoneNumber(): String? = phone
     }
 
     private val dispatcher = StandardTestDispatcher()
@@ -30,7 +33,8 @@ class TwoStepPinManagerTest {
     private val gateway = RecordingGateway()
     private val fastParams = Argon2Params(iterations = 1, memoryKiB = 64, parallelism = 1)
 
-    private fun manager() = TwoStepPinManager(store, gateway, clock, SingleAetherDispatchers(dispatcher), fastParams)
+    private fun manager() =
+        TwoStepPinManager(store, gateway, clock, SingleAetherDispatchers(dispatcher), fastParams, lockParams = fastParams)
 
     private fun run(block: suspend TestScope.() -> Unit) = runTest(dispatcher) { block() }
 
@@ -76,13 +80,28 @@ class TwoStepPinManagerTest {
     }
 
     @Test
-    fun `same pin with new salt yields a different token`() = run {
+    fun `the lock token is re-derivable on a new phone from the pin and number alone`() = run {
         val pins = manager()
         pins.enable("135790".toCharArray())
         pins.enable("135790".toCharArray())
         val (first, second) = gateway.tokens.map { assertNotNull(it); it!! }
-        assertFalse(first.contentEquals(second))
-        assertArrayEquals(first, first.copyOf())
+        assertArrayEquals(first, second)
+        assertArrayEquals(RegistrationLockKey.derive("135790".toCharArray(), PHONE, fastParams), first)
+        val verifiers = store.snapshot().values.single()
+        assertFalse(String(verifiers, Charsets.ISO_8859_1).contains(String(first, Charsets.ISO_8859_1)))
+    }
+
+    @Test
+    fun `passkey-only accounts keep a local pin without uploading a lock`() = run {
+        gateway.phone = null
+        val pins = manager()
+        pins.enable("135790".toCharArray())
+        assertTrue(gateway.tokens.isEmpty())
+        assertEquals(PinVerification.Correct, pins.verify("135790".toCharArray()))
+    }
+
+    private companion object {
+        const val PHONE = "+14155550123"
     }
 
     @Test

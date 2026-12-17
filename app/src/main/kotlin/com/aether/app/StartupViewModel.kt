@@ -10,7 +10,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -29,7 +29,7 @@ sealed interface StartRoute {
 @HiltViewModel
 class StartupViewModel @Inject constructor(private val accounts: AccountManager) : ViewModel() {
     val route: StateFlow<StartRoute> = accounts.state
-        .map(::routeFor)
+        .runningFold(routeFor(accounts.state.value)) { previous, state -> next(previous, state) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, routeFor(accounts.state.value))
 
     init {
@@ -41,6 +41,16 @@ class StartupViewModel @Inject constructor(private val accounts: AccountManager)
     }
 
     companion object {
+        /**
+         * Like [routeFor], except that registering *during* onboarding keeps the onboarding graph: the auth flow then
+         * continues with profile setup and navigates to Home itself, instead of the whole NavHost being swapped out
+         * underneath it the moment the OTP is accepted.
+         */
+        fun next(previous: StartRoute, state: AccountState): StartRoute {
+            val onboarding = previous == StartRoute.Graph(AetherDestination.Onboarding)
+            return if (onboarding && state is AccountState.Registered) previous else routeFor(state)
+        }
+
         fun routeFor(state: AccountState): StartRoute = when (state) {
             AccountState.Loading -> StartRoute.Pending
             AccountState.Unregistered -> StartRoute.Graph(AetherDestination.Onboarding)

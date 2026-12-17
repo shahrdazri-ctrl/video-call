@@ -1,0 +1,33 @@
+package com.aether.feature.auth.di
+
+import android.content.Context
+import com.aether.feature.auth.data.AccountAuthRepository
+import com.aether.feature.auth.data.AuthRepository
+import com.aether.feature.auth.phone.DefaultRegionSource
+import com.aether.feature.auth.phone.PhoneNumbers
+import com.aether.feature.auth.phone.TelephonyDefaultRegion
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import io.michaelrocks.libphonenumber.android.PhoneNumberUtil
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class AuthModule {
+    @Binds
+    abstract fun bindAuthRepository(impl: AccountAuthRepository): AuthRepository
+
+    @Binds
+    abstract fun bindDefaultRegion(impl: TelephonyDefaultRegion): DefaultRegionSource
+
+    companion object {
+        /** libphonenumber metadata is loaded lazily from the APK's assets per region. */
+        @Provides
+        @Singleton
+        fun providePhoneNumbers(@ApplicationContext context: Context): PhoneNumbers = PhoneNumbers(PhoneNumberUtil.createInstance(context))
+    }
+}

@@ -28,8 +28,14 @@ sealed interface AccountState {
     data class Unavailable(val reason: String) : AccountState
 }
 
-/** An OTP verification in progress (`POST /v1/auth/phone/start`). The code was sent by SMS (or is the dev OTP). */
-class PhoneVerification(val sessionId: String, val expiresInSeconds: Int)
+/**
+ * An OTP verification in progress (`POST /v1/auth/phone/start`) for [phoneE164]. The code was sent by SMS (or is the
+ * dev OTP). The gateway consumes the session on every verify attempt that passes the code check, so a registration
+ * lock rejection (423) needs a fresh verification.
+ */
+class PhoneVerification(val sessionId: String, val expiresInSeconds: Int, val phoneE164: String) {
+    override fun toString(): String = "PhoneVerification(expiresIn=$expiresInSeconds, phone=[REDACTED])"
+}
 
 /**
  * WebAuthn creation options for a passkey-backed account (`POST /v1/auth/passkey/register/start`); the auth UI turns

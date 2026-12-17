@@ -11,6 +11,7 @@ import com.aether.core.crypto.primitives.Argon2Params
 import com.aether.core.crypto.primitives.Argon2id
 import com.aether.core.crypto.primitives.CryptoRandom
 import com.aether.core.crypto.primitives.Hkdf
+import com.aether.core.crypto.twostep.RegistrationLockKey
 import com.aether.core.crypto.util.ByteReader
 import com.aether.core.crypto.util.ByteWriter
 import java.security.SecureRandom
@@ -28,6 +29,9 @@ import kotlinx.coroutines.withContext
 interface TwoStepVerificationGateway {
     /** Uploads [token] (32 bytes) as the registration lock, or removes the lock when `null`. */
     suspend fun setRegistrationLock(token: ByteArray?)
+
+    /** E.164 number the account was registered with; `null` for passkey-only accounts (nothing to lock). */
+    suspend fun accountPhoneNumber(): String?
 }
 
 /** Observable PIN status (never contains the PIN or any derived secret). */
@@ -51,10 +55,10 @@ sealed interface PinVerification {
 /**
  * Phase 169 — Two-Step Verification PIN.
  *
- * `stretched = Argon2id(pin, salt)`; a local verifier and the server registration-lock token are separated with
- * HKDF so the server never learns anything that verifies the PIN offline. The record lives in the hardware-sealed
- * crypto blob store; verification is constant-time and throttled (exponential lockout after
- * [FREE_ATTEMPTS] failures).
+ * The local verifier is `HKDF(Argon2id(pin, random salt))`, kept in the hardware-sealed crypto blob store;
+ * verification is constant-time and throttled (exponential lockout after [FREE_ATTEMPTS] failures). The server
+ * registration-lock token comes from [RegistrationLockKey] (salted by the account's phone number), so a brand-new
+ * phone can re-derive it from the PIN during re-registration (Phase 082) while the local verifier stays unrelated.
  */
 class TwoStepPinManager(
     private val store: SecureBlobStore,
@@ -63,6 +67,7 @@ class TwoStepPinManager(
     private val dispatchers: AetherDispatchers,
     private val params: Argon2Params = Argon2Params.INTERACTIVE,
     private val random: SecureRandom = CryptoRandom.secure,
+    private val lockParams: Argon2Params = RegistrationLockKey.PARAMS,
 ) {
     private val mutex = Mutex()
     private val _status = MutableStateFlow(TwoStepPinStatus())
@@ -74,14 +79,16 @@ class TwoStepPinManager(
     suspend fun enable(pin: CharArray) = mutex.withLock {
         validate(pin)
         val salt = CryptoRandom.bytes(SALT_BYTES, random)
-        val (verifier, token) = derive(pin, salt, params)
+        val verifier = derive(pin, salt, params)
+        val phone = gateway.accountPhoneNumber()
+        val token = phone?.let { withContext(dispatchers.default) { RegistrationLockKey.derive(pin, it, lockParams) } }
         try {
-            gateway.setRegistrationLock(token)
+            if (token != null) gateway.setRegistrationLock(token)
             val record = Record(salt, params, verifier, failedAttempts = 0, lockedUntil = 0, lastVerified = clock.nowMillis())
             writeRecord(record)
             publish(record)
         } finally {
-            token.wipe()
+            token?.wipe()
         }
     }
 
@@ -110,8 +117,7 @@ class TwoStepPinManager(
         val record = readRecord() ?: return PinVerification.NotEnabled
         val now = clock.nowMillis()
         if (record.lockedUntil > now) return PinVerification.LockedOut(record.lockedUntil)
-        val (verifier, token) = derive(pin, record.salt, record.params)
-        token.wipe()
+        val verifier = derive(pin, record.salt, record.params)
         val correct = ConstantTime.equals(verifier, record.verifier)
         verifier.wipe()
         val updated = if (correct) {
@@ -129,16 +135,14 @@ class TwoStepPinManager(
         }
     }
 
-    private suspend fun derive(pin: CharArray, salt: ByteArray, params: Argon2Params): Pair<ByteArray, ByteArray> =
-        withContext(dispatchers.default) {
-            val pinBytes = ByteArray(pin.size) { pin[it].code.toByte() }
-            val stretched = Argon2id.derive(pinBytes, salt, params.copy(outputLength = KEY_BYTES))
-            pinBytes.wipe()
-            val verifier = Hkdf.derive(stretched, salt, VERIFIER_INFO, KEY_BYTES)
-            val token = Hkdf.derive(stretched, salt, REGISTRATION_LOCK_INFO, KEY_BYTES)
-            stretched.wipe()
-            verifier to token
-        }
+    private suspend fun derive(pin: CharArray, salt: ByteArray, params: Argon2Params): ByteArray = withContext(dispatchers.default) {
+        val pinBytes = ByteArray(pin.size) { pin[it].code.toByte() }
+        val stretched = Argon2id.derive(pinBytes, salt, params.copy(outputLength = KEY_BYTES))
+        pinBytes.wipe()
+        val verifier = Hkdf.derive(stretched, salt, VERIFIER_INFO, KEY_BYTES)
+        stretched.wipe()
+        verifier
+    }
 
     private fun publish(record: Record?): TwoStepPinStatus {
         val status = if (record == null) {
@@ -199,7 +203,6 @@ class TwoStepPinManager(
         private const val KEY_BYTES = 32
         private const val RECORD = "settings.two_step_pin.v1"
         private const val VERIFIER_INFO = "Aether_TwoStep_Verifier_v1"
-        private const val REGISTRATION_LOCK_INFO = "Aether_TwoStep_RegistrationLock_v1"
         private const val TAG = "TwoStepPin"
         private const val BASE_LOCKOUT_MILLIS = 30_000L
         private const val MAX_LOCKOUT_MILLIS = 24 * 60 * 60 * 1000L

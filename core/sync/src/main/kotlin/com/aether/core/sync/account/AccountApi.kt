@@ -45,7 +45,7 @@ class HttpAccountApi(
 
     suspend fun startPhone(phone: String): PhoneVerification {
         val reply = anonymous("v1/auth/phone/start", PhoneStart(phone), PhoneStart.serializer(), PhoneStarted.serializer())
-        return PhoneVerification(reply.sessionId, reply.expiresIn)
+        return PhoneVerification(reply.sessionId, reply.expiresIn, phone)
     }
 
     /**

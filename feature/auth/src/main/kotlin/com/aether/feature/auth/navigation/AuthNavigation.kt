@@ -5,6 +5,8 @@ import androidx.navigation.compose.composable
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherNavigator
 import com.aether.feature.auth.onboarding.OnboardingScreen
+import com.aether.feature.auth.phone.AuthExit
+import com.aether.feature.auth.phone.PhoneAuthRoute
 
 /**
  * Registers every `:feature:auth` destination inside `:app`'s NavHost. Cross-feature targets (Home after sign-up)
@@ -13,5 +15,12 @@ import com.aether.feature.auth.onboarding.OnboardingScreen
 fun NavGraphBuilder.authGraph(navigator: AetherNavigator) {
     composable<AetherDestination.Onboarding> {
         OnboardingScreen(onGetStarted = { navigator.navigate(AetherDestination.PhoneAuth) })
+    }
+    composable<AetherDestination.PhoneAuth> {
+        PhoneAuthRoute(onExit = { exit ->
+            when (exit) {
+                AuthExit.ProfileSetup -> navigator.navigate(AetherDestination.ProfileSetup)
+            }
+        })
     }
 }

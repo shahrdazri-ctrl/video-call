@@ -5,7 +5,6 @@ import com.aether.app.calls.CallParticipants
 import com.aether.app.net.EstimatorCallNetworkSignals
 import com.aether.app.net.EstimatorMediaNetworkProfileSource
 import com.aether.app.notifications.NotificationPolicy
-import com.aether.app.security.WebAuthnJson
 import com.aether.core.common.id.Ulid
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.toHex
@@ -17,6 +16,7 @@ import com.aether.core.network.nqe.LinkTransport
 import com.aether.core.network.nqe.NetworkProfile
 import com.aether.core.sync.account.AccountState
 import com.aether.core.sync.account.PasskeyCreationOptions
+import com.aether.core.sync.account.WebAuthnJson
 import java.time.Instant
 import java.util.Base64
 import kotlinx.coroutines.flow.flowOf
@@ -120,6 +120,16 @@ class IntegrationLogicTest {
             StartupViewModel.routeFor(AccountState.Registered(user, 1, isPrimary = true, displayName = null, preKeysPublished = true)),
         )
         assertEquals(StartRoute.SecureStorageUnavailable, StartupViewModel.routeFor(AccountState.Unavailable("keystore")))
+    }
+
+    @Test
+    fun `registering during onboarding keeps the auth graph so profile setup can follow`() {
+        val registered = AccountState.Registered(user, 1, isPrimary = true, displayName = null, preKeysPublished = false)
+        val onboarding = StartRoute.Graph(AetherDestination.Onboarding)
+        assertEquals(onboarding, StartupViewModel.next(onboarding, registered))
+        assertEquals(StartRoute.Graph(AetherDestination.Home), StartupViewModel.next(StartRoute.Pending, registered))
+        val home = StartRoute.Graph(AetherDestination.Home)
+        assertEquals(onboarding, StartupViewModel.next(home, AccountState.Unregistered))
     }
 
     private fun link(id: Long, transport: LinkTransport, unmetered: Boolean = false) = LinkSnapshot(

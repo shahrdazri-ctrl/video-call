@@ -80,7 +80,21 @@ class AccountManager(
         code: String,
         displayName: String? = null,
         registrationLock: ByteArray? = null,
-    ): AccountState.Registered = register(displayName) { api.verifyPhone(verification.sessionId, code.trim(), it, registrationLock) }
+    ): AccountState.Registered = register(displayName, verification.phoneE164) {
+        api.verifyPhone(verification.sessionId, code.trim(), it, registrationLock)
+    }
+
+    /** The E.164 number this account was registered with (phone accounts on their primary device), else null. */
+    suspend fun phoneNumber(): String? = withContext(dispatchers.io) { store.current()?.phoneE164 }
+
+    /**
+     * Passkey enrollment for passwordless re-authentication on an already registered primary (`/v1/account/passkeys`):
+     * returns creation options; pass the authenticator's attestation to [completePasskeyEnrollment].
+     */
+    suspend fun beginPasskeyEnrollment(): PasskeyCreationOptions = withContext(dispatchers.io) { api.startPasskeyAdd() }
+
+    suspend fun completePasskeyEnrollment(options: PasskeyCreationOptions, attestation: PasskeyAttestation) =
+        withContext(dispatchers.io) { api.finishPasskeyAdd(options.challenge, attestation) }
 
     suspend fun beginPasskeyRegistration(): PasskeyCreationOptions = withContext(dispatchers.io) { api.startPasskeyRegistration() }
 
@@ -147,6 +161,7 @@ class AccountManager(
 
     private suspend fun register(
         displayName: String?,
+        phoneE164: String? = null,
         call: suspend (DeviceRegistrationRequest) -> RegisteredDevice,
     ): AccountState.Registered = withContext(dispatchers.default) {
         mutex.withLock {
@@ -170,6 +185,7 @@ class AccountManager(
                     authPrivateKey = authKey.privateKey,
                     registeredAtMillis = clock.nowMillis(),
                     preKeysPublished = false,
+                    phoneE164 = phoneE164,
                 )
                 store.save(record)
                 withContext(dispatchers.io) { upsertSelf(record, identity) }

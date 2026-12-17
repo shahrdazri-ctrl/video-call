@@ -1,0 +1,84 @@
+package com.aether.feature.auth.phone
+
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.feature.auth.testing.AuthSamples
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class PhoneAuthScreenTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val log = mutableListOf<String>()
+
+    private fun show(state: PhoneAuthUiState) = rule.setContent { AetherTheme { PhoneAuthScreen(state, AuthSamples.actions(log)) } }
+
+    @Test
+    fun countryPickerSearchesAndPicks() {
+        show(AuthSamples.phone)
+        rule.onNodeWithTag(PhoneAuthTestTags.COUNTRY).performClick()
+        rule.onNodeWithTag(PhoneAuthTestTags.PICKER).assertIsDisplayed()
+        rule.onNodeWithTag(PhoneAuthTestTags.PICKER_SEARCH).performTextInput("+49")
+        rule.onNodeWithTag(PhoneAuthTestTags.country("DE")).assertIsDisplayed().performClick()
+        assertEquals(listOf("country:DE"), log)
+        rule.onNodeWithTag(PhoneAuthTestTags.PICKER).assertDoesNotExist()
+    }
+
+    @Test
+    fun continueIsOnlyEnabledForAValidNumber() {
+        show(AuthSamples.phone.copy(e164 = null))
+        rule.onNodeWithTag(PhoneAuthTestTags.CONTINUE).assertIsNotEnabled()
+        rule.onNodeWithTag(PhoneAuthTestTags.PASSKEY_CREATE).performClick()
+        rule.onNodeWithTag(PhoneAuthTestTags.PASSKEY_RECOVER).performClick()
+        assertEquals(listOf("passkey-create", "passkey-recover"), log)
+    }
+
+    @Test
+    fun codeStepShowsTheCountdownAndForwardsDigits() {
+        show(AuthSamples.code)
+        rule.onNodeWithText("Resend code in 42 s").assertIsDisplayed()
+        rule.onNodeWithTag(PhoneAuthTestTags.RESEND).assertIsNotEnabled()
+        rule.onNodeWithTag(PhoneAuthTestTags.CODE).performTextInput("5")
+        assertTrue(log.single().startsWith("code:"))
+        rule.onNodeWithTag(PhoneAuthTestTags.EDIT_NUMBER).performClick()
+        assertEquals("edit", log.last())
+    }
+
+    @Test
+    fun resendIsEnabledOnceTheCountdownEnds() {
+        show(AuthSamples.code.copy(resendInSeconds = 0))
+        rule.onNodeWithTag(PhoneAuthTestTags.RESEND).assertIsEnabled().performClick()
+        assertEquals(listOf("resend"), log)
+    }
+
+    @Test
+    fun pinStepMasksDigitsAndShowsTheWrongPinError() {
+        show(AuthSamples.pin)
+        rule.onNodeWithText("Two-Step Verification").assertIsDisplayed()
+        val shown = rule.onNodeWithTag(PhoneAuthTestTags.PIN).fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text }
+        assertEquals(listOf("•", "•", "•", "", "", ""), shown)
+        rule.onNodeWithTag(PhoneAuthTestTags.ERROR).assertIsDisplayed()
+    }
+
+    @Test
+    fun enrollmentCanBeSkipped() {
+        show(AuthSamples.enroll)
+        rule.onNodeWithTag(PhoneAuthTestTags.ENROLL).performClick()
+        rule.onNodeWithTag(PhoneAuthTestTags.ENROLL_SKIP).performClick()
+        assertEquals(listOf("enroll", "skip"), log)
+    }
+}
