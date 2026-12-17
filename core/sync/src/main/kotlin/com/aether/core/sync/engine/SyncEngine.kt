@@ -22,8 +22,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -105,6 +108,11 @@ class SyncEngine(
 
     val progress: StateFlow<SyncProgress> = _progress.asStateFlow()
 
+    private val _applied = MutableSharedFlow<List<Opened.Decrypted>>(extraBufferCapacity = APPLIED_BUFFER)
+
+    /** Every committed batch's state-changing envelopes (new messages and operations), for notifications. */
+    val applied: SharedFlow<List<Opened.Decrypted>> = _applied.asSharedFlow()
+
     fun start(scope: CoroutineScope): Job = scope.launch {
         launch { deliveryLoop() }
         launch {
@@ -123,27 +131,26 @@ class SyncEngine(
         }
     }
 
-    /** Opens, stores and acknowledges one batch; exposed for the push-wakeup fetch path. */
-    suspend fun processBatch(frames: List<ServerFrame>) {
+    /**
+     * Opens, stores and acknowledges one batch (via [ackSink], default the relay's P2 lane); also used by the push
+     * fetch path with its own short-lived socket. Returns the envelopes that changed local state.
+     */
+    suspend fun processBatch(frames: List<ServerFrame>, ackSink: ServerAckSink = acks): List<Opened.Decrypted> {
         val envelopes = frames.filter { it.hasDeliver() }.map { it.deliver }
-        if (envelopes.isEmpty()) return
+        if (envelopes.isEmpty()) return emptyList()
         // Ratchet state must advance in arrival order: open sequentially.
         val opened = withContext(dispatchers.default) { envelopes.map { opener.open(it) } }
         val receivedAt = Instant.ofEpochMilli(clock.nowMillis())
-        var applied = 0
-        var failed = 0
-        withContext(dispatchers.io) {
+        val failed = opened.count { it is Opened.Failed }
+        val changed = withContext(dispatchers.io) {
             transaction {
-                applied = 0
-                failed = 0
-                failed = opened.count { it is Opened.Failed }
-                for (item in applier.order(opened.filterIsInstance<Opened.Decrypted>())) {
-                    if (applier.apply(item, receivedAt)) applied++
-                }
+                applier.order(opened.filterIsInstance<Opened.Decrypted>()).filter { applier.apply(it, receivedAt) }
             }
         }
+        val applied = changed.size
         opened.filterIsInstance<Opened.Failed>().forEach { SafeLogger.w(TAG) { "undecryptable envelope: ${it.reason}" } }
-        acks.acknowledge(envelopes.map { it.id })
+        ackSink.acknowledge(envelopes.map { it.id })
+        if (changed.isNotEmpty()) _applied.tryEmit(changed)
         _progress.update {
             it.copy(
                 applied = it.applied + applied,
@@ -152,6 +159,7 @@ class SyncEngine(
                 batches = it.batches + 1,
             )
         }
+        return changed
     }
 
     /**
@@ -189,5 +197,6 @@ class SyncEngine(
 
     private companion object {
         const val TAG = "SyncEngine"
+        const val APPLIED_BUFFER = 64
     }
 }
