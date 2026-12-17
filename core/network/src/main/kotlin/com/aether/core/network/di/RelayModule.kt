@@ -10,6 +10,7 @@ import com.aether.core.network.http.AuthenticatedHttp
 import com.aether.core.network.http.NetworkConfig
 import com.aether.core.network.nqe.ConnectivityMonitor
 import com.aether.core.network.nqe.NetworkQualityEstimator
+import com.aether.core.network.preview.LinkPreviewClient
 import com.aether.core.network.relay.AuthTokenProvider
 import com.aether.core.network.relay.DeviceCredentials
 import com.aether.core.network.relay.DeviceTokenAuthenticator
@@ -90,4 +91,9 @@ object RelayModule {
     @Singleton
     fun provideAuthenticatedHttp(stack: AetherHttpStack, config: NetworkConfig, tokens: AuthTokenProvider): AuthenticatedHttp =
         AuthenticatedHttp({ stack.client() }, config, tokens)
+
+    @Provides
+    @Singleton
+    fun provideLinkPreviewClient(http: AuthenticatedHttp, estimator: NetworkQualityEstimator): LinkPreviewClient =
+        LinkPreviewClient(http, estimator.profile)
 }
