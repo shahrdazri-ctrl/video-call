@@ -1,8 +1,12 @@
 package com.aether.core.webrtc.screenshare
 
+import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.projection.MediaProjection
 import android.os.Build
+import androidx.core.content.ContextCompat
 import io.livekit.android.audio.AudioBufferCallback
 import io.livekit.android.audio.ScreenAudioCapturer
 import java.nio.ByteBuffer
@@ -40,14 +44,15 @@ class ScreenAudioMixer : JavaAudioDeviceModule.AudioBufferCallback {
     @Volatile
     private var source: AudioBufferCallback? = null
 
-    fun attach(projection: MediaProjection): Boolean {
+    fun attach(context: Context, projection: MediaProjection): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         source = ScreenAudioCapturer(projection)
         return true
     }
 
     fun detach() {
-        (source as? ScreenAudioCapturer)?.releaseAudioResources()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) (source as? ScreenAudioCapturer)?.releaseAudioResources()
         source = null
     }
 

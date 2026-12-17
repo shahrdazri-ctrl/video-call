@@ -41,6 +41,7 @@ class CronetEngineFactory(
         return runCatching { build() }.onFailure { SafeLogger.w(TAG, it) { "Cronet engine build failed" } }.getOrNull()
     }
 
+    @androidx.annotation.OptIn(QuicOptions.Experimental::class, ConnectionMigrationOptions.Experimental::class)
     private fun build(): CronetEngine {
         storageDir.mkdirs()
         val hosts = (config.quicHosts + config.apiHost).distinct()

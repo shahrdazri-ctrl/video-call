@@ -1,7 +1,10 @@
 package com.aether.core.webrtc.group
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 import com.aether.core.common.log.SafeLogger
 import com.aether.core.common.time.Clock
 import com.aether.core.webrtc.audio.ns.NoiseSuppressionController
@@ -218,7 +221,7 @@ class LiveKitGroupCall(
     }
 
     fun stopScreenShare() = scope.launch {
-        screenAudio?.releaseAudioResources()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) screenAudio?.releaseAudioResources()
         screenAudio = null
         micTrack()?.setAudioBufferCallback(null)
         room.localParticipant.setScreenShareEnabled(false)
@@ -281,6 +284,8 @@ class LiveKitGroupCall(
 
     private fun attachSystemAudio() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        // Playback capture records through the audio stack and needs the microphone grant held for the call.
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         val screenTrack = room.localParticipant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? LocalVideoTrack
         val projection = (screenTrack?.capturer as? ScreenCapturerAndroid)?.mediaProjection ?: return
         val capturer = ScreenAudioCapturer(projection)

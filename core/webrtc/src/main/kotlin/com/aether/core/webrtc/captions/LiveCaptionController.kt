@@ -1,6 +1,7 @@
 package com.aether.core.webrtc.captions
 
 import android.content.Context
+import android.os.Build
 import com.aether.core.common.dispatchers.AetherDispatchers
 import com.aether.core.common.log.SafeLogger
 import com.aether.core.common.time.Clock
@@ -162,8 +163,9 @@ class LiveCaptionController internal constructor(
 
         fun defaultSelector(context: Context, controller: LiveCaptionController) = CaptionEngineSelector {
             val spec = controller.voskModel
+            val onDeviceSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
             when {
-                OnDeviceSpeechCaptionEngine.available(context) -> OnDeviceSpeechCaptionEngine(context)
+                onDeviceSupported && OnDeviceSpeechCaptionEngine.available(context) -> OnDeviceSpeechCaptionEngine(context)
                 spec != null && controller.modelStore.isInstalled(spec) -> VoskCaptionEngine(controller.modelStore.modelDir(spec))
                 else -> null
             }

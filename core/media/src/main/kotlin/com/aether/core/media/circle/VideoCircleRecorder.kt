@@ -87,6 +87,7 @@ class VideoCircleRecorder(private val context: Context, private val workspace: M
     /** Starts a persistent recording into a scratch file. Audio is included when the mic permission is granted. */
     @MainThread
     @SuppressLint("MissingPermission")
+    @androidx.annotation.OptIn(ExperimentalPersistentRecording::class)
     fun start() {
         val videoCapture = checkNotNull(capture) { "bind() first" }
         if (recording != null) return

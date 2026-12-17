@@ -1,11 +1,14 @@
 package com.aether.core.webrtc.telecom
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
+import androidx.core.content.ContextCompat
 import com.aether.core.common.log.SafeLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -48,6 +51,9 @@ class TelecomCallPlacer @Inject constructor(
                 putInt(TelecomManager.EXTRA_START_CALL_WITH_VIDEO_STATE, videoState(info.video))
                 putBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS, callExtras)
             }
+            // Self-managed calls are placed under MANAGE_OWN_CALLS (a normal permission, granted at install).
+            val ownCalls = ContextCompat.checkSelfPermission(context, Manifest.permission.MANAGE_OWN_CALLS)
+            if (ownCalls != PackageManager.PERMISSION_GRANTED) return@guarded false
             manager.placeCall(uriOf(info), extras)
             true
         }

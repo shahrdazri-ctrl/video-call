@@ -266,7 +266,7 @@ class WebRtcPeerSession(
         videoTransceiver?.sender?.setTrack(track, false)
         applyVideoPlan()
         _videoTracks.value = _videoTracks.value.copy(local = track)
-        if (request.systemAudioSupported) capturer.mediaProjection?.let(provider.screenAudioMixer::attach)
+        if (request.systemAudioSupported) capturer.mediaProjection?.let { provider.screenAudioMixer.attach(context, it) }
         return true
     }
 
