@@ -1,0 +1,82 @@
+package com.aether.core.common.navigation
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Type-safe navigation contract shared by every feature module.
+ *
+ * Features never depend on each other; a feature that needs to open another feature's screen asks the
+ * [AetherNavigator] for the destination below, and `:app` (which owns the NavHost) routes it. Each
+ * destination is `@Serializable` so it can be used directly as a Navigation-Compose type-safe route.
+ * IDs are canonical ULID strings.
+ */
+sealed interface AetherDestination {
+    // --- :feature:auth ---
+    @Serializable data object Onboarding : AetherDestination
+    @Serializable data object PhoneAuth : AetherDestination
+    @Serializable data object ProfileSetup : AetherDestination
+    @Serializable data object AddContact : AetherDestination
+    @Serializable data class LinkDeviceScanner(val fromSettings: Boolean = false) : AetherDestination
+
+    // --- :feature:home ---
+    @Serializable data object Home : AetherDestination
+    @Serializable data class Search(val chatId: String? = null) : AetherDestination
+    @Serializable data object Archived : AetherDestination
+    @Serializable data object Vault : AetherDestination
+    @Serializable data object NewChat : AetherDestination
+
+    // --- :feature:chat ---
+    @Serializable data class Chat(val chatId: String, val focusMessageId: String? = null) : AetherDestination
+    @Serializable data class Thread(val chatId: String, val rootMessageId: String) : AetherDestination
+    @Serializable data class ContactInfo(val userId: String) : AetherDestination
+    @Serializable data class SafetyNumber(val userId: String) : AetherDestination
+    @Serializable data class SharedMedia(val chatId: String) : AetherDestination
+    @Serializable data object StarredMessages : AetherDestination
+    @Serializable data class ScheduledMessages(val chatId: String) : AetherDestination
+    @Serializable data class Forward(val messageIds: List<String>) : AetherDestination
+    @Serializable data class MediaViewer(val chatId: String, val messageId: String) : AetherDestination
+    @Serializable data class Camera(val chatId: String? = null, val videoCircle: Boolean = false) : AetherDestination
+
+    // --- :feature:groups ---
+    @Serializable data object CreateGroup : AetherDestination
+    @Serializable data class GroupInfo(val groupId: String) : AetherDestination
+    @Serializable data class GroupPermissions(val groupId: String) : AetherDestination
+    @Serializable data class GroupInvite(val groupId: String) : AetherDestination
+    @Serializable data class JoinGroup(val inviteCode: String) : AetherDestination
+    @Serializable data object Communities : AetherDestination
+    @Serializable data class Community(val communityId: String) : AetherDestination
+    @Serializable data object CreateCommunity : AetherDestination
+    @Serializable data class Channel(val channelId: String) : AetherDestination
+    @Serializable data object CreateChannel : AetherDestination
+
+    // --- :feature:calls ---
+    @Serializable data object CallHistory : AetherDestination
+    @Serializable data class ActiveCall(val callId: String) : AetherDestination
+    @Serializable data class StartCall(val chatId: String, val video: Boolean) : AetherDestination
+    @Serializable data class PushToTalk(val chatId: String) : AetherDestination
+
+    // --- :feature:stories ---
+    @Serializable data object Stories : AetherDestination
+    @Serializable data class StoryViewer(val authorId: String, val storyId: String? = null) : AetherDestination
+    @Serializable data object StoryCreator : AetherDestination
+
+    // --- :feature:settings ---
+    @Serializable data object Settings : AetherDestination
+    @Serializable data object PrivacyDashboard : AetherDestination
+    @Serializable data object SecurityCenter : AetherDestination
+    @Serializable data object ThemeStudio : AetherDestination
+    @Serializable data class ChatAppearance(val chatId: String) : AetherDestination
+    @Serializable data object Notifications : AetherDestination
+    @Serializable data object StorageAndData : AetherDestination
+    @Serializable data object Backup : AetherDestination
+    @Serializable data object LinkedDevices : AetherDestination
+    @Serializable data object Language : AetherDestination
+    @Serializable data object Accessibility : AetherDestination
+    @Serializable data object NetworkLab : AetherDestination
+}
+
+/** Implemented by `:app`; injected into feature screens/view models via CompositionLocal or Hilt. */
+interface AetherNavigator {
+    fun navigate(destination: AetherDestination, popUpToHome: Boolean = false)
+    fun back()
+}
