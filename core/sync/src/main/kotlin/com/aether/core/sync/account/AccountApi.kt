@@ -8,6 +8,7 @@ import com.aether.core.network.http.HttpResponse
 import com.aether.core.network.http.NetworkConfig
 import com.aether.core.network.http.TrafficCategory
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.Base64
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -208,6 +209,33 @@ class HttpAccountApi(
         authed.execute(HttpRequest("DELETE", authed.url("$PASSKEYS_PATH/$id"), category = TrafficCategory.SYNC))
     }
 
+    /** `PUT /v1/account/username`: claims the handle; returns it normalized. 409 `username_taken`, 400 `invalid_username`. */
+    suspend fun claimUsername(username: String): String {
+        val body = json.encodeToString(UsernameBody.serializer(), UsernameBody(username)).toByteArray()
+        val response = authed.execute(
+            HttpRequest(
+                "PUT",
+                authed.url(USERNAME_PATH),
+                body = body,
+                contentType = AuthenticatedHttp.JSON,
+                category = TrafficCategory.SYNC,
+            ),
+        )
+        return decode(response, UsernameBody.serializer()).username
+    }
+
+    /** `DELETE /v1/account/username`. */
+    suspend fun releaseUsername() {
+        authed.execute(HttpRequest("DELETE", authed.url(USERNAME_PATH), category = TrafficCategory.SYNC))
+    }
+
+    /** `GET /v1/usernames/{username}`: the account id holding the handle, or null when it is unclaimed. */
+    suspend fun lookupUsername(username: String): String? {
+        val name = URLEncoder.encode(username, "UTF-8")
+        val response = authed.executeOrNull(HttpRequest.get(authed.url("v1/usernames/$name"), category = TrafficCategory.SYNC))
+        return response?.let { decode(it, UsernameOwner.serializer()).userId }
+    }
+
     private suspend fun <B, R> anonymous(path: String, body: B, bodySerializer: KSerializer<B>, replySerializer: KSerializer<R>): R {
         val request = HttpRequest(
             method = "POST",
@@ -340,6 +368,12 @@ class HttpAccountApi(
     private class LockBody(val token: String)
 
     @Serializable
+    private class UsernameBody(val username: String)
+
+    @Serializable
+    private class UsernameOwner(@SerialName("user_id") val userId: String)
+
+    @Serializable
     private class PasskeyAddFinish(
         val challenge: String,
         @SerialName("credential_id") val credentialId: String,
@@ -361,6 +395,7 @@ class HttpAccountApi(
         private const val PUSH_PATH = "v1/devices/self/push"
         private const val LOCK_PATH = "v1/account/registration-lock"
         private const val PASSKEYS_PATH = "v1/account/passkeys"
+        private const val USERNAME_PATH = "v1/account/username"
         private val EMPTY_JSON = "{}".toByteArray()
         private const val MILLIS = 1_000L
 

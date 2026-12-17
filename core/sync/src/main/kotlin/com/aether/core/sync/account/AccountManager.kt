@@ -233,18 +233,19 @@ class AccountManager(
     private suspend fun upsertSelf(record: AccountRecord, identity: IdentityKeyPair) {
         val now = Instant.ofEpochMilli(clock.nowMillis())
         val existing = users.get(record.userId.toString())
+        val identityKey = identity.publicKey.serialize().toImmutableBytes()
+        val displayName = record.displayName ?: existing?.displayName.orEmpty()
         users.upsert(
-            UserEntity(
-                id = record.userId.toString(),
-                username = existing?.username,
-                displayName = record.displayName ?: existing?.displayName.orEmpty(),
-                about = existing?.about,
-                identityKey = identity.publicKey.serialize().toImmutableBytes(),
-                identityVerified = true,
-                isSelf = true,
-                createdAt = existing?.createdAt ?: now,
-                updatedAt = now,
-            ),
+            existing?.copy(displayName = displayName, identityKey = identityKey, identityVerified = true, isSelf = true, updatedAt = now)
+                ?: UserEntity(
+                    id = record.userId.toString(),
+                    displayName = displayName,
+                    identityKey = identityKey,
+                    identityVerified = true,
+                    isSelf = true,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
         )
     }
 

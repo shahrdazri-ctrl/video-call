@@ -52,7 +52,8 @@ func TestSchemaHasNoPlaintextMessageColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	column := regexp.MustCompile(`(?m)^\s{4}([a-z_]+)\s+(text|varchar|character varying|bytea|jsonb|json)\b`)
-	textAllowed := map[string]bool{"object_key": true, "purpose": true, "name": true}
+	// username: the public @handle a user chooses to publish (Phase 083), never message content.
+	textAllowed := map[string]bool{"object_key": true, "purpose": true, "name": true, "username": true}
 	forbidden := regexp.MustCompile(`^(body|plaintext|content|message|message_text|caption|phone|phone_number|title|description|text)$`)
 	for _, m := range ms {
 		for _, c := range column.FindAllStringSubmatch(m.SQL, -1) {

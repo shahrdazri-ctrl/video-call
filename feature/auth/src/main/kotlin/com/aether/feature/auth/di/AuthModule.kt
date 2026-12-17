@@ -6,6 +6,10 @@ import com.aether.feature.auth.data.AuthRepository
 import com.aether.feature.auth.phone.DefaultRegionSource
 import com.aether.feature.auth.phone.PhoneNumbers
 import com.aether.feature.auth.phone.TelephonyDefaultRegion
+import com.aether.feature.auth.profile.AccountProfileRepository
+import com.aether.feature.auth.profile.AvatarProcessor
+import com.aether.feature.auth.profile.AvatarRenderer
+import com.aether.feature.auth.profile.ProfileRepository
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -23,6 +27,12 @@ abstract class AuthModule {
 
     @Binds
     abstract fun bindDefaultRegion(impl: TelephonyDefaultRegion): DefaultRegionSource
+
+    @Binds
+    abstract fun bindProfileRepository(impl: AccountProfileRepository): ProfileRepository
+
+    @Binds
+    abstract fun bindAvatarProcessor(impl: AvatarRenderer): AvatarProcessor
 
     companion object {
         /** libphonenumber metadata is loaded lazily from the APK's assets per region. */

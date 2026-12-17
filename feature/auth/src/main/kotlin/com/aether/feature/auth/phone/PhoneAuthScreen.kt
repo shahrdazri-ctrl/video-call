@@ -142,17 +142,17 @@ fun PhoneAuthScreen(state: PhoneAuthUiState, actions: PhoneAuthActions, modifier
 }
 
 @Composable
-private fun Title(text: String) {
+internal fun Title(text: String) {
     Text(text, style = AetherTheme.typography.headline, color = AetherTheme.colors.ink, modifier = Modifier.semantics { heading() })
 }
 
 @Composable
-private fun Body(text: String) {
+internal fun Body(text: String) {
     Text(text, style = AetherTheme.typography.body, color = AetherTheme.colors.inkSecondary)
 }
 
 @Composable
-private fun PrimaryButton(text: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
+internal fun PrimaryButton(text: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
     val colors = AetherTheme.colors
     Button(
         onClick = onClick,

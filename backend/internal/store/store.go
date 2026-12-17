@@ -266,3 +266,15 @@ type MediaStore interface {
 	Chunks(ctx context.Context, id ulid.ID) ([]MediaChunk, error)
 	DeleteMedia(ctx context.Context, id ulid.ID) error
 }
+
+// DirectoryStore is the public account directory: optional @usernames, so people can connect without sharing phone
+// numbers (Phase 083/084).
+type DirectoryStore interface {
+	// SetUsername claims username (already normalized) for the account, replacing its previous one; "" releases it.
+	// ErrConflict when another account holds it, ErrNotFound for unknown users.
+	SetUsername(ctx context.Context, userID ulid.ID, username string) error
+	// Username returns the account's username, "" when it has none.
+	Username(ctx context.Context, userID ulid.ID) (string, error)
+	// UserByUsername resolves a normalized username (ErrNotFound when unclaimed).
+	UserByUsername(ctx context.Context, username string) (ulid.ID, error)
+}

@@ -14,6 +14,7 @@ import (
 	"github.com/aether/backend/internal/calls"
 	"github.com/aether/backend/internal/codec"
 	"github.com/aether/backend/internal/config"
+	"github.com/aether/backend/internal/directory"
 	"github.com/aether/backend/internal/linkpreview"
 	"github.com/aether/backend/internal/media"
 	"github.com/aether/backend/internal/relay"
@@ -30,6 +31,8 @@ type Stores struct {
 	Keys     store.KeyStore
 	Mailbox  store.MailboxStore
 	Media    store.MediaStore
+	// Directory holds @usernames and contact-discovery hashes.
+	Directory store.DirectoryStore
 	// Blobs holds media chunk bytes (MinIO/S3, or memory in development).
 	Blobs media.BlobStore
 	// Bus is the realtime fan-out; nil means an in-process bus (single replica).
@@ -61,7 +64,7 @@ func OpenStores(ctx context.Context, cfg *config.Config, logger *slog.Logger) (S
 	if cfg.DatabaseURL == "" {
 		logger.Warn("AETHER_DATABASE_URL not set: using in-memory stores (data is lost on restart)")
 		m := memory.New()
-		st := Stores{Accounts: m, Keys: m, Mailbox: m, Media: m}
+		st := Stores{Accounts: m, Keys: m, Mailbox: m, Media: m, Directory: m}
 		blobChecks, err := openBlobs(ctx, cfg, &st, logger)
 		if err != nil {
 			return Stores{}, nil, nil, err
@@ -85,7 +88,7 @@ func OpenStores(ctx context.Context, cfg *config.Config, logger *slog.Logger) (S
 	}
 	logger.Info("database migrated", "applied", applied)
 	pg := postgres.New(pool)
-	st := Stores{Accounts: pg, Keys: pg, Mailbox: pg, Media: pg}
+	st := Stores{Accounts: pg, Keys: pg, Mailbox: pg, Media: pg, Directory: pg}
 	blobChecks, err := openBlobs(ctx, cfg, &st, logger)
 	if err != nil {
 		pool.Close()
@@ -188,6 +191,9 @@ func New(cfg *config.Config, st Stores, checks []server.Check, sender auth.OTPSe
 	signaler := &calls.Signaler{Accounts: st.Accounts, Router: a.Relay, TURN: turn}
 	a.Relay.SetCallHandler(signaler.Handle)
 	(&linkpreview.Service{Client: linkpreview.NewClient()}).Routes(mux, a.Auth.Middleware)
+	if st.Directory != nil {
+		(&directory.Service{Store: st.Directory}).Routes(mux, a.Auth.Middleware)
+	}
 	if objects, ok := blobs.(backup.Objects); ok {
 		(&backup.Service{Objects: objects}).Routes(mux, a.Auth.Middleware)
 	}

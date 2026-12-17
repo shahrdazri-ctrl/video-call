@@ -574,3 +574,39 @@ func AccountSecurity(t *testing.T, s store.AccountStore) {
 		}
 	})
 }
+
+// Directory exercises store.DirectoryStore; s must also be the AccountStore that registered the users.
+func Directory(t *testing.T, accounts store.AccountStore, s store.DirectoryStore) {
+	ctx := context.Background()
+	a, b := register(t, accounts), register(t, accounts)
+	if name, err := s.Username(ctx, a.ID); err != nil || name != "" {
+		t.Fatalf("fresh account username = %q, %v", name, err)
+	}
+	if err := s.SetUsername(ctx, a.ID, "ada_l"); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := s.UserByUsername(ctx, "ada_l"); err != nil || id != a.ID {
+		t.Fatalf("lookup = %v, %v", id, err)
+	}
+	if err := s.SetUsername(ctx, b.ID, "ada_l"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("claiming a taken username: %v", err)
+	}
+	if err := s.SetUsername(ctx, a.ID, "ada_lovelace"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UserByUsername(ctx, "ada_l"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("renamed username still resolves: %v", err)
+	}
+	if err := s.SetUsername(ctx, b.ID, "ada_l"); err != nil {
+		t.Fatalf("released username cannot be claimed: %v", err)
+	}
+	if err := s.SetUsername(ctx, a.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if name, _ := s.Username(ctx, a.ID); name != "" {
+		t.Fatalf("cleared username = %q", name)
+	}
+	if err := s.SetUsername(ctx, ulid.New(), "ghost_user"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unknown user: %v", err)
+	}
+}

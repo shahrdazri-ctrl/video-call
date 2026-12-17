@@ -25,3 +25,8 @@ func TestMedia(t *testing.T) {
 
 func TestPushEndpoints(t *testing.T)   { storetest.PushEndpoints(t, New()) }
 func TestAccountSecurity(t *testing.T) { storetest.AccountSecurity(t, New()) }
+
+func TestDirectory(t *testing.T) {
+	s := New()
+	storetest.Directory(t, s, s)
+}

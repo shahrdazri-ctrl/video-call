@@ -47,13 +47,16 @@ type Store struct {
 	seq           int64
 	media         map[ulid.ID]store.MediaObject
 	chunks        map[ulid.ID]map[int]store.MediaChunk
+	usernames     map[ulid.ID]string
+	usernameOwner map[string]ulid.ID
 }
 
 var (
-	_ store.AccountStore = (*Store)(nil)
-	_ store.KeyStore     = (*Store)(nil)
-	_ store.MailboxStore = (*Store)(nil)
-	_ store.MediaStore   = (*Store)(nil)
+	_ store.AccountStore   = (*Store)(nil)
+	_ store.KeyStore       = (*Store)(nil)
+	_ store.MailboxStore   = (*Store)(nil)
+	_ store.MediaStore     = (*Store)(nil)
+	_ store.DirectoryStore = (*Store)(nil)
 )
 
 // New returns an empty store.
@@ -70,6 +73,8 @@ func New() *Store {
 		mailbox:       map[mailKey]store.Envelope{},
 		media:         map[ulid.ID]store.MediaObject{},
 		chunks:        map[ulid.ID]map[int]store.MediaChunk{},
+		usernames:     map[ulid.ID]string{},
+		usernameOwner: map[string]ulid.ID{},
 	}
 }
 
@@ -649,4 +654,45 @@ func (s *Store) DeleteMedia(_ context.Context, id ulid.ID) error {
 	delete(s.media, id)
 	delete(s.chunks, id)
 	return nil
+}
+
+func (s *Store) SetUsername(_ context.Context, id ulid.ID, username string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.users[id]; !ok {
+		return store.ErrNotFound
+	}
+	if username != "" {
+		if owner, taken := s.usernameOwner[username]; taken && owner != id {
+			return store.ErrConflict
+		}
+	}
+	if old, ok := s.usernames[id]; ok {
+		delete(s.usernameOwner, old)
+		delete(s.usernames, id)
+	}
+	if username != "" {
+		s.usernames[id] = username
+		s.usernameOwner[username] = id
+	}
+	return nil
+}
+
+func (s *Store) Username(_ context.Context, id ulid.ID) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.users[id]; !ok {
+		return "", store.ErrNotFound
+	}
+	return s.usernames[id], nil
+}
+
+func (s *Store) UserByUsername(_ context.Context, username string) (ulid.ID, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id, ok := s.usernameOwner[username]
+	if !ok {
+		return ulid.ID{}, store.ErrNotFound
+	}
+	return id, nil
 }

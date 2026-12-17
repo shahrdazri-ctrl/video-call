@@ -108,3 +108,8 @@ func TestIntegrationMedia(t *testing.T) {
 	s := New(itPool(t))
 	storetest.Media(t, s, s)
 }
+
+func TestIntegrationDirectory(t *testing.T) {
+	s := New(itPool(t))
+	storetest.Directory(t, s, s)
+}
