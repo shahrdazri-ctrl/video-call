@@ -32,6 +32,7 @@ import com.aether.core.proto.wire.content
 import com.aether.core.proto.wire.serverFrame
 import com.aether.core.proto.wire.serverReceipt
 import com.aether.core.sync.chat.ChatAddressing
+import com.aether.core.sync.chat.ExpirationScheduler
 import com.aether.core.sync.chat.MessageDispatcher
 import com.aether.core.sync.chat.RoomMessageRepository
 import com.aether.core.sync.chat.ScheduledSendScheduler
@@ -256,6 +257,10 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
     private val addressing = ChatAddressing(db.chatDao(), db.groupDao(), credentials)
     private val dispatcher = MessageDispatcher(db.messageDao(), outbox, addressing, dispatchers)
 
+    val timer = RecordingTimer()
+    val scheduled = ScheduledSendScheduler(db.messageDao(), dispatcher, timer, clock, dispatchers)
+    val expirations = ExpirationScheduler(db.messageDao(), SecureFileShredder(dispatchers), timer, clock, dispatchers)
+
     val accountState = AccountStateSync(
         tx,
         hlc,
@@ -282,7 +287,7 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
         hlc = hlc,
         addressing = addressing,
         dispatcher = dispatcher,
-        scheduled = ScheduledSendScheduler(db.messageDao(), dispatcher, RecordingTimer(), clock, dispatchers),
+        scheduled = scheduled,
         accountState = accountState,
         shredder = SecureFileShredder(dispatchers),
         clock = clock,

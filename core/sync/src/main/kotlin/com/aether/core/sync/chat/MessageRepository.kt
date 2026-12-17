@@ -542,7 +542,11 @@ class RoomMessageRepository @Inject constructor(
         val checklist = withContext(dispatchers.io) { messages.get(checklistId) } ?: return null
         val opId = hlc.nextOperationId()
         val stamp = HybridLogicalClock.of(opId)
-        val wireId = ChecklistIds.nextWireId(checklist.timestamp.toEpochMilli(), HybridLogicalClock.physicalMillis(stamp)) { candidate ->
+        val wireId = ChecklistIds.nextWireId(
+            checklist.timestamp.toEpochMilli(),
+            HybridLogicalClock.physicalMillis(stamp),
+            addressing.selfUserId(),
+        ) { candidate ->
             checklists.get(CrdtOperationApplier.itemUlid(checklistId, candidate)) != null
         }
         val item = ChecklistItemEntity(
@@ -658,17 +662,28 @@ class RoomMessageRepository @Inject constructor(
     }
 }
 
-/** Wire item ids for checklist items: creation-time ordered (16 ms ticks since the checklist), collision-free. */
+/**
+ * Wire item ids for checklist items: creation-time ordered and collision-resistant across members. Ids are laid out as
+ * `FIRST_RESERVED + tick * LANES + lane`: the tick (256 ms since the checklist) keeps items in creation order, and the
+ * lane (derived from the author) keeps two members who add an item in the same tick from claiming the same id, which
+ * would otherwise merge their items into one. Local collisions step to the author's next free slot in its lane.
+ */
 object ChecklistIds {
-    private const val TICK_MILLIS = 16L
-
-    suspend fun nextWireId(checklistCreatedAtMillis: Long, nowMillis: Long, exists: suspend (Int) -> Boolean): Int {
-        val ticks = ((nowMillis - checklistCreatedAtMillis).coerceAtLeast(0) / TICK_MILLIS) % Int.MAX_VALUE
-        var candidate = ticks.toInt().coerceAtLeast(1) + FIRST_RESERVED
-        while (exists(candidate)) candidate = if (candidate == Int.MAX_VALUE) FIRST_RESERVED + 1 else candidate + 1
-        return candidate
-    }
+    private const val TICK_MILLIS = 256L
+    private const val LANES = 16
 
     /** Ids 1..[FIRST_RESERVED] are the items created together with the checklist. */
     private const val FIRST_RESERVED = 1_000
+    private const val MAX_TICKS = (Int.MAX_VALUE - FIRST_RESERVED) / LANES - 1
+
+    suspend fun nextWireId(checklistCreatedAtMillis: Long, nowMillis: Long, author: String, exists: suspend (Int) -> Boolean): Int {
+        val lane = Math.floorMod(author.hashCode(), LANES)
+        var tick = ((nowMillis - checklistCreatedAtMillis).coerceAtLeast(0) / TICK_MILLIS % MAX_TICKS).toInt()
+        var candidate = FIRST_RESERVED + 1 + tick * LANES + lane
+        while (exists(candidate)) {
+            tick = if (tick >= MAX_TICKS) 0 else tick + 1
+            candidate = FIRST_RESERVED + 1 + tick * LANES + lane
+        }
+        return candidate
+    }
 }

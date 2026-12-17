@@ -1,0 +1,179 @@
+package com.aether.core.sync.groups
+
+import com.aether.core.common.id.Ulid
+import com.aether.core.database.model.MemberStatus
+import com.aether.core.proto.wire.EncryptedMessage
+import com.aether.core.sync.chat.ChecklistIds
+import com.aether.core.sync.chat.OutgoingContent
+import com.aether.core.sync.chat.SendOptions
+import com.aether.core.sync.fanout.SenderKeyShareLedger
+import java.time.Duration
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * Phase 119 — protocol suite for power messaging in groups, end to end over Sender Keys on a simulated relay:
+ * chain rotation on kick and re-admission, CRDT checklist conflicts, disappearing-message purge and scheduled sends.
+ * (Markdown/spoiler parsing is covered by `:feature:chat`'s `MarkdownParserTest`/`MarkdownEdgeCaseTest`.)
+ */
+@RunWith(RobolectricTestRunner::class)
+class GroupProtocolSuiteTest {
+    private val net = GroupNetwork()
+    private val alice = net.device("alice")
+    private val bob = net.device("bob")
+    private val carol = net.device("carol")
+
+    private suspend fun groupOfThree(): Ulid {
+        net.connectAll()
+        val id = alice.groups.createGroup(NewGroup("Ops", null, listOf(bob.userId, carol.userId)))
+        net.deliverAll()
+        return id
+    }
+
+    private suspend fun Device.texts(groupId: Ulid): List<String> =
+        db.messageDao().observeLatest(groupId, 500).first().sortedBy { it.message.id }.mapNotNull { it.message.body }
+
+    private fun Device.senderKeyEnvelopes() = sentFrames.map { it.send }.filter { it.type == EncryptedMessage.Type.SENDER_KEY }
+
+    private suspend fun Device.keyId(groupId: Ulid) = requireNotNull(SenderKeyShareLedger(db.dbMetaDao(), net.clock).load(groupId)).keyId
+
+    @Test
+    fun `a kicked member who is re-added gets a fresh chain and never sees the gap`() = runBlocking<Unit> {
+        val id = groupOfThree()
+        alice.sendGroupText(id, "before")
+        net.deliverAll()
+        val first = alice.keyId(id)
+
+        alice.groups.removeMember(id, carol.userId)
+        net.deliverAll()
+        alice.sendGroupText(id, "gap")
+        net.deliverAll()
+        val rotated = alice.keyId(id)
+        assertNotEquals(first, rotated)
+
+        alice.groups.addMembers(id, listOf(carol.userId))
+        net.deliverAll()
+        assertEquals(MemberStatus.ACTIVE, carol.db.groupDao().member(id, carol.userId)?.status)
+        alice.sendGroupText(id, "welcome back")
+        net.deliverAll()
+
+        assertEquals(listOf("before", "gap", "welcome back"), bob.texts(id).filter { it in TEXTS })
+        assertEquals(listOf("before", "welcome back"), carol.texts(id).filter { it in TEXTS })
+        assertTrue(carol.failures().none { it.startsWith("DECRYPT_") })
+    }
+
+    @Test
+    fun `concurrent checklist edits from three members converge on every replica`() = runBlocking<Unit> {
+        val id = groupOfThree()
+        val list = alice.messages.send(id, OutgoingContent.Checklist("Trip", listOf("tickets", "hotel", "visa"))).messageId
+        net.deliverAll()
+        val items = alice.db.checklistDao().replica(list).sortedBy { it.position }
+        assertEquals(3, items.size)
+        listOf(bob, carol).forEach { assertEquals(3, it.db.checklistDao().replica(list).size) }
+
+        // Nobody sees anyone else's edit before acting: bob checks "tickets" while carol removes it, carol checks
+        // "hotel" while alice unchecks it, and bob and carol each add an item.
+        bob.messages.setChecklistItemChecked(id, list, items[0].id, true)
+        carol.messages.removeChecklistItem(id, list, items[0].id)
+        carol.messages.setChecklistItemChecked(id, list, items[1].id, true)
+        alice.messages.setChecklistItemChecked(id, list, items[1].id, false)
+        bob.messages.addChecklistItem(id, list, "adapter")
+        // A tick later, so the outcome does not depend on which id lanes the random test users hash to (same-tick
+        // adds are covered by the ChecklistIds test below).
+        net.clock.advanceBy(CHECKLIST_TICK_MILLIS)
+        carol.messages.addChecklistItem(id, list, "sunscreen")
+        net.deliverAll()
+
+        val states = listOf(alice, bob, carol).map { device ->
+            device.db.checklistDao().replica(list).map { listOf(it.id, it.text, it.isChecked, it.isDeleted) }.toSet()
+        }
+        assertEquals(states[0], states[1])
+        assertEquals(states[0], states[2])
+        val live = alice.db.checklistDao().replica(list).filterNot { it.isDeleted }.map { it.text }.toSet()
+        assertEquals(setOf("hotel", "visa", "adapter", "sunscreen"), live)
+        // Removal is sticky against the concurrent check.
+        assertTrue(alice.db.checklistDao().get(items[0].id)!!.isDeleted)
+    }
+
+    @Test
+    fun `same-tick checklist adds by authors in different lanes get different wire ids`() = runBlocking<Unit> {
+        val taken = mutableSetOf<Int>()
+        val authors = generateSequence(1) { it + 1 }.map { "user-$it" }.distinctBy { Math.floorMod(it.hashCode(), 16) }.take(2).toList()
+        val ids = authors.map { author -> ChecklistIds.nextWireId(0L, 100L, author) { it in taken } }
+        assertNotEquals(ids[0], ids[1])
+        // The same author adding twice in one tick steps forward in its own lane, keeping creation order.
+        taken += ids[0]
+        val again = ChecklistIds.nextWireId(0L, 100L, authors[0]) { it in taken }
+        assertTrue(again > ids[0])
+        assertEquals(0, (again - ids[0]) % 16)
+        // Later ticks sort after earlier ones whatever the lane.
+        assertTrue(ChecklistIds.nextWireId(0L, 10_000L, authors[1]) { false } > again)
+    }
+
+    @Test
+    fun `disappearing group messages carry the timer and purge on a member after reading`() = runBlocking<Unit> {
+        val id = groupOfThree()
+        alice.db.chatDao().setDisappearingTimer(id, 30L, net.now())
+        val sent = alice.messages.send(id, OutgoingContent.Text("burn after reading")).messageId
+        net.deliverAll()
+        assertEquals(30L, alice.db.messageDao().get(sent)!!.expireTimerSeconds)
+        val received = bob.db.messageDao().observeLatest(id, 50).first().single { it.message.body == "burn after reading" }
+        assertEquals(30L, received.message.expireTimerSeconds)
+
+        bob.db.messageDao().startDisappearingTimers(id, net.now(), net.now())
+        assertNotNull(bob.db.messageDao().get(received.message.id)!!.expiresAt)
+        net.clock.advanceBy(Duration.ofSeconds(31).toMillis())
+        assertTrue(bob.expirations.sweep() >= 1)
+
+        assertFalse("burn after reading" in bob.texts(id))
+        // carol has not read it, so her copy's timer has not started.
+        assertTrue("burn after reading" in carol.texts(id))
+        assertEquals(0, carol.expirations.sweep())
+    }
+
+    @Test
+    fun `a scheduled group post stays local until due and then leaves as one sender-key envelope`() = runBlocking<Unit> {
+        val id = groupOfThree()
+        val before = alice.senderKeyEnvelopes().size
+        val at = net.now().plus(Duration.ofHours(1))
+        alice.messages.send(id, OutgoingContent.Text("standup reminder"), SendOptions(scheduleAt = at))
+        net.deliverAll()
+        assertEquals(before, alice.senderKeyEnvelopes().size)
+        assertFalse("standup reminder" in bob.texts(id))
+        assertEquals(0, alice.scheduled.releaseDue())
+
+        net.clock.advanceBy(Duration.ofHours(1).toMillis())
+        assertEquals(1, alice.scheduled.releaseDue())
+        net.deliverAll()
+        assertEquals(before + 1, alice.senderKeyEnvelopes().size)
+        assertTrue("standup reminder" in bob.texts(id))
+        assertTrue("standup reminder" in carol.texts(id))
+    }
+
+    @Test
+    fun `a scheduled post is not delivered to someone removed before it fires`() = runBlocking<Unit> {
+        val id = groupOfThree()
+        alice.messages.send(id, OutgoingContent.Text("for members only"), SendOptions(scheduleAt = net.now().plusSeconds(60)))
+        alice.groups.removeMember(id, carol.userId)
+        net.deliverAll()
+
+        net.clock.advanceBy(Duration.ofSeconds(60).toMillis())
+        alice.scheduled.releaseDue()
+        net.deliverAll()
+        assertTrue("for members only" in bob.texts(id))
+        assertFalse("for members only" in carol.texts(id))
+    }
+
+    private companion object {
+        val TEXTS = setOf("before", "gap", "welcome back")
+        const val CHECKLIST_TICK_MILLIS = 300L
+    }
+}
