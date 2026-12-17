@@ -1,0 +1,811 @@
+package com.aether.feature.chat.conversation
+
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Forward
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemContentType
+import androidx.paging.compose.itemKey
+import com.aether.core.common.navigation.AetherDestination
+import com.aether.core.designsystem.glass.AetherGlassSurface
+import com.aether.core.designsystem.scaffold.AetherScaffold
+import com.aether.core.designsystem.sheet.AetherMessageActionOverlay
+import com.aether.core.designsystem.sheet.MessageAction
+import com.aether.core.designsystem.sheet.SheetDetent
+import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.wallpaper.AetherChatWallpaper
+import com.aether.core.media.voice.VoiceRecorderBar
+import com.aether.core.sync.chat.OutgoingContent
+import com.aether.core.sync.chat.ReminderPreset
+import com.aether.feature.chat.R
+import com.aether.feature.chat.conversation.components.ComposerCallbacks
+import com.aether.feature.chat.conversation.components.ComposerDock
+import com.aether.feature.chat.conversation.components.ComposerDrawer
+import com.aether.feature.chat.conversation.components.ConversationHeader
+import com.aether.feature.chat.conversation.components.DayChip
+import com.aether.feature.chat.conversation.components.DayDividerRow
+import com.aether.feature.chat.conversation.components.JumpToBottomFab
+import com.aether.feature.chat.conversation.components.MessageBubblePreview
+import com.aether.feature.chat.conversation.components.MessageContentActions
+import com.aether.feature.chat.conversation.components.MessageRow
+import com.aether.feature.chat.conversation.components.MessageRowCallbacks
+import com.aether.feature.chat.conversation.components.MessageRowState
+import com.aether.feature.chat.conversation.components.PinnedBanner
+import com.aether.feature.chat.conversation.components.RecordMode
+import com.aether.feature.chat.conversation.components.UnreadDividerRow
+import com.aether.feature.chat.emoji.EmojiCatalog
+import com.aether.feature.chat.media.ChatMediaViewModel
+import com.aether.feature.chat.media.LocalChatMediaHost
+import com.aether.feature.chat.model.MessageUiModel
+import com.aether.feature.chat.model.ReplyPreviewUi
+import com.aether.feature.chat.model.TimelineItem
+import com.aether.feature.chat.sheets.AttachContent
+import com.aether.feature.chat.sheets.ChatSheet
+import com.aether.feature.chat.sheets.ChecklistComposerContent
+import com.aether.feature.chat.sheets.DateTimePicker
+import com.aether.feature.chat.sheets.DeleteContent
+import com.aether.feature.chat.sheets.EditHistoryContent
+import com.aether.feature.chat.sheets.EmojiPicker
+import com.aether.feature.chat.sheets.PollComposerContent
+import com.aether.feature.chat.sheets.ReactorsContent
+import com.aether.feature.chat.sheets.ReminderContent
+import com.aether.feature.chat.sheets.SendOptionsContent
+import com.aether.feature.chat.sheets.SheetTitle
+import com.aether.feature.chat.sheets.VotersContent
+import com.aether.feature.chat.ui.ChatFormatters
+import com.aether.feature.chat.ui.rememberChatFormatters
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Sheets the conversation can show (one at a time). */
+sealed interface ConversationSheet {
+    data object None : ConversationSheet
+
+    data class ReactionPicker(val message: MessageUiModel) : ConversationSheet
+
+    data class Reactors(val message: MessageUiModel) : ConversationSheet
+
+    data class EditHistory(val message: MessageUiModel) : ConversationSheet
+
+    data class Voters(val message: MessageUiModel) : ConversationSheet
+
+    data class Remind(val message: MessageUiModel) : ConversationSheet
+
+    data class Delete(val ids: List<String>, val canRevoke: Boolean) : ConversationSheet
+
+    data object SendOptions : ConversationSheet
+
+    data object Schedule : ConversationSheet
+
+    data object Attach : ConversationSheet
+
+    data object Poll : ConversationSheet
+
+    data object Checklist : ConversationSheet
+}
+
+/** Everything the screen can ask for; built from the view models by [ConversationRoute], faked in UI tests. */
+@Suppress("LongParameterList")
+class ConversationActions(
+    val vm: ConversationCommands,
+    val onBack: () -> Unit,
+    val onNavigate: (AetherDestination) -> Unit,
+    val now: () -> Instant = Instant::now,
+)
+
+/** View-model surface used by the screen (the real [ConversationViewModel] implements it). */
+interface ConversationCommands {
+    fun onTextChange(text: String)
+    fun send(silent: Boolean = false, scheduleAt: Instant? = null, viewOnce: Boolean = false)
+    fun sendContent(content: OutgoingContent, silent: Boolean = false, scheduleAt: Instant? = null)
+    fun startReply(message: MessageUiModel)
+    fun cancelReply()
+    fun startEdit(message: MessageUiModel)
+    fun cancelEdit()
+    fun onRecording(active: Boolean, video: Boolean)
+    fun toggleReaction(message: MessageUiModel, emoji: String)
+    fun quickReact(message: MessageUiModel)
+    fun setQuickReaction(emoji: String)
+    fun insertEmoji(glyph: String)
+    fun loadEmojiCatalog()
+    fun reactorsOf(messageId: String): Flow<ImmutableList<ReactorUi>>
+    fun votersOf(messageId: String): Flow<ImmutableList<VoterUi>>
+    fun editHistory(messageId: String): Flow<ImmutableList<EditVersionUi>>
+    fun setStarred(ids: Collection<String>, starred: Boolean)
+    fun pin(message: MessageUiModel, pinned: Boolean)
+    fun unpin(messageId: String)
+    fun revoke(ids: Collection<String>)
+    fun deleteForMe(ids: Collection<String>)
+    fun retry(message: MessageUiModel)
+    fun remind(message: MessageUiModel, preset: ReminderPreset)
+    fun remindAt(message: MessageUiModel, at: Instant)
+    fun vote(message: MessageUiModel, options: Set<Int>)
+    fun closePoll(message: MessageUiModel)
+    fun addChecklistItem(message: MessageUiModel, text: String)
+    fun toggleChecklistItem(message: MessageUiModel, itemId: String, checked: Boolean)
+    fun removeChecklistItem(message: MessageUiModel, itemId: String)
+    fun openViewOnce(message: MessageUiModel)
+    fun closeViewOnce()
+    fun toggleSelection(id: String)
+    fun clearSelection()
+    fun forward(ids: Collection<String>)
+    fun copySelected(items: List<MessageUiModel>)
+    fun shareSelected(items: List<MessageUiModel>)
+    fun starSelected(items: List<MessageUiModel>)
+    fun onJumpTo(messageId: String)
+    fun loadAround(messageId: String)
+    fun resetAnchor()
+    fun onReadUpTo(newest: MessageUiModel?, visibleIncoming: List<MessageUiModel>)
+    fun openInfo()
+    fun openSafetyNumber()
+    fun startCall(video: Boolean)
+    fun openScheduled()
+    fun openThread(message: MessageUiModel)
+    fun openMedia(message: MessageUiModel)
+}
+
+@Composable
+fun ConversationRoute(
+    onNavigate: (AetherDestination) -> Unit,
+    onBack: () -> Unit,
+    viewModel: ConversationViewModel = hiltViewModel(),
+    media: ChatMediaViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val items = viewModel.timeline.collectAsLazyPagingItems()
+    val catalog by viewModel.emojiCatalogState.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    var toast by remember { mutableStateOf<Int?>(null) }
+    val shareTitle = stringResource(R.string.chat_share_title)
+    LaunchedEffect(viewModel) {
+        viewModel.effect.collect { effect ->
+            when (effect) {
+                is ConversationEffect.Navigate -> onNavigate(effect.destination)
+                is ConversationEffect.ShowMessage -> toast = effect.text
+                is ConversationEffect.CopyText -> {
+                    clipboard.setText(AnnotatedString(effect.text))
+                    toast = R.string.chat_copied
+                }
+                is ConversationEffect.ShareText -> context.startActivity(
+                    Intent.createChooser(
+                        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, effect.text),
+                        shareTitle,
+                    ),
+                )
+                is ConversationEffect.ScrollToMessage -> scrollToMessage(listState, items, effect.messageId, viewModel::loadAround)
+                ConversationEffect.MessageSent -> listState.animateScrollToItem(0)
+            }
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalChatMediaHost provides media) {
+        ConversationScreen(
+            state = state,
+            items = items,
+            emojiCatalog = catalog,
+            actions = ConversationActions(viewModel, onBack, onNavigate),
+            listState = listState,
+            toast = toast,
+            onToastShown = { toast = null },
+            voiceBar = { onClose ->
+                VoiceRecorderBar(
+                    controller = media.recorder,
+                    onSend = { note ->
+                        media.sendVoiceNote(note, viewModel.takeReplyForSend())
+                        onClose()
+                    },
+                )
+            },
+        )
+    }
+}
+
+/** Scrolls to a loaded message; otherwise re-anchors the pager once and waits for the row to arrive. */
+private suspend fun scrollToMessage(
+    listState: LazyListState,
+    items: LazyPagingItems<TimelineItem>,
+    id: String,
+    loadAround: (String) -> Unit,
+) {
+    val index = TimelineMath.indexOfMessage(items.itemSnapshotList, id)
+    if (index >= 0) {
+        listState.animateScrollToItem(index)
+        return
+    }
+    val arrived = withTimeoutOrNull(JUMP_WAIT_MILLIS) {
+        snapshotFlow { TimelineMath.indexOfMessage(items.itemSnapshotList, id) }.filter { it >= 0 }.first()
+    }
+    if (arrived != null) listState.scrollToItem(arrived) else loadAround(id)
+}
+
+/**
+ * Phase 089 — conversation shell: chat wallpaper, frosted header, pinned banner, reverse timeline with day/unread
+ * dividers and a floating date pill while scrolling, jump-to-bottom FAB with unread badge, composer dock, long-press
+ * overlay, selection bar and every sheet. Stateless apart from transient UI state; all writes go to [actions].
+ */
+@Composable
+@Suppress("LongMethod", "CyclomaticComplexMethod")
+fun ConversationScreen(
+    state: ConversationUiState,
+    items: LazyPagingItems<TimelineItem>,
+    emojiCatalog: EmojiCatalog?,
+    actions: ConversationActions,
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
+    toast: Int? = null,
+    onToastShown: () -> Unit = {},
+    voiceBar: (@Composable (onClose: () -> Unit) -> Unit)? = null,
+) {
+    val vm = actions.vm
+    val formatters = rememberChatFormatters()
+    val scope = rememberCoroutineScope()
+    val haptics = AetherTheme.haptics
+    var overlay by remember { mutableStateOf<Pair<MessageUiModel, Rect>?>(null) }
+    var sheet by remember { mutableStateOf<ConversationSheet>(ConversationSheet.None) }
+    var drawer by remember { mutableStateOf(ComposerDrawer.NONE) }
+    var recordMode by remember { mutableStateOf(RecordMode.VOICE) }
+    var recordingVoice by remember { mutableStateOf(false) }
+    val header = state.header
+    val isGroup = header?.isGroup == true
+    val you = stringResource(R.string.chat_you)
+    val replyAuthor: (ReplyPreviewUi) -> String = { reply -> if (reply.isOwn) you else authorName(items, reply.authorId) }
+    val uriHandler = LocalUriHandler.current
+    val mediaHost = LocalChatMediaHost.current
+
+    InitialUnreadScroll(items, listState)
+    ReadMarking(items, listState, vm)
+
+    val contentActions = remember(vm, mediaHost) {
+        MessageContentActions(
+            onVote = vm::vote,
+            onClosePoll = vm::closePoll,
+            onShowVoters = { sheet = ConversationSheet.Voters(it) },
+            onChecklistToggle = vm::toggleChecklistItem,
+            onChecklistAdd = vm::addChecklistItem,
+            onChecklistRemove = vm::removeChecklistItem,
+            onOpenMedia = { message, _ -> vm.openMedia(message) },
+            onOpenViewOnce = vm::openViewOnce,
+            onOpenLocation = { uriHandler.openUri("geo:${it.latitude},${it.longitude}") },
+            onOpenContact = { contact -> contact.aetherUserId?.let { actions.onNavigate(AetherDestination.ContactInfo(it)) } },
+            onOpenLink = { uriHandler.openUri(it) },
+            onPlayVoice = { message -> mediaHost?.playVoice(message, voiceRun(message, items.itemSnapshotList)) },
+        )
+    }
+    val rowCallbacks = MessageRowCallbacks(
+        onTap = { if (state.isSelecting) vm.toggleSelection(it.id) },
+        onDoubleTap = {
+            haptics.onReactionPop()
+            vm.quickReact(it)
+        },
+        onLongPress = { message, bounds ->
+            if (state.isSelecting) vm.toggleSelection(message.id) else overlay = message to bounds
+        },
+        onSwipeReply = vm::startReply,
+        onQuoteClick = vm::onJumpTo,
+        onToggleReaction = vm::toggleReaction,
+        onShowReactors = { sheet = ConversationSheet.Reactors(it) },
+        onRetry = vm::retry,
+        onOpenThread = vm::openThread,
+        replyAuthor = replyAuthor,
+        content = contentActions,
+    )
+
+    AetherScaffold(
+        modifier = modifier.testTag("conversation"),
+        background = { AetherChatWallpaper() },
+        topBar = {
+            Column {
+                if (state.isSelecting) {
+                    SelectionBar(state, items, vm, onDelete = { ids, canRevoke -> sheet = ConversationSheet.Delete(ids, canRevoke) })
+                } else if (header != null) {
+                    ConversationHeader(
+                        header = header,
+                        formatters = formatters,
+                        onBack = actions.onBack,
+                        onOpenInfo = vm::openInfo,
+                        onVerify = vm::openSafetyNumber,
+                        onCall = vm::startCall,
+                    )
+                }
+                PinnedBanner(state.pinned, onJump = vm::onJumpTo, onUnpin = vm::unpin)
+                OfflinePill(state.isOffline)
+            }
+        },
+        bottomBar = {
+            if (recordingVoice && voiceBar != null) {
+                Box(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                    voiceBar {
+                        recordingVoice = false
+                        vm.onRecording(active = false, video = false)
+                    }
+                }
+            } else if (!state.isSelecting) {
+                ComposerDock(
+                    state = state.composer,
+                    recordMode = recordMode,
+                    drawer = drawer,
+                    replyAuthor = state.composer.replyTo?.let(replyAuthor),
+                    callbacks = ComposerCallbacks(
+                        onTextChange = vm::onTextChange,
+                        onSend = { vm.send() },
+                        onSendOptions = { sheet = ConversationSheet.SendOptions },
+                        onCancelReply = vm::cancelReply,
+                        onCancelEdit = vm::cancelEdit,
+                        onAttach = { sheet = ConversationSheet.Attach },
+                        onRecord = { mode ->
+                            if (mode == RecordMode.VOICE) {
+                                if (voiceBar != null) {
+                                    recordingVoice = true
+                                    vm.onRecording(active = true, video = false)
+                                }
+                            } else {
+                                actions.onNavigate(AetherDestination.Camera(header?.chatId, videoCircle = true))
+                            }
+                        },
+                        onToggleRecordMode = {
+                            recordMode = if (recordMode == RecordMode.VOICE) RecordMode.VIDEO_CIRCLE else RecordMode.VOICE
+                        },
+                        onOpenScheduled = vm::openScheduled,
+                        onToggleDrawer = {
+                            drawer = if (drawer == ComposerDrawer.NONE) ComposerDrawer.EMOJI else ComposerDrawer.NONE
+                            if (drawer == ComposerDrawer.EMOJI) vm.loadEmojiCatalog()
+                        },
+                    ),
+                    drawerContent = {
+                        AetherGlassSurface(Modifier.fillMaxSize(), shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)) {
+                            EmojiPicker(emojiCatalog, state.recentEmoji, onPick = vm::insertEmoji)
+                        }
+                    },
+                )
+            }
+        },
+        overlay = {
+            Overlays(
+                state,
+                overlay,
+                sheet,
+                formatters,
+                rowCallbacks,
+                actions,
+                emojiCatalog,
+                onOverlay = { overlay = it },
+                onSheet = { sheet = it },
+            )
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize()) {
+            Timeline(items, state, isGroup, formatters, rowCallbacks, listState, padding)
+            DatePill(items, listState, formatters, Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()))
+            val showFab by remember { derivedStateOf { TimelineMath.showJumpFab(listState.firstVisibleItemIndex) } }
+            JumpToBottomFab(
+                visible = showFab,
+                unread = state.unreadCount,
+                onClick = {
+                    vm.resetAnchor()
+                    scope.launch { listState.animateScrollToItem(0) }
+                },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = padding.calculateBottomPadding() + 8.dp),
+            )
+            Toast(toast, onToastShown, Modifier.align(Alignment.BottomCenter).padding(bottom = padding.calculateBottomPadding() + 12.dp))
+        }
+    }
+    state.viewOnce?.let { ViewOnceViewer(it, onClose = vm::closeViewOnce) }
+}
+
+@Composable
+private fun Timeline(
+    items: LazyPagingItems<TimelineItem>,
+    state: ConversationUiState,
+    isGroup: Boolean,
+    formatters: ChatFormatters,
+    callbacks: MessageRowCallbacks,
+    listState: LazyListState,
+    padding: PaddingValues,
+) {
+    LazyColumn(
+        state = listState,
+        reverseLayout = true,
+        contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 8.dp),
+        modifier = Modifier.fillMaxSize().testTag("timeline"),
+    ) {
+        items(
+            count = items.itemCount,
+            key = items.itemKey { it.key },
+            contentType = items.itemContentType { it::class.simpleName },
+        ) { index ->
+            when (val item = items[index]) {
+                is TimelineItem.Message -> {
+                    val message = item.message
+                    val position = TimelineMath.clusterPosition(items.peekOrNull(index - 1), message, items.peekOrNull(index + 1))
+                    MessageRow(
+                        message = message,
+                        state = MessageRowState(
+                            position = position,
+                            showSender = TimelineMath.showsSender(isGroup, message, position),
+                            highlighted = state.highlightedMessageId == message.id,
+                            selecting = state.isSelecting,
+                            selected = message.id in state.selection,
+                            threadParticipants = state.threadParticipants[message.id] ?: persistentListOf(),
+                        ),
+                        formatters = formatters,
+                        callbacks = callbacks,
+                        modifier = Modifier.padding(vertical = if (position.joinsPrevious) 1.dp else 3.dp),
+                    )
+                }
+                is TimelineItem.DayDivider -> DayDividerRow(formatters.day(item.epochDay))
+                is TimelineItem.UnreadDivider -> UnreadDividerRow(item.count)
+                null -> Box(Modifier.fillMaxWidth().padding(vertical = 24.dp))
+            }
+        }
+    }
+}
+
+private fun LazyPagingItems<TimelineItem>.peekOrNull(index: Int): TimelineItem? = if (index in 0 until itemCount) peek(index) else null
+
+private fun authorName(items: LazyPagingItems<TimelineItem>, userId: String?): String {
+    if (userId == null) return ""
+    return items.itemSnapshotList.firstNotNullOfOrNull { row ->
+        (row as? TimelineItem.Message)?.message?.takeIf { it.senderId == userId }?.senderName
+    }
+        ?: userId.take(SHORT_ID)
+}
+
+/** [message] plus the voice notes that directly follow it (newer rows, oldest first) play as one run. */
+internal fun voiceRun(message: MessageUiModel, snapshot: List<TimelineItem?>): List<MessageUiModel> {
+    val start = TimelineMath.indexOfMessage(snapshot, message.id)
+    if (start < 0) return listOf(message)
+    val run = mutableListOf(message)
+    var i = start - 1
+    while (i >= 0) {
+        val next = (snapshot[i] as? TimelineItem.Message)?.message ?: break
+        if (next.kind != message.kind || next.isRevoked) break
+        run += next
+        i--
+    }
+    return run
+}
+
+@Composable
+private fun InitialUnreadScroll(items: LazyPagingItems<TimelineItem>, listState: LazyListState) {
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (done) return@LaunchedEffect
+        val index = withTimeoutOrNull(UNREAD_WAIT_MILLIS) {
+            snapshotFlow { TimelineMath.indexOfUnreadDivider(items.itemSnapshotList) }.filter { it >= 0 }.first()
+        }
+        if (index != null && index > TimelineMath.LIVE_EDGE_ROWS) listState.scrollToItem(index)
+        done = true
+    }
+}
+
+@Composable
+private fun ReadMarking(items: LazyPagingItems<TimelineItem>, listState: LazyListState, vm: ConversationCommands) {
+    LaunchedEffect(items, listState) {
+        snapshotFlow {
+            if (listState.firstVisibleItemIndex > TimelineMath.LIVE_EDGE_ROWS || items.itemCount == 0) {
+                null
+            } else {
+                val visible = listState.layoutInfo.visibleItemsInfo.map { it.index }
+                val range = (visible.minOrNull() ?: 0)..(visible.maxOrNull() ?: 0)
+                TimelineMath.readCandidates(items.itemSnapshotList, range)
+            }
+        }
+            .distinctUntilChanged { a, b -> a?.first?.id == b?.first?.id && a?.second?.size == b?.second?.size }
+            .collect { candidates -> candidates?.let { (newest, incoming) -> vm.onReadUpTo(newest, incoming) } }
+    }
+}
+
+@Composable
+private fun DatePill(items: LazyPagingItems<TimelineItem>, listState: LazyListState, formatters: ChatFormatters, modifier: Modifier) {
+    val zone = remember { ZoneId.systemDefault() }
+    val day by remember {
+        derivedStateOf {
+            val top = listState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } ?: -1
+            TimelineMath.pillDay(items.itemSnapshotList, top, zone)
+        }
+    }
+    AnimatedVisibility(
+        listState.isScrollInProgress && day != null,
+        modifier = modifier.padding(top = 8.dp),
+        enter = fadeIn(),
+        exit = fadeOut(),
+    ) {
+        day?.let { DayChip(formatters.day(it), Modifier.testTag("date-pill")) }
+    }
+}
+
+@Composable
+private fun OfflinePill(offline: Boolean) {
+    AnimatedVisibility(offline, enter = fadeIn(), exit = fadeOut()) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            DayChip(stringResource(R.string.chat_offline_banner), Modifier.testTag("offline-pill"))
+        }
+    }
+}
+
+@Composable
+private fun Toast(text: Int?, onShown: () -> Unit, modifier: Modifier) {
+    LaunchedEffect(text) {
+        if (text != null) {
+            kotlinx.coroutines.delay(TOAST_MILLIS)
+            onShown()
+        }
+    }
+    AnimatedVisibility(text != null, modifier = modifier, enter = fadeIn(), exit = fadeOut()) {
+        text?.let { DayChip(stringResource(it), Modifier.testTag("toast")) }
+    }
+}
+
+@Composable
+private fun SelectionBar(
+    state: ConversationUiState,
+    items: LazyPagingItems<TimelineItem>,
+    vm: ConversationCommands,
+    onDelete: (List<String>, Boolean) -> Unit,
+) {
+    val selected = items.itemSnapshotList.mapNotNull { (it as? TimelineItem.Message)?.message }.filter { it.id in state.selection }
+    val loaded = items.itemSnapshotList.mapNotNull { (it as? TimelineItem.Message)?.message }
+    val caps = MessageActions.selection(selected)
+    val colors = AetherTheme.colors
+    AetherGlassSurface(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(4.dp).testTag("selection-bar"), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = vm::clearSelection) {
+                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.chat_clear_selection), tint = colors.ink)
+            }
+            Text(
+                pluralStringResource(R.plurals.chat_selected, state.selection.size, state.selection.size),
+                style = AetherTheme.typography.titleSmall,
+                color = colors.ink,
+                modifier = Modifier.weight(1f),
+            )
+            if (caps.canForward) {
+                IconButton(onClick = { vm.forward(state.selection) }, modifier = Modifier.testTag("selection-forward")) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.Forward,
+                        contentDescription = stringResource(R.string.chat_action_forward),
+                        tint = colors.ink,
+                    )
+                }
+            }
+            IconButton(onClick = { vm.starSelected(loaded) }, modifier = Modifier.testTag("selection-star")) {
+                Icon(
+                    Icons.Rounded.Star,
+                    contentDescription = stringResource(if (caps.allStarred) R.string.chat_action_unstar else R.string.chat_action_star),
+                    tint = colors.ink,
+                )
+            }
+            if (caps.canCopy) {
+                IconButton(onClick = { vm.copySelected(loaded) }, modifier = Modifier.testTag("selection-copy")) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.chat_action_copy), tint = colors.ink)
+                }
+                IconButton(onClick = { vm.shareSelected(loaded) }, modifier = Modifier.testTag("selection-share")) {
+                    Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.chat_action_share), tint = colors.ink)
+                }
+            }
+            IconButton(onClick = { onDelete(state.selection.toList(), caps.canRevoke) }, modifier = Modifier.testTag("selection-delete")) {
+                Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.chat_action_delete), tint = colors.error)
+            }
+        }
+    }
+}
+
+@Composable
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
+private fun Overlays(
+    state: ConversationUiState,
+    overlay: Pair<MessageUiModel, Rect>?,
+    sheet: ConversationSheet,
+    formatters: ChatFormatters,
+    callbacks: MessageRowCallbacks,
+    actions: ConversationActions,
+    emojiCatalog: EmojiCatalog?,
+    onOverlay: (Pair<MessageUiModel, Rect>?) -> Unit,
+    onSheet: (ConversationSheet) -> Unit,
+) {
+    val vm = actions.vm
+    val target = overlay?.first
+    val isPinned = target != null && state.pinned.any { it.messageId == target.id }
+    val menu = target?.let { MessageActions.forMessage(it, isPinned) }.orEmpty()
+    val menuActions = menu.map { MessageAction(it.name, stringResource(it.label), it.icon, it.destructive) }.toImmutableList()
+    val dismiss = { onOverlay(null) }
+    AetherMessageActionOverlay(
+        visible = target != null,
+        anchorBounds = overlay?.second ?: Rect.Zero,
+        isOutgoing = target?.isOutgoing == true,
+        reactions = if (target?.isRevoked == false) state.quickBar else persistentListOf(),
+        actions = menuActions,
+        onReaction = { emoji -> target?.let { vm.toggleReaction(it, emoji) }; dismiss() },
+        onAction = { action ->
+            dismiss()
+            if (target != null) {
+                when (MessageActionId.valueOf(action.id)) {
+                    MessageActionId.MORE_REACTIONS -> {
+                        vm.loadEmojiCatalog()
+                        onSheet(ConversationSheet.ReactionPicker(target))
+                    }
+                    MessageActionId.REPLY -> vm.startReply(target)
+                    MessageActionId.THREAD -> vm.openThread(target)
+                    MessageActionId.FORWARD -> vm.forward(listOf(target.id))
+                    MessageActionId.COPY -> {
+                        vm.toggleSelection(target.id)
+                        vm.copySelected(listOf(target))
+                    }
+                    MessageActionId.EDIT -> vm.startEdit(target)
+                    MessageActionId.HISTORY -> onSheet(ConversationSheet.EditHistory(target))
+                    MessageActionId.STAR -> vm.setStarred(listOf(target.id), true)
+                    MessageActionId.UNSTAR -> vm.setStarred(listOf(target.id), false)
+                    MessageActionId.PIN -> vm.pin(target, true)
+                    MessageActionId.UNPIN -> vm.pin(target, false)
+                    MessageActionId.REMIND -> onSheet(ConversationSheet.Remind(target))
+                    MessageActionId.RETRY -> vm.retry(target)
+                    MessageActionId.SELECT -> vm.toggleSelection(target.id)
+                    MessageActionId.DELETE -> onSheet(ConversationSheet.Delete(listOf(target.id), MessageActions.canRevoke(listOf(target))))
+                }
+            }
+        },
+        onDismiss = dismiss,
+        selectedReaction = target?.reactions?.firstOrNull { it.includesSelf }?.emoji,
+    ) {
+        target?.let { MessageBubblePreview(it, formatters, callbacks) }
+    }
+
+    val close = { onSheet(ConversationSheet.None) }
+    ChatSheet(visible = sheet != ConversationSheet.None, onDismiss = close, detent = sheet.detent()) {
+        when (sheet) {
+            ConversationSheet.None -> Unit
+            is ConversationSheet.ReactionPicker -> EmojiPicker(
+                catalog = emojiCatalog,
+                recents = state.recentEmoji,
+                onPick = { emoji ->
+                    vm.toggleReaction(sheet.message, emoji)
+                    close()
+                },
+                onLongPick = vm::setQuickReaction,
+                modifier = Modifier.testTag("reaction-picker"),
+            )
+            is ConversationSheet.Reactors -> {
+                val reactors by remember(sheet) { vm.reactorsOf(sheet.message.id) }.collectAsState(persistentListOf())
+                ReactorsContent(reactors) { emoji ->
+                    vm.toggleReaction(sheet.message, emoji)
+                    close()
+                }
+            }
+            is ConversationSheet.EditHistory -> {
+                val versions by remember(sheet) { vm.editHistory(sheet.message.id) }.collectAsState(persistentListOf())
+                EditHistoryContent(sheet.message.body.orEmpty(), versions, formatters)
+            }
+            is ConversationSheet.Voters -> {
+                val voters by remember(sheet) { vm.votersOf(sheet.message.id) }.collectAsState(persistentListOf())
+                sheet.message.poll?.let { VotersContent(it, voters) }
+            }
+            is ConversationSheet.Remind -> ReminderContent(
+                now = actions.now,
+                onPreset = {
+                    vm.remind(sheet.message, it)
+                    close()
+                },
+                onCustom = {
+                    vm.remindAt(sheet.message, it)
+                    close()
+                },
+            )
+            is ConversationSheet.Delete -> DeleteContent(
+                canRevoke = sheet.canRevoke,
+                onDeleteForMe = {
+                    vm.deleteForMe(sheet.ids)
+                    close()
+                },
+                onDeleteForEveryone = {
+                    vm.revoke(sheet.ids)
+                    close()
+                },
+            )
+            ConversationSheet.SendOptions -> SendOptionsContent(
+                onSilent = {
+                    vm.send(silent = true)
+                    close()
+                },
+                onSchedule = { onSheet(ConversationSheet.Schedule) },
+                onViewOnce = {
+                    vm.send(viewOnce = true)
+                    close()
+                },
+            )
+            ConversationSheet.Schedule -> {
+                SheetTitle(stringResource(R.string.chat_schedule_send))
+                DateTimePicker(stringResource(R.string.chat_scheduled_save), actions.now, onConfirm = { at ->
+                    vm.send(scheduleAt = at)
+                    close()
+                })
+            }
+            ConversationSheet.Attach -> AttachContent(
+                onCamera = {
+                    close()
+                    actions.onNavigate(AetherDestination.Camera(state.header?.chatId))
+                },
+                onPoll = { onSheet(ConversationSheet.Poll) },
+                onChecklist = { onSheet(ConversationSheet.Checklist) },
+            )
+            ConversationSheet.Poll -> PollComposerContent { poll ->
+                vm.sendContent(poll)
+                close()
+            }
+            ConversationSheet.Checklist -> ChecklistComposerContent { checklist ->
+                vm.sendContent(checklist)
+                close()
+            }
+        }
+    }
+}
+
+private fun ConversationSheet.detent(): SheetDetent = when (this) {
+    is ConversationSheet.ReactionPicker,
+    ConversationSheet.Poll,
+    ConversationSheet.Checklist,
+    ConversationSheet.Schedule,
+    -> SheetDetent.Expanded
+    else -> SheetDetent.Half
+}
+
+private const val JUMP_WAIT_MILLIS = 1_500L
+private const val UNREAD_WAIT_MILLIS = 2_000L
+private const val TOAST_MILLIS = 2_000L
+private const val SHORT_ID = 8

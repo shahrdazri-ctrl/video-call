@@ -1,0 +1,219 @@
+package com.aether.core.sync.chat
+
+import com.aether.core.common.id.Ulid
+import com.aether.core.database.entity.AttachmentEntity
+import com.aether.core.database.entity.ContactCardEntity
+import com.aether.core.database.entity.MessageEntity
+import com.aether.core.database.entity.MessageLocationEntity
+import com.aether.core.database.model.AttachmentKind
+import com.aether.core.database.model.MessageType
+import com.aether.core.proto.WireIds.toByteString
+import com.aether.core.proto.wire.ChecklistOp
+import com.aether.core.proto.wire.Content
+import com.aether.core.proto.wire.MediaAttachment
+import com.aether.core.proto.wire.checklistOp
+import com.aether.core.proto.wire.contactCard
+import com.aether.core.proto.wire.content
+import com.aether.core.proto.wire.location
+import com.aether.core.proto.wire.mediaAttachment
+import com.aether.core.proto.wire.poll
+import com.aether.core.proto.wire.pollVote
+import com.aether.core.proto.wire.reply
+import com.google.protobuf.ByteString
+import kotlin.math.roundToInt
+
+/**
+ * Builds the end-to-end encrypted `Content` protobuf for every outgoing chat operation. Pure (no I/O) so the
+ * exact wire shape is unit-tested; the outbox seals the bytes at send time.
+ */
+object ChatContentCodec {
+    /** Reply strips carry at most this many characters of the quoted text (proto contract). */
+    const val MAX_QUOTE_CHARS = 120
+
+    /** Forward counter at which the "Forwarded many times" label applies. */
+    const val FREQUENT_FORWARD_THRESHOLD = 5
+    private const val E7 = 10_000_000.0
+
+    /** Content for a new message row (text, media, location, contact, poll or checklist header). */
+    fun message(
+        message: MessageEntity,
+        replyTo: MessageEntity? = null,
+        attachments: List<AttachmentEntity> = emptyList(),
+        location: MessageLocationEntity? = null,
+        contactCards: List<ContactCardEntity> = emptyList(),
+        poll: OutgoingPoll? = null,
+    ): ByteArray = content {
+        message.body?.let { text = it }
+        if (replyTo != null) {
+            reply = reply {
+                messageId = replyTo.id.toByteString()
+                replyTo.senderUserId?.let { sender -> Ulid.parseOrNull(sender)?.let { author = it.toByteString() } }
+                quote = replyTo.body.orEmpty().take(MAX_QUOTE_CHARS)
+            }
+        }
+        attachments.sortedBy { it.position }.forEach { this.attachments += it.toWire(if (attachments.size == 1) message.body else null) }
+        location?.let { loc ->
+            this.location = location {
+                latE7 = (loc.latitude * E7).roundToInt()
+                lonE7 = (loc.longitude * E7).roundToInt()
+                loc.accuracyMeters?.let { accuracyM = it.roundToInt().coerceAtLeast(0) }
+                loc.label?.let { name = it }
+                loc.address?.let { address = it }
+                live = loc.isLive
+                loc.liveUntil?.let { liveUntil = it.toEpochMilli() }
+            }
+        }
+        contactCards.firstOrNull()?.let { card ->
+            contact = contactCard {
+                displayName = card.displayName
+                phoneNumbers += VCard.phoneNumbers(card.vcard)
+                emails += VCard.emails(card.vcard)
+                card.aetherUserId?.let { id -> Ulid.parseOrNull(id)?.let { userId = it.toByteString() } }
+            }
+        }
+        poll?.let { p ->
+            this.poll = poll {
+                pollId = p.pollId.toByteString()
+                question = p.question
+                options += p.options
+                multipleChoice = p.multipleChoice
+                anonymous = p.anonymous
+                p.closesAtMillis?.let { closesAt = it }
+                p.correctOptionIndex?.let { quizAnswer = it + 1 }
+                p.explanation?.let { explanation = it }
+            }
+        }
+        if (message.type == MessageType.CHECKLIST) {
+            checklist = checklistOp {
+                checklistId = message.id.toByteString()
+                op = ChecklistOp.Op.CREATE
+                title = message.body.orEmpty()
+            }
+        }
+        message.expireTimerSeconds?.let { expireTimerS = it.toInt() }
+        flags = flagsOf(message)
+        message.threadRootId?.let { threadRoot = it.toByteString() }
+        sentAt = message.timestamp.toEpochMilli()
+        message.scheduledAt?.let { scheduledFor = it.toEpochMilli() }
+    }.toByteArray()
+
+    /** Content-level flag bits (`Content.Flag`). */
+    fun flagsOf(message: MessageEntity): Int {
+        var flags = 0
+        if (message.isViewOnce) flags = flags or Content.Flag.VIEW_ONCE_VALUE
+        if (message.forwardCount > 0) flags = flags or Content.Flag.FORWARDED_VALUE
+        if (message.forwardCount >= FREQUENT_FORWARD_THRESHOLD) flags = flags or Content.Flag.FREQUENTLY_FORWARDED_VALUE
+        if (message.isSilent) flags = flags or Content.Flag.SILENT_CONTENT_VALUE
+        return flags
+    }
+
+    /** A whole-ballot poll vote (empty = retract). */
+    fun vote(pollId: Ulid, options: Set<Int>): ByteArray = content {
+        pollVote = pollVote {
+            this.pollId = pollId.toByteString()
+            optionIndexes += options.sorted()
+        }
+    }.toByteArray()
+
+    /** One checklist CRDT operation; [itemId] is the 32-bit wire item id. */
+    fun checklist(checklistMessageId: Ulid, op: ChecklistOp.Op, itemId: Int, text: String = "", lamport: Long = 0): ByteArray = content {
+        checklist = checklistOp {
+            checklistId = checklistMessageId.toByteString()
+            this.op = op
+            this.itemId = itemId
+            this.text = text
+            this.lamport = lamport
+        }
+    }.toByteArray()
+
+    fun attachmentKind(kind: AttachmentKind): MediaAttachment.Kind = when (kind) {
+        AttachmentKind.IMAGE -> MediaAttachment.Kind.IMAGE
+        AttachmentKind.VIDEO -> MediaAttachment.Kind.VIDEO
+        AttachmentKind.VOICE_NOTE -> MediaAttachment.Kind.VOICE_NOTE
+        AttachmentKind.VIDEO_CIRCLE -> MediaAttachment.Kind.VIDEO_CIRCLE
+        AttachmentKind.AUDIO -> MediaAttachment.Kind.AUDIO
+        AttachmentKind.STICKER -> MediaAttachment.Kind.STICKER
+        AttachmentKind.GIF -> MediaAttachment.Kind.GIF
+        AttachmentKind.DOCUMENT, AttachmentKind.UNKNOWN -> MediaAttachment.Kind.FILE
+    }
+
+    /** Message type implied by an attachment set (albums for 2+ visual items). */
+    fun messageTypeFor(attachments: List<AttachmentEntity>): MessageType {
+        if (attachments.size > 1) return MessageType.ALBUM
+        return when (attachments.firstOrNull()?.kind) {
+            AttachmentKind.IMAGE -> MessageType.IMAGE
+            AttachmentKind.VIDEO -> MessageType.VIDEO
+            AttachmentKind.VOICE_NOTE, AttachmentKind.AUDIO -> MessageType.VOICE_NOTE
+            AttachmentKind.VIDEO_CIRCLE -> MessageType.VIDEO_CIRCLE
+            AttachmentKind.STICKER -> MessageType.STICKER
+            AttachmentKind.GIF -> MessageType.GIF
+            AttachmentKind.DOCUMENT, AttachmentKind.UNKNOWN -> MessageType.DOCUMENT
+            null -> MessageType.TEXT
+        }
+    }
+
+    private fun AttachmentEntity.toWire(captionText: String?): MediaAttachment {
+        val source = this
+        return mediaAttachment {
+            source.remoteId?.let { remote -> Ulid.parseOrNull(remote)?.let { mediaId = it.toByteString() } }
+            kind = attachmentKind(source.kind)
+            mime = source.mimeType
+            size = source.sizeBytes
+            source.mediaKey?.let { mediaKey = ByteString.copyFrom(it.toByteArray()) }
+            source.sha256?.let { sha256 = ByteString.copyFrom(it.toByteArray()) }
+            source.thumbHash?.let { thumbHash = ByteString.copyFrom(it.toByteArray()) }
+            source.width?.let { width = it }
+            source.height?.let { height = it }
+            source.durationMs?.let { durationMs = it.toInt() }
+            chunkCount = source.totalChunks
+            chunkSize = source.chunkSize
+            captionText?.let { caption = it }
+            source.fileName?.let { fileName = it }
+            source.waveform?.let { waveform = ByteString.copyFrom(it.toByteArray()) }
+        }
+    }
+}
+
+/** Poll definition carried by a POLL message's content. */
+data class OutgoingPoll(
+    val pollId: Ulid,
+    val question: String,
+    val options: List<String>,
+    val multipleChoice: Boolean,
+    val anonymous: Boolean,
+    val closesAtMillis: Long? = null,
+    /** Quiz mode: zero-based index of the correct option. */
+    val correctOptionIndex: Int? = null,
+    val explanation: String? = null,
+)
+
+/** Minimal vCard 3.0 reader/writer for shared contact cards (FN, TEL, EMAIL). */
+object VCard {
+    fun build(displayName: String, phones: List<String>, emails: List<String>): String = buildString {
+        append("BEGIN:VCARD\r\nVERSION:3.0\r\n")
+        append("FN:").append(escape(displayName)).append("\r\n")
+        phones.forEach { append("TEL:").append(escape(it)).append("\r\n") }
+        emails.forEach { append("EMAIL:").append(escape(it)).append("\r\n") }
+        append("END:VCARD\r\n")
+    }
+
+    fun phoneNumbers(vcard: String): List<String> = values(vcard, "TEL")
+
+    fun emails(vcard: String): List<String> = values(vcard, "EMAIL")
+
+    fun displayName(vcard: String): String? = values(vcard, "FN").firstOrNull()
+
+    private fun values(vcard: String, property: String): List<String> = vcard.lineSequence()
+        .map { it.trimEnd('\r') }
+        .filter { line ->
+            val name = line.substringBefore(':').substringBefore(';')
+            name.equals(property, ignoreCase = true) && line.contains(':')
+        }
+        .map { unescape(it.substringAfter(':')) }
+        .filter { it.isNotBlank() }
+        .toList()
+
+    private fun escape(value: String): String = value.replace("\\", "\\\\").replace("\n", "\\n").replace(",", "\\,").replace(";", "\\;")
+
+    private fun unescape(value: String): String = value.replace("\\n", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+}

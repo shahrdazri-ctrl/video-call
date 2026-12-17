@@ -26,6 +26,7 @@ dependencies {
     implementation(libs.playServices.nearby)
     implementation(libs.kotlinx.coroutines.playServices)
     implementation(libs.androidx.hilt.work)
+    implementation(libs.androidx.core.ktx)
     ksp(libs.androidx.hilt.compiler)
 
     testImplementation(libs.androidx.sqlite.framework)

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_reminder_title">Reminder about a message</string>
+    <string name="chat_reminder_generic">Tap to open the message</string>
+    <string name="chat_reminder_media">Tap to open the attachment</string>
+    <string name="chat_reminder_channel">Message reminders</string>
+    <string name="chat_reminder_channel_description">"Remind me" alerts you set on messages</string>
+</resources>

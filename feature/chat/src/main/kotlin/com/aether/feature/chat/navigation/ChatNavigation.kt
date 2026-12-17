@@ -1,0 +1,42 @@
+package com.aether.feature.chat.navigation
+
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.compose.composable
+import com.aether.core.common.navigation.AetherDestination
+import com.aether.core.common.navigation.AetherNavigator
+import com.aether.feature.chat.conversation.ConversationRoute
+import com.aether.feature.chat.forward.ForwardRoute
+import com.aether.feature.chat.info.ContactInfoRoute
+import com.aether.feature.chat.info.SafetyNumberRoute
+import com.aether.feature.chat.scheduled.ScheduledRoute
+import com.aether.feature.chat.starred.StarredRoute
+import com.aether.feature.chat.thread.ThreadRoute
+
+/**
+ * Registers every `:feature:chat` destination (Phases 089–109). `:app` calls this inside its `NavHost`; targets owned
+ * by other features (calls, camera, media viewer, group info, appearance and notification settings) are routed
+ * through [navigator].
+ */
+fun NavGraphBuilder.chatGraph(navigator: AetherNavigator) {
+    composable<AetherDestination.Chat> {
+        ConversationRoute(onNavigate = { navigator.navigate(it) }, onBack = navigator::back)
+    }
+    composable<AetherDestination.Thread> {
+        ThreadRoute(onBack = navigator::back)
+    }
+    composable<AetherDestination.Forward> {
+        ForwardRoute(onDone = navigator::back, onBack = navigator::back)
+    }
+    composable<AetherDestination.StarredMessages> {
+        StarredRoute(onNavigate = { navigator.navigate(it) }, onBack = navigator::back)
+    }
+    composable<AetherDestination.ScheduledMessages> {
+        ScheduledRoute(onBack = navigator::back)
+    }
+    composable<AetherDestination.ContactInfo> {
+        ContactInfoRoute(onNavigate = { navigator.navigate(it) }, onBack = navigator::back)
+    }
+    composable<AetherDestination.SafetyNumber> {
+        SafetyNumberRoute(onBack = navigator::back)
+    }
+}
