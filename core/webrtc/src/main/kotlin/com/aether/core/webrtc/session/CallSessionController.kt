@@ -25,8 +25,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -60,6 +63,17 @@ class CallSessionController(
         ),
     )
     val state: StateFlow<CallUiState> = _state.asStateFlow()
+
+    private val _appData = MutableSharedFlow<ByteArray>(extraBufferCapacity = APP_DATA_BUFFER)
+
+    /** Non-control data-channel messages (Watch-Together, Phase 159). */
+    val appData: SharedFlow<ByteArray> = _appData.asSharedFlow()
+
+    /** Sends an application message (> 2 bytes, own magic byte) over the E2EE data channel. */
+    fun sendAppData(bytes: ByteArray): Boolean {
+        require(bytes.size > 2) { "app messages must not look like control messages" }
+        return session?.sendData(bytes) ?: false
+    }
 
     private val _videoTracks = MutableStateFlow(CallVideoTracks())
     val videoTracks: StateFlow<CallVideoTracks> = _videoTracks.asStateFlow()
@@ -484,7 +498,8 @@ class CallSessionController(
             is PeerEvent.DataReceived -> when (val msg = CallControlMessage.decode(event.bytes)) {
                 is CallControlMessage.Muted -> _state.update { it.copy(remoteMuted = msg.muted) }
                 is CallControlMessage.CameraOn -> _state.update { it.copy(remoteVideoActive = msg.on && it.videoCall) }
-                is CallControlMessage.Held, null -> Unit
+                is CallControlMessage.Held -> Unit
+                null -> _appData.tryEmit(event.bytes)
             }
             PeerEvent.DataChannelOpen -> {
                 session?.sendData(CallControlMessage.Muted(state.value.micMuted).encode())
@@ -641,6 +656,7 @@ class CallSessionController(
 
     companion object {
         private const val TAG = "CallSession"
+        private const val APP_DATA_BUFFER = 32
 
         fun participantId(userId: ByteArray, deviceId: Int): String = "${userId.toHex()}:$deviceId"
     }
