@@ -446,4 +446,19 @@
     <string name="settings_language_name_ar">العربية</string>
     <string name="settings_language_name_hi">الهندية</string>
     <string name="settings_language_name_fr">الفرنسية</string>
+    <string name="settings_a11y_section_vision">الرؤية</string>
+    <string name="settings_a11y_vision_footer">تسهّل الحدود التمييز بين البطاقات والأزرار والمفاتيح لضعاف البصر وتحت أشعة الشمس الساطعة.</string>
+    <string name="settings_a11y_high_contrast">حدود عالية التباين</string>
+    <string name="settings_a11y_high_contrast_summary">رسم إطار واضح حول كل عنصر تحكم</string>
+    <string name="settings_a11y_section_motion">الحركة</string>
+    <string name="settings_a11y_reduce_motion">تقليل الحركة</string>
+    <string name="settings_a11y_reduce_motion_summary">استبدال الارتدادات والمنظور المتحرك والخلفيات المتحركة بتغييرات فورية</string>
+    <string name="settings_a11y_system_motion">رسوم النظام المتحركة</string>
+    <string name="settings_a11y_system_motion_off">متوقفة في إعدادات Android – الحركة مُقلَّلة بالفعل</string>
+    <string name="settings_a11y_section_interaction">التفاعل</string>
+    <string name="settings_a11y_interaction_footer">تُعلن قارئات الشاشة كل عنصر تحكم مع دوره وحالته. تتوفر إجراءات مخصصة على عناصر القوائم.</string>
+    <string name="settings_a11y_large_targets">مناطق لمس أكبر</string>
+    <string name="settings_a11y_large_targets_summary">تكبير الأزرار والصفوف من 48 dp إلى 56 dp</string>
+    <string name="settings_a11y_system">إعدادات تسهيل الاستخدام في Android</string>
+    <string name="settings_a11y_system_summary">TalkBack، حجم الخط، تصحيح الألوان</string>
 </resources>

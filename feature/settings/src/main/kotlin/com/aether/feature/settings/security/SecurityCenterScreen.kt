@@ -63,6 +63,7 @@ import com.aether.feature.settings.ui.SettingsSecondaryButton
 import com.aether.feature.settings.ui.SettingsSection
 import com.aether.feature.settings.ui.SettingsSwitchRow
 import com.aether.feature.settings.ui.SettingsTextField
+import com.aether.feature.settings.ui.settingsTouchTarget
 
 @Composable
 fun SecurityCenterRoute(onBack: () -> Unit, onManageDevices: () -> Unit, viewModel: SecurityViewModel = hiltViewModel()) {
@@ -327,7 +328,7 @@ private fun PasskeySection(state: SecurityUiState, actions: SecurityActions, con
                     Text(passkey.label, style = AetherTheme.typography.bodyEmphasis, color = AetherTheme.colors.ink)
                     Text(created, style = AetherTheme.typography.bodySmall, color = AetherTheme.colors.inkSecondary)
                 }
-                IconButton(onClick = { actions.onRemovePasskey(passkey.credentialId) }) {
+                IconButton(onClick = { actions.onRemovePasskey(passkey.credentialId) }, modifier = Modifier.settingsTouchTarget()) {
                     Icon(Icons.Filled.Delete, contentDescription = removeLabel, tint = AetherTheme.colors.error)
                 }
             }

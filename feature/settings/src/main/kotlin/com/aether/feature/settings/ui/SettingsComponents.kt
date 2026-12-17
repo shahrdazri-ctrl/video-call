@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -46,9 +47,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -62,12 +65,27 @@ import com.aether.feature.settings.R
 
 /** Accessibility visuals applied to every settings surface (Phase 177). */
 @Immutable
-data class SettingsVisuals(val highContrastOutlines: Boolean = false)
+data class SettingsVisuals(
+    val highContrastOutlines: Boolean = false,
+    /** Minimum interactive size; 48dp (Material / WCAG 2.5.5) or 56dp with "larger touch targets". */
+    val minTouchTarget: Dp = MinTouchTarget,
+)
 
 val LocalSettingsVisuals = staticCompositionLocalOf { SettingsVisuals() }
 
-/** Minimum interactive size (Material / WCAG 2.5.5 target size). */
+/** Default minimum interactive size (Material / WCAG 2.5.5 target size). */
 val MinTouchTarget: Dp = 48.dp
+
+/** Enforces the active minimum touch target in both dimensions. */
+@Composable
+fun Modifier.settingsTouchTarget(): Modifier {
+    val target = LocalSettingsVisuals.current.minTouchTarget
+    return sizeIn(minWidth = target, minHeight = target)
+}
+
+/** Row height: never below the comfortable 56dp list height nor the active touch target. */
+@Composable
+private fun rowMinHeight(): Dp = maxOf(RowMinHeight, LocalSettingsVisuals.current.minTouchTarget)
 
 private val SectionShape = RoundedCornerShape(24.dp)
 private val RowMinHeight = 56.dp
@@ -122,7 +140,7 @@ fun SettingsTopBar(title: String, onBack: (() -> Unit)?) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag(SettingsTestTags.BACK)) {
+                IconButton(onClick = onBack, modifier = Modifier.settingsTouchTarget().testTag(SettingsTestTags.BACK)) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.settings_navigate_back),
@@ -214,12 +232,14 @@ fun SettingsNavigationRow(
     iconTint: Color = AetherTheme.colors.accent,
     showChevron: Boolean = true,
     enabled: Boolean = true,
+    customActions: List<CustomAccessibilityAction> = emptyList(),
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = RowMinHeight)
+            .heightIn(min = rowMinHeight())
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .then(if (customActions.isEmpty()) Modifier else Modifier.semantics { this.customActions = customActions })
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -248,7 +268,7 @@ fun SettingsSwitchRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = RowMinHeight)
+            .heightIn(min = rowMinHeight())
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .semantics { stateDescription = state }
             .padding(horizontal = 16.dp),
@@ -282,7 +302,7 @@ fun SettingsRadioRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = RowMinHeight)
+            .heightIn(min = rowMinHeight())
             .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -324,7 +344,7 @@ fun SettingsSliderRow(
             colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = MinTouchTarget)
+                .settingsTouchTarget()
                 .semantics {
                     contentDescription = title
                     stateDescription = valueLabel
@@ -340,7 +360,7 @@ fun SettingsInfoRow(title: String, value: String, modifier: Modifier = Modifier,
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = RowMinHeight)
+            .heightIn(min = rowMinHeight())
             .clearAndSetSemantics { contentDescription = announcement }
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -357,7 +377,7 @@ fun SettingsPrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier 
     val shape = RoundedCornerShape(24.dp)
     Box(
         modifier = modifier
-            .heightIn(min = MinTouchTarget)
+            .settingsTouchTarget()
             .clip(shape)
             .background(if (enabled) colors.accent else colors.inkTertiary.copy(alpha = 0.3f))
             .then(if (LocalSettingsVisuals.current.highContrastOutlines) Modifier.border(2.dp, colors.ink, shape) else Modifier)
@@ -377,7 +397,7 @@ fun SettingsSecondaryButton(text: String, onClick: () -> Unit, modifier: Modifie
     val outline = settingsBorder()
     Box(
         modifier = modifier
-            .heightIn(min = MinTouchTarget)
+            .settingsTouchTarget()
             .clip(shape)
             .border(outline, shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)

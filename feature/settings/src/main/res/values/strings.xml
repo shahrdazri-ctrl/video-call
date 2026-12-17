@@ -426,4 +426,21 @@
     <string name="settings_language_name_ar">Arabic</string>
     <string name="settings_language_name_hi">Hindi</string>
     <string name="settings_language_name_fr">French</string>
+
+    <!-- Accessibility (phase 177) -->
+    <string name="settings_a11y_section_vision">Vision</string>
+    <string name="settings_a11y_vision_footer">Outlines make cards, buttons and switches easier to tell apart for low vision and in bright sunlight.</string>
+    <string name="settings_a11y_high_contrast">High-contrast outlines</string>
+    <string name="settings_a11y_high_contrast_summary">Draw a strong border around every control</string>
+    <string name="settings_a11y_section_motion">Motion</string>
+    <string name="settings_a11y_reduce_motion">Reduce motion</string>
+    <string name="settings_a11y_reduce_motion_summary">Replace springs, parallax and animated wallpapers with instant changes</string>
+    <string name="settings_a11y_system_motion">System animations</string>
+    <string name="settings_a11y_system_motion_off">Off in Android settings – motion is already reduced</string>
+    <string name="settings_a11y_section_interaction">Interaction</string>
+    <string name="settings_a11y_interaction_footer">Screen readers announce every control with its role and state. Custom actions are available on list items.</string>
+    <string name="settings_a11y_large_targets">Larger touch targets</string>
+    <string name="settings_a11y_large_targets_summary">Grow buttons and rows from 48 dp to 56 dp</string>
+    <string name="settings_a11y_system">Android accessibility settings</string>
+    <string name="settings_a11y_system_summary">TalkBack, font size, color correction</string>
 </resources>

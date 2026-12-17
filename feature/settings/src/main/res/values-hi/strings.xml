@@ -402,4 +402,19 @@
     <string name="settings_language_name_ar">अरबी</string>
     <string name="settings_language_name_hi">हिन्दी</string>
     <string name="settings_language_name_fr">फ़्रेंच</string>
+    <string name="settings_a11y_section_vision">दृष्टि</string>
+    <string name="settings_a11y_vision_footer">आउटलाइन से कम दृष्टि में या तेज़ धूप में कार्ड, बटन और स्विच पहचानना आसान होता है।</string>
+    <string name="settings_a11y_high_contrast">हाई-कंट्रास्ट आउटलाइन</string>
+    <string name="settings_a11y_high_contrast_summary">हर कंट्रोल के चारों ओर गहरी सीमा बनाएं</string>
+    <string name="settings_a11y_section_motion">मोशन</string>
+    <string name="settings_a11y_reduce_motion">मोशन कम करें</string>
+    <string name="settings_a11y_reduce_motion_summary">उछाल, पैरालैक्स और एनिमेटेड वॉलपेपर की जगह तुरंत बदलाव दिखाएं</string>
+    <string name="settings_a11y_system_motion">सिस्टम एनिमेशन</string>
+    <string name="settings_a11y_system_motion_off">Android सेटिंग में बंद – मोशन पहले से कम है</string>
+    <string name="settings_a11y_section_interaction">इंटरैक्शन</string>
+    <string name="settings_a11y_interaction_footer">स्क्रीन रीडर हर कंट्रोल को उसकी भूमिका और स्थिति के साथ पढ़ते हैं। सूची के आइटम पर कस्टम कार्रवाइयां उपलब्ध हैं।</string>
+    <string name="settings_a11y_large_targets">बड़े टच क्षेत्र</string>
+    <string name="settings_a11y_large_targets_summary">बटन और पंक्तियों को 48 dp से 56 dp तक बड़ा करें</string>
+    <string name="settings_a11y_system">Android सुलभता सेटिंग</string>
+    <string name="settings_a11y_system_summary">TalkBack, फ़ॉन्ट आकार, रंग सुधार</string>
 </resources>

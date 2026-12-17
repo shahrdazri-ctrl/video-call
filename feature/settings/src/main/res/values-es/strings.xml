@@ -413,4 +413,19 @@
     <string name="settings_language_name_ar">Árabe</string>
     <string name="settings_language_name_hi">Hindi</string>
     <string name="settings_language_name_fr">Francés</string>
+    <string name="settings_a11y_section_vision">Visión</string>
+    <string name="settings_a11y_vision_footer">Los contornos facilitan distinguir tarjetas, botones e interruptores con baja visión o a pleno sol.</string>
+    <string name="settings_a11y_high_contrast">Contornos de alto contraste</string>
+    <string name="settings_a11y_high_contrast_summary">Dibuja un borde marcado alrededor de cada control</string>
+    <string name="settings_a11y_section_motion">Movimiento</string>
+    <string name="settings_a11y_reduce_motion">Reducir movimiento</string>
+    <string name="settings_a11y_reduce_motion_summary">Sustituye rebotes, paralaje y fondos animados por cambios instantáneos</string>
+    <string name="settings_a11y_system_motion">Animaciones del sistema</string>
+    <string name="settings_a11y_system_motion_off">Desactivadas en los ajustes de Android: el movimiento ya está reducido</string>
+    <string name="settings_a11y_section_interaction">Interacción</string>
+    <string name="settings_a11y_interaction_footer">Los lectores de pantalla anuncian cada control con su función y su estado. Los elementos de las listas ofrecen acciones personalizadas.</string>
+    <string name="settings_a11y_large_targets">Áreas táctiles más grandes</string>
+    <string name="settings_a11y_large_targets_summary">Amplía botones y filas de 48 dp a 56 dp</string>
+    <string name="settings_a11y_system">Ajustes de accesibilidad de Android</string>
+    <string name="settings_a11y_system_summary">TalkBack, tamaño de fuente, corrección de color</string>
 </resources>

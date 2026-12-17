@@ -2,6 +2,8 @@ package com.aether.core.database.di
 
 import android.content.Context
 import com.aether.core.common.dispatchers.AetherDispatchers
+import com.aether.core.database.prefs.AccessibilityPreferences
+import com.aether.core.database.prefs.AccessibilityPreferencesRepository
 import com.aether.core.database.prefs.BackupPreferences
 import com.aether.core.database.prefs.BackupPreferencesRepository
 import com.aether.core.database.prefs.ChatAppearanceRepository
@@ -140,6 +142,22 @@ object PreferencesModule {
             scope = scope,
             tag = LanguagePreferencesRepository.TAG,
             sanitize = LanguagePreferencesRepository.sanitize,
+        ),
+    )
+
+    @Provides
+    @Singleton
+    fun provideAccessibilityPreferences(
+        @ApplicationContext context: Context,
+        @PreferencesScope scope: CoroutineScope,
+    ): AccessibilityPreferencesRepository = AccessibilityPreferencesRepository(
+        JsonPreferencesStore.create(
+            context = context,
+            fileName = AccessibilityPreferencesRepository.FILE_NAME,
+            serializer = AccessibilityPreferences.serializer(),
+            defaultValue = AccessibilityPreferencesRepository.DEFAULT,
+            scope = scope,
+            tag = AccessibilityPreferencesRepository.TAG,
         ),
     )
 }

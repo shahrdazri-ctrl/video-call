@@ -41,6 +41,7 @@ import com.aether.feature.settings.R
 import com.aether.feature.settings.ui.SettingsPrimaryButton
 import com.aether.feature.settings.ui.SettingsSecondaryButton
 import com.aether.feature.settings.ui.SettingsSliderRow
+import com.aether.feature.settings.ui.settingsTouchTarget
 import kotlin.math.roundToInt
 
 /** One buzz followed by a pause. */
@@ -178,7 +179,7 @@ private fun PulseEditor(index: Int, pulse: Pulse, isLast: Boolean, onChange: (Pu
                 color = AetherTheme.colors.ink,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onRemove) {
+            IconButton(onClick = onRemove, modifier = Modifier.settingsTouchTarget()) {
                 Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.settings_vibration_remove_pulse, index + 1))
             }
         }

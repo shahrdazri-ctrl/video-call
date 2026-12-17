@@ -53,6 +53,7 @@ import com.aether.feature.settings.ui.SettingsScreenScaffold
 import com.aether.feature.settings.ui.SettingsSecondaryButton
 import com.aether.feature.settings.ui.SettingsSection
 import com.aether.feature.settings.ui.SettingsSwitchRow
+import com.aether.feature.settings.ui.settingsTouchTarget
 
 @Composable
 fun BackupRoute(onBack: () -> Unit, viewModel: BackupViewModel = hiltViewModel()) {
@@ -190,7 +191,7 @@ private fun MessageBanner(message: BackupMessage, onDismiss: () -> Unit) {
             color = if (negative) AetherTheme.colors.error else AetherTheme.colors.online,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onDismiss) {
+        IconButton(onClick = onDismiss, modifier = Modifier.settingsTouchTarget()) {
             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.settings_action_dismiss))
         }
     }

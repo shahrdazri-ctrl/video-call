@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -153,6 +154,7 @@ fun NotificationStudioScreen(state: NotificationStudioUiState, onBack: () -> Uni
                 canAdd = state.chatOptions.isNotEmpty(),
                 onOpen = { openChat = it },
                 onAdd = { pickingChat = true },
+                onRemove = actions.onRemoveChat,
             )
         }
         item {
@@ -265,7 +267,14 @@ private fun DefaultsSection(title: String, tone: ToneUi, vibration: VibrationPat
 }
 
 @Composable
-private fun CustomChatsSection(chats: List<CustomChatUi>, canAdd: Boolean, onOpen: (String) -> Unit, onAdd: () -> Unit) {
+private fun CustomChatsSection(
+    chats: List<CustomChatUi>,
+    canAdd: Boolean,
+    onOpen: (String) -> Unit,
+    onAdd: () -> Unit,
+    onRemove: (String) -> Unit,
+) {
+    val removeLabel = stringResource(R.string.settings_notifications_remove_custom)
     SettingsSection(
         title = stringResource(R.string.settings_notifications_custom_chats),
         footer = stringResource(R.string.settings_notifications_custom_chats_footer),
@@ -281,6 +290,12 @@ private fun CustomChatsSection(chats: List<CustomChatUi>, canAdd: Boolean, onOpe
                 icon = Icons.Filled.Person,
                 onClick = { onOpen(chat.chatId) },
                 modifier = Modifier.testTag(NotificationTestTags.chat(chat.chatId)),
+                customActions = listOf(
+                    CustomAccessibilityAction(removeLabel) {
+                        onRemove(chat.chatId)
+                        true
+                    },
+                ),
             )
         }
         SettingsNavigationRow(
