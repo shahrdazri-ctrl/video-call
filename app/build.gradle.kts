@@ -69,6 +69,9 @@ dependencies {
     implementation(libs.playServices.cronet)
     implementation(libs.kotlinx.coroutines.android)
 
+    // Phase 185: leak detection in debug builds only; the release runtime classpath never sees LeakCanary.
+    debugImplementation(libs.leakcanary)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.leakcanary.instrumentation)
 }
