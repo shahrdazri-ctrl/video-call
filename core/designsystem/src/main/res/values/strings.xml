@@ -22,4 +22,7 @@
     <string name="aether_net_survival">2G Survival Mode · Audio Optimized</string>
     <string name="aether_net_connecting">Connecting…</string>
     <string name="aether_net_reconnecting">Reconnecting…</string>
+    <string name="aether_sheet_handle">Drag handle, double tap to resize</string>
+    <string name="aether_sheet_dismiss">Dismiss</string>
+    <string name="aether_reaction_description">React with %1$s</string>
 </resources>

@@ -30,4 +30,7 @@
     <string name="aether_net_survival">وضع البقاء 2G · محسّن للصوت</string>
     <string name="aether_net_connecting">جارٍ الاتصال…</string>
     <string name="aether_net_reconnecting">جارٍ إعادة الاتصال…</string>
+    <string name="aether_sheet_handle">مقبض السحب، انقر مرتين لتغيير الحجم</string>
+    <string name="aether_sheet_dismiss">إغلاق</string>
+    <string name="aether_reaction_description">التفاعل بـ %1$s</string>
 </resources>
