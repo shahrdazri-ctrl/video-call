@@ -71,4 +71,35 @@
     <string name="settings_privacy_exceptions_title">%1$s: exclude contacts</string>
     <string name="settings_privacy_search_contacts">Search contacts</string>
     <string name="settings_privacy_no_contacts">You have no contacts yet.</string>
+    <!-- Phase 168: Anti-spam & call privacy -->
+    <string name="settings_action_close">Close</string>
+    <string name="settings_privacy_calls_section">Calls</string>
+    <string name="settings_privacy_silence_unknown">Silence unknown callers</string>
+    <string name="settings_privacy_silence_unknown_summary">Calls from people not in your contacts are logged as missed without ringing.</string>
+    <string name="settings_privacy_protect_ip">Protect IP address in calls</string>
+    <string name="settings_privacy_protect_ip_summary">Relay every call through Aether servers so people cannot learn your location.</string>
+    <string name="settings_privacy_protect_ip_footer">Relayed calls stay end-to-end encrypted but may use slightly more data and add a little delay.</string>
+    <string name="settings_privacy_spam_section">Spam and link protection</string>
+    <string name="settings_privacy_link_warnings">Warn about suspicious links</string>
+    <string name="settings_privacy_link_warnings_summary">Checked on this device for look-alike letters, disguised addresses and link shorteners.</string>
+    <string name="settings_privacy_check_link">Check a link</string>
+    <string name="settings_privacy_check_link_summary">Paste a link to see where it really leads</string>
+    <string name="settings_privacy_check_link_hint">Link</string>
+    <string name="settings_privacy_check_link_action">Check</string>
+    <string name="settings_privacy_check_link_safe">No warning signs found. This link opens %1$s.</string>
+    <string name="settings_privacy_check_link_insecure">This link opens %1$s without encryption (http).</string>
+    <string name="settings_privacy_check_link_invalid">This is not a web link.</string>
+    <string name="settings_link_warning_title">This link may be deceptive</string>
+    <string name="settings_link_warning_body">Aether found signs that this link is not what it seems. Only open it if you trust the sender.</string>
+    <string name="settings_link_warning_destination">Opens: %1$s</string>
+    <string name="settings_link_warning_appears_as">Appears as: %1$s</string>
+    <string name="settings_link_warning_go_back">Go back</string>
+    <string name="settings_link_warning_open_anyway">Open anyway</string>
+    <string name="settings_link_risk_mismatch">The text you see names a different website than the one this link opens.</string>
+    <string name="settings_link_risk_homograph">The address uses letters from another alphabet that look like familiar ones.</string>
+    <string name="settings_link_risk_punycode">The address contains international characters that can imitate another site.</string>
+    <string name="settings_link_risk_credentials">Text before the @ sign hides the real website.</string>
+    <string name="settings_link_risk_ip">The link points to a raw IP address instead of a website name.</string>
+    <string name="settings_link_risk_shortener">A link shortener hides the final destination.</string>
+    <string name="settings_link_risk_insecure">The connection is not encrypted.</string>
 </resources>

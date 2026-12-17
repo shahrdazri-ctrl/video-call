@@ -15,7 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +52,7 @@ import com.aether.feature.settings.ui.SettingsRadioRow
 import com.aether.feature.settings.ui.SettingsScreenScaffold
 import com.aether.feature.settings.ui.SettingsSecondaryButton
 import com.aether.feature.settings.ui.SettingsSection
+import com.aether.feature.settings.ui.SettingsTextField
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.coroutines.launch
@@ -160,6 +160,7 @@ fun PrivacyDashboardScreen(state: PrivacyUiState, onBack: () -> Unit, actions: P
                 }
             }
         }
+        protectionSections(state, actions)
     }
 }
 
@@ -231,11 +232,10 @@ private fun ExceptionPicker(
             color = AetherTheme.colors.ink,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).semantics { heading() },
         )
-        OutlinedTextField(
+        SettingsTextField(
             value = query,
             onValueChange = { query = it },
-            label = { Text(stringResource(R.string.settings_privacy_search_contacts)) },
-            singleLine = true,
+            label = stringResource(R.string.settings_privacy_search_contacts),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
@@ -297,6 +297,12 @@ private fun ContactCheckRow(contact: ContactOption, checked: Boolean, onChange: 
 
 object PrivacyTestTags {
     const val SAVE_EXCEPTIONS = "privacy-save-exceptions"
+    const val SILENCE_UNKNOWN = "privacy-silence-unknown"
+    const val PROTECT_IP = "privacy-protect-ip"
+    const val CHECK_LINK = "privacy-check-link"
+    const val LINK_INPUT = "privacy-link-input"
+    const val LINK_CHECK_ACTION = "privacy-link-check-action"
+    const val LINK_VERDICT = "privacy-link-verdict"
     fun row(setting: PrivacySetting) = "privacy-row-${setting.name}"
     fun rule(rule: AudienceRule) = "privacy-rule-${rule.name}"
 }

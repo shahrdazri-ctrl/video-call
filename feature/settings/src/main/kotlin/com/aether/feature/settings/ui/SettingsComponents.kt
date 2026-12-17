@@ -393,3 +393,36 @@ object SettingsTestTags {
     const val LIST = "settings-list"
     const val BACK = "settings-back"
 }
+
+/**
+ * Text field with its label rendered as a separate caption: Material's floating label interpolates between the
+ * Material type scale entries, which the Aether type ramp defines with mixed sp/em letter spacing.
+ */
+@Composable
+fun SettingsTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
+    singleLine: Boolean = true,
+    isError: Boolean = false,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
+    textStyle: androidx.compose.ui.text.TextStyle = AetherTheme.typography.body,
+    fieldTag: String = "",
+) {
+    val colors = AetherTheme.colors
+    Column(modifier) {
+        Text(label, style = AetherTheme.typography.labelSmall, color = colors.inkSecondary, modifier = Modifier.padding(bottom = 4.dp))
+        androidx.compose.material3.OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = singleLine,
+            isError = isError,
+            keyboardOptions = keyboardOptions,
+            visualTransformation = visualTransformation,
+            textStyle = textStyle.copy(color = colors.ink),
+            modifier = Modifier.fillMaxWidth().testTag(fieldTag).semantics { contentDescription = label },
+        )
+    }
+}
