@@ -10,7 +10,10 @@ import com.aether.core.media.image.ImageTier
 import com.aether.core.media.image.ImageTranscoder
 import com.aether.core.media.image.TranscodedImage
 import com.aether.core.media.thumbhash.ThumbHashGenerator
+import com.aether.core.media.video.TranscodedVideo
 import com.aether.core.media.video.VideoProbe
+import com.aether.core.media.video.VideoTranscodeRequest
+import com.aether.core.media.video.VideoTranscoder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import javax.inject.Inject
@@ -19,6 +22,9 @@ import kotlinx.coroutines.withContext
 
 /** An image ready for upload: the main rendition, its 2G micro-preview and the ThumbHash placeholder. */
 class PreparedImage(val main: TranscodedImage, val microPreview: TranscodedImage, val placeholder: MediaPlaceholder)
+
+/** A video ready for upload: the fast-start MP4 plus its first-frame ThumbHash. */
+class PreparedVideo(val video: TranscodedVideo, val placeholder: MediaPlaceholder)
 
 /** Instant placeholder facts for an outgoing item: ThumbHash plus display geometry. */
 class MediaPlaceholder(val thumbHash: ByteArray, val width: Int, val height: Int, val durationMs: Long)
@@ -36,6 +42,7 @@ class OutgoingMediaPipeline @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dispatchers: AetherDispatchers,
     private val images: ImageTranscoder,
+    private val videoTranscoder: VideoTranscoder,
 ) {
     private val bitmaps = BitmapLoader(context.contentResolver)
     private val videos = VideoProbe(context)
@@ -67,6 +74,13 @@ class OutgoingMediaPipeline @Inject constructor(
         }
         val micro = images.transcode(uri, ImageTier.MICRO)
         return PreparedImage(main, micro, placeholder)
+    }
+
+    /** Phase 123 — transcodes a video with the chosen preset; the ThumbHash comes from the first output frame. */
+    suspend fun prepareVideo(request: VideoTranscodeRequest): PreparedVideo {
+        val video = videoTranscoder.transcode(request)
+        val placeholder = withContext(dispatchers.default) { videoPlaceholder(android.net.Uri.fromFile(video.file)) }
+        return PreparedVideo(video, placeholder)
     }
 
     private fun imagePlaceholder(uri: Uri): MediaPlaceholder {
