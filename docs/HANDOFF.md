@@ -9,16 +9,16 @@
 
 | Item | Value |
 |---|---|
-| Branch with all verified work | `main` (also on `claude/stoic-pascal-hvp5qw`) |
-| Phases complete & verified | **127 / 200**. Each has a ledger row and a commit hash. |
-| Phases remaining | **73**: 019, 020, 081–120, 140, 160–166, 178–200 |
-| CI | `.github/workflows/android.yml`. It runs three jobs: build + lint + unit tests; an API 34 emulator running `connectedDebugAndroidTest`; and Go backend tests. **Until phase 019 lands, `:app` is excluded with `-x :app:*` and is assembled in a non-blocking step.** WP1 removes those exclusions. Current state on `main`: build, lint and unit tests ✅; Go ✅; emulator ❌, with 2 of 17 device tests failing (gaps G7 and G10). |
-| Installable app? | **Not yet.** `:app` is still the phase-003 shell. Its Hilt graph is incomplete; see §4. |
+| Branch with all verified work | `claude/stoic-pascal-hvp5qw` (development; `main` is fast-forwarded once the app launches end to end) |
+| Phases complete & verified | **129 / 200** (WP1: 019 and 020 landed). Each has a ledger row and a commit hash. |
+| Phases remaining | **71**: 081–120, 140, 160–166, 178–200 |
+| CI | `.github/workflows/android.yml`. It runs three jobs: build + lint + unit tests; an API 34 emulator running `connectedDebugAndroidTest`; and Go backend tests. Since phase 020, `:app` is built, linted and unit-tested like every other module (no exclusions). Current state on `main`: build, lint and unit tests ✅; Go ✅; emulator ❌, with 2 of 17 device tests failing (gaps G7 and G10). |
+| Installable app? | `:app` assembles with a complete Hilt graph (phase 019). It becomes usable end to end once the Onboarding/Home graphs (WP2) and the chat/call graphs (WP3/WP5) are registered in `AetherNavHost`. |
 
 ### What is done (verified)
 | Epoch | Phases | Status |
 |---|---|---|
-| 1 Foundation & backend | 001–018 | ✅ (019 and 020 open) |
+| 1 Foundation & backend | 001–020 | ✅ including gate 020 |
 | 2 Design system | 021–040 | ✅ including gate 040 (59 composables, 0 unstable; Roborazzi goldens) |
 | 3 E2EE (PQXDH + Double Ratchet) | 041–060 | ✅ including gate 060 |
 | 4 Network, sync & chaos | 061–080 | ✅ including gate 080 |
@@ -136,9 +136,9 @@ Startup and manifest duties:
 
 | ID | Gap | Where to fix |
 |---|---|---|
-| G1 | The backend serves only the Ed25519 identity key, but the client's PQXDH needs a separate **X25519 identity-agreement key**. Sessions cannot be established from server bundles. | Fixed on `handoff/wip-integration` (migration 0004 + proto). Verify it and land it in WP1. |
-| G2 | There is no push-token registration endpoint. | Same as G1. |
-| G3 | The relay frames messages with a uvarint length, but the spec says a 4-byte big-endian length prefix. | `backend/internal/relay` + `core/network/.../relay`. Pick one, update both, and add a cross-language golden test. |
+| G1 | ~~Server bundles lacked the X25519 identity-agreement key.~~ | **Closed in phase 019** (migration 0004 + proto; `ServerBundleSessionTest`). |
+| G2 | ~~No push-token registration endpoint.~~ | **Closed in phase 019.** |
+| G3 | ~~Relay framing used a uvarint length.~~ | **Closed**: both sides use the spec 4-byte big-endian prefix, with golden tests in Go (`TestStreamFramingIsFourByteBigEndian`) and Kotlin (`WireFrameCodecTest`). |
 | G4 | Group sends fan out per device, not as one Sender-Key ciphertext on the wire. | WP4 (phase 110), using `SenderKeyDistributor` from the groups WIP. |
 | G5 | Pins are local-only: there is no HLC field on the wire. | WP3/WP4 (phase 109): add the field to the proto and apply it with LWW. |
 | G6 | Removing a reaction leaves no tombstone, so the removal does not sync. | Phase 094: add a tombstone event. |
