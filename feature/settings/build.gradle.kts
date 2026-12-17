@@ -14,6 +14,8 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material.iconsCore)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.playServices)
 
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)

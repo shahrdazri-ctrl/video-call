@@ -5,6 +5,8 @@ import com.aether.core.common.dispatchers.AetherDispatchers
 import com.aether.core.database.prefs.JsonPreferencesStore
 import com.aether.core.database.prefs.PrivacyPreferences
 import com.aether.core.database.prefs.PrivacyPreferencesRepository
+import com.aether.core.database.prefs.SecurityPreferences
+import com.aether.core.database.prefs.SecurityPreferencesRepository
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -46,6 +48,22 @@ object PreferencesModule {
             scope = scope,
             tag = PrivacyPreferencesRepository.TAG,
             sanitize = PrivacyPreferencesRepository.sanitize,
+        ),
+    )
+
+    @Provides
+    @Singleton
+    fun provideSecurityPreferences(
+        @ApplicationContext context: Context,
+        @PreferencesScope scope: CoroutineScope,
+    ): SecurityPreferencesRepository = SecurityPreferencesRepository(
+        JsonPreferencesStore.create(
+            context = context,
+            fileName = SecurityPreferencesRepository.FILE_NAME,
+            serializer = SecurityPreferences.serializer(),
+            defaultValue = SecurityPreferencesRepository.DEFAULT,
+            scope = scope,
+            tag = SecurityPreferencesRepository.TAG,
         ),
     )
 }

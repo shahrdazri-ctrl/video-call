@@ -6,6 +6,7 @@ import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherNavigator
 import com.aether.feature.settings.privacy.PrivacyDashboardRoute
 import com.aether.feature.settings.root.SettingsRootRoute
+import com.aether.feature.settings.security.SecurityCenterRoute
 
 /**
  * Registers every `:feature:settings` destination. `:app` calls this inside its `NavHost`; cross-feature targets
@@ -17,5 +18,8 @@ fun NavGraphBuilder.settingsGraph(navigator: AetherNavigator) {
     }
     composable<AetherDestination.PrivacyDashboard> {
         PrivacyDashboardRoute(onBack = navigator::back)
+    }
+    composable<AetherDestination.SecurityCenter> {
+        SecurityCenterRoute(onBack = navigator::back, onManageDevices = { navigator.navigate(AetherDestination.LinkedDevices) })
     }
 }
