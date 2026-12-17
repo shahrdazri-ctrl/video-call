@@ -3,9 +3,11 @@ package com.aether.core.sync.crdt
 import com.aether.core.common.id.Ulid
 import com.aether.core.database.dao.ChecklistDao
 import com.aether.core.database.dao.MessageDao
+import com.aether.core.database.dao.PinDao
 import com.aether.core.database.dao.PollDao
 import com.aether.core.database.dao.ReactionDao
 import com.aether.core.database.entity.ChecklistItemEntity
+import com.aether.core.database.entity.PinnedMessageEntity
 import com.aether.core.database.entity.ReactionEntity
 import com.aether.core.proto.WireIds.toUlidOrNull
 import com.aether.core.proto.wire.ChecklistOp
@@ -27,8 +29,8 @@ import java.time.Instant
  *   so concurrent check/rename/reorder on different fields all survive.
  *
  * Within one sync batch operations are applied in [OpStamp] order (HLC, then operation ULID), which makes the result
- * independent of arrival order inside the batch. Pins are local/self-sync only (no wire op); [LocalOperations]
- * stamps them with the same clock.
+ * independent of arrival order inside the batch.
+ * - **Pins**: LWW per (chat, message) by the HLC carried in the `Pin` operation; unpins leave tombstones (Phase 109).
  */
 class CrdtOperationApplier(
     private val messages: MessageDao,
@@ -36,6 +38,7 @@ class CrdtOperationApplier(
     private val polls: PollDao,
     private val checklists: ChecklistDao,
     private val hlc: HybridLogicalClock,
+    private val pins: PinDao? = null,
 ) : OperationApplier {
     override suspend fun apply(chatId: Ulid, operationId: Ulid, item: Opened.Decrypted, receivedAt: Instant): Boolean {
         val stamp = HybridLogicalClock.of(operationId)
@@ -48,6 +51,7 @@ class CrdtOperationApplier(
             content.hasRevoke() -> applyRevoke(content, item.senderUser, at, stamp)
             content.hasPollVote() -> applyVote(content, item.senderUser, at, stamp)
             content.hasChecklist() -> applyChecklist(content.checklist, item.senderUser, at, stamp)
+            content.hasPin() -> applyPin(chatId, content, item.senderUser)
             else -> false
         }
     }
@@ -59,6 +63,23 @@ class CrdtOperationApplier(
             reactions.remove(target, sender, content.reaction.emoji, stamp) > 0
         } else {
             reactions.react(ReactionEntity(target, sender, content.reaction.emoji, at, isPending = false, hlc = stamp), exclusive = true)
+        }
+    }
+
+    /** Pins carry their HLC explicitly (gap G5); LWW against the stored pin and unpin tombstone. */
+    private suspend fun applyPin(chatId: Ulid, content: Content, sender: String): Boolean {
+        val dao = pins ?: return false
+        val target = content.pin.targetId.ulid() ?: return false
+        val message = messages.get(target) ?: return false
+        if (message.chatId != chatId || message.isRevoked) return false
+        val stamp = content.pin.hlc.takeIf { it > 0 } ?: return false
+        hlc.observe(stamp)
+        return if (content.pin.unpin) {
+            dao.unpin(chatId, target, stamp) > 0
+        } else {
+            val pin = PinnedMessageEntity(chatId, target, sender, Instant.ofEpochMilli(HybridLogicalClock.physicalMillis(stamp)), stamp)
+            dao.pin(pin)
+            dao.isPinned(chatId, target)
         }
     }
 

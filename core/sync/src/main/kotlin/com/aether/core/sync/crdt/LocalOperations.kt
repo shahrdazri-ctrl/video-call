@@ -11,6 +11,7 @@ import com.aether.core.database.model.OutboxKind
 import com.aether.core.proto.WireIds.toByteString
 import com.aether.core.proto.wire.content
 import com.aether.core.proto.wire.edit
+import com.aether.core.proto.wire.pin
 import com.aether.core.proto.wire.reaction
 import com.aether.core.proto.wire.revoke
 import com.aether.core.sync.outbox.OutboxProcessor
@@ -18,7 +19,8 @@ import java.time.Instant
 
 /**
  * Local side of the CRDT: applies the user's own edit/revoke/reaction/pin immediately (optimistic, SSOT) and queues
- * the operation in the same transaction. The operation id is minted by the [HybridLogicalClock], so the stamp the
+ * the operation in the same transaction (an empty recipient list still self-syncs to the user's other devices). The operation id is
+ * minted by the [HybridLogicalClock], so the stamp the
  * local DAOs store is exactly the stamp every peer recovers from the id.
  */
 class LocalOperations(
@@ -30,7 +32,14 @@ class LocalOperations(
     private val pins: PinDao,
     private val selfUserId: suspend () -> String,
 ) {
-    suspend fun react(chatId: Ulid, messageId: Ulid, emoji: String, recipients: List<String>, remove: Boolean = false): Boolean {
+    suspend fun react(
+        chatId: Ulid,
+        messageId: Ulid,
+        emoji: String,
+        recipients: List<String>,
+        remove: Boolean = false,
+        groupId: Ulid? = null,
+    ): Boolean {
         val id = hlc.nextOperationId()
         val stamp = HybridLogicalClock.of(id)
         val self = selfUserId()
@@ -47,12 +56,12 @@ class LocalOperations(
             } else {
                 reactions.react(ReactionEntity(messageId, self, emoji, at(stamp), isPending = true, hlc = stamp), exclusive = true)
             }
-            if (applied) queue(OutboxKind.REACTION, chatId, messageId, recipients, body.toByteArray(), id)
+            if (applied) queue(OutboxKind.REACTION, chatId, messageId, recipients, body.toByteArray(), id, groupId)
             applied
         }.also { outbox.wake() }
     }
 
-    suspend fun edit(chatId: Ulid, messageId: Ulid, newText: String, recipients: List<String>): Boolean {
+    suspend fun edit(chatId: Ulid, messageId: Ulid, newText: String, recipients: List<String>, groupId: Ulid? = null): Boolean {
         val id = hlc.nextOperationId()
         val stamp = HybridLogicalClock.of(id)
         val body = content {
@@ -63,12 +72,12 @@ class LocalOperations(
         }
         return transaction {
             val applied = messages.applyEdit(messageId, newText, at(stamp), stamp)
-            if (applied) queue(OutboxKind.EDIT, chatId, messageId, recipients, body.toByteArray(), id)
+            if (applied) queue(OutboxKind.EDIT, chatId, messageId, recipients, body.toByteArray(), id, groupId)
             applied
         }.also { outbox.wake() }
     }
 
-    suspend fun revoke(chatId: Ulid, messageId: Ulid, recipients: List<String>): Boolean {
+    suspend fun revoke(chatId: Ulid, messageId: Ulid, recipients: List<String>, groupId: Ulid? = null): Boolean {
         val id = hlc.nextOperationId()
         val stamp = HybridLogicalClock.of(id)
         val body = content { revoke = revoke { targetId = messageId.toByteString() } }
@@ -76,22 +85,55 @@ class LocalOperations(
             val current = messages.get(messageId) ?: return@transaction false
             if (current.isRevoked) return@transaction false
             messages.revoke(messageId, at(stamp), stamp)
-            queue(OutboxKind.REVOKE, chatId, messageId, recipients, body.toByteArray(), id)
+            queue(OutboxKind.REVOKE, chatId, messageId, recipients, body.toByteArray(), id, groupId)
             true
         }.also { outbox.wake() }
     }
 
-    /** Pins are per-device state (no wire operation); returns pins evicted by the 5-per-chat cap. */
-    suspend fun pin(chatId: Ulid, messageId: Ulid): List<Ulid> {
-        val stamp = hlc.now()
+    /**
+     * Pins [messageId] (Phase 109) and syncs the pin to every participant as a `Pin` operation carrying its HLC
+     * (gap G5). Returns the pins evicted by the 5-per-chat cap; peers apply the same cap deterministically.
+     */
+    suspend fun pin(chatId: Ulid, messageId: Ulid, recipients: List<String> = emptyList(), groupId: Ulid? = null): List<Ulid> {
+        val id = hlc.nextOperationId()
+        val stamp = HybridLogicalClock.of(id)
         val pin = PinnedMessageEntity(chatId = chatId, messageId = messageId, pinnedBy = selfUserId(), pinnedAt = at(stamp), hlc = stamp)
-        return pins.pin(pin)
+        return transaction {
+            val evicted = pins.pin(pin)
+            queue(OutboxKind.PIN, chatId, messageId, recipients, pinBody(messageId, unpin = false, stamp), id, groupId)
+            evicted
+        }.also { outbox.wake() }
     }
 
-    suspend fun unpin(chatId: Ulid, messageId: Ulid): Boolean = pins.unpin(chatId, messageId, hlc.now()) > 0
+    /** Unpins [messageId] locally and on every participant's device; the unpin leaves an LWW tombstone. */
+    suspend fun unpin(chatId: Ulid, messageId: Ulid, recipients: List<String> = emptyList(), groupId: Ulid? = null): Boolean {
+        val id = hlc.nextOperationId()
+        val stamp = HybridLogicalClock.of(id)
+        return transaction {
+            val removed = pins.unpin(chatId, messageId, stamp) > 0
+            if (removed) queue(OutboxKind.PIN, chatId, messageId, recipients, pinBody(messageId, unpin = true, stamp), id, groupId)
+            removed
+        }.also { outbox.wake() }
+    }
 
-    private suspend fun queue(kind: OutboxKind, chatId: Ulid, target: Ulid, recipients: List<String>, body: ByteArray, id: Ulid) {
-        outbox.enqueue(outbox.newOperation(kind, chatId, target, recipients, body, operationId = id))
+    private fun pinBody(messageId: Ulid, unpin: Boolean, stamp: Long): ByteArray = content {
+        pin = pin {
+            targetId = messageId.toByteString()
+            this.unpin = unpin
+            hlc = stamp
+        }
+    }.toByteArray()
+
+    private suspend fun queue(
+        kind: OutboxKind,
+        chatId: Ulid,
+        target: Ulid,
+        recipients: List<String>,
+        body: ByteArray,
+        id: Ulid,
+        groupId: Ulid?,
+    ) {
+        outbox.enqueue(outbox.newOperation(kind, chatId, target, recipients, body, groupId = groupId, operationId = id))
     }
 
     private fun at(stamp: Long): Instant = Instant.ofEpochMilli(HybridLogicalClock.physicalMillis(stamp))

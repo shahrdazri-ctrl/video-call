@@ -188,6 +188,8 @@ message Content {
   // Call media key (SFrame) envelope for an ongoing 1:1 or group call: never stored as a chat message, handed to the
   // calling engine only. Compact binary: version(1) || key index(1) || call id length(1) || call id || key(32).
   bytes call_key = 20;
+  // Pin / unpin of a message in this chat (Phase 109). Tags 21-29 are reserved for chat power features.
+  Pin pin = 21;
 }
 
 message Reply {
@@ -229,6 +231,18 @@ message Poll {
   bool multiple_choice = 4;
   bool anonymous = 5;
   uint64 closes_at = 6;
+  // Quiz mode (Phase 107): 1-based index of the correct option (0 = not a quiz), revealed to voters after they vote.
+  uint32 quiz_answer = 7;
+  string explanation = 8;
+}
+
+// Pinned-message banner operation (Phase 109). Last-writer-wins per (chat, message) by the operation's HLC, which is
+// carried explicitly so receivers never derive ordering from arrival time; an unpin leaves a tombstone.
+message Pin {
+  bytes target_id = 1;
+  bool unpin = 2;
+  // Hybrid logical clock of the operation: 48-bit physical milliseconds << 16 | 16-bit logical counter.
+  uint64 hlc = 3;
 }
 
 message PollVote {
