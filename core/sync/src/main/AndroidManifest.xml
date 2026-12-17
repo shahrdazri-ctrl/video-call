@@ -7,6 +7,8 @@
     </queries>
 
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Phase 097: message reminders post a notification (runtime grant on API 33+). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Phase 077: Nearby Connections mesh (requested at runtime by the UI before MeshMessenger starts). -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
