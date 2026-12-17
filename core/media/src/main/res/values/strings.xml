@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Voice notes (Phases 127–128) -->
+    <string name="media_voice_hold_to_record">Hold to record a voice note</string>
+    <string name="media_voice_slide_to_cancel">Slide to cancel</string>
+    <string name="media_voice_slide_up_to_lock">Slide up to lock</string>
+    <string name="media_voice_pause">Pause recording</string>
+    <string name="media_voice_resume">Resume recording</string>
+    <string name="media_voice_stop">Stop and review</string>
+    <string name="media_voice_send">Send voice note</string>
+    <string name="media_voice_discard">Discard voice note</string>
+    <string name="media_voice_mic_error">Microphone unavailable</string>
+    <string name="media_voice_bitrate">%1$d kbps</string>
+</resources>

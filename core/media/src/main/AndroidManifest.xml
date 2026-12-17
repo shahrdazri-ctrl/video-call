@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Voice notes and video circles (Phases 127/130); requested at runtime by the composer. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+</manifest>
