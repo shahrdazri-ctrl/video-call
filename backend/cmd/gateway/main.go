@@ -1,5 +1,8 @@
 // Command gateway is the Aether companion backend: auth & device registry, relay gateway, chunked media,
 // call signalling and TURN/LiveKit credential brokering.
+//
+//	gateway           serve
+//	gateway migrate   apply database migrations and exit
 package main
 
 import (
@@ -12,10 +15,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/aether/backend/internal/app"
 	"github.com/aether/backend/internal/config"
 	"github.com/aether/backend/internal/server"
-	"github.com/aether/backend/internal/store/postgres"
-	"github.com/aether/backend/migrations"
 )
 
 func main() {
@@ -34,27 +36,19 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	var checks []server.Check
-	if cfg.DatabaseURL != "" {
-		pool, err := postgres.Open(ctx, cfg.DatabaseURL)
-		if err != nil {
-			return err
-		}
-		defer pool.Close()
-		ms, err := postgres.LoadMigrations(migrations.FS)
-		if err != nil {
-			return err
-		}
-		applied, err := postgres.Migrate(ctx, pool, ms)
-		if err != nil {
-			return err
-		}
-		logger.Info("database migrated", "applied", applied)
-		if len(os.Args) > 1 && os.Args[1] == "migrate" {
-			return nil
-		}
-		checks = append(checks, server.Check{Name: "postgres", Ping: pool.Ping})
+	stores, checks, closeStores, err := app.OpenStores(ctx, cfg, logger)
+	if err != nil {
+		return err
 	}
+	defer closeStores()
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		return nil
+	}
+	if cfg.DevOTP != "" {
+		logger.Warn("AETHER_DEV_OTP is set: phone verification accepts a fixed code (development only)")
+	}
+	gw := app.New(cfg, stores, checks, app.OTPSender(cfg))
+	defer gw.Close()
 
 	tlsCfg, err := server.LoadTLS(cfg.TLSCertFile, cfg.TLSKeyFile)
 	if err != nil {
@@ -62,7 +56,7 @@ func run(logger *slog.Logger) error {
 	}
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           server.HealthHandler(checks),
+		Handler:           gw.Handler,
 		TLSConfig:         tlsCfg,
 		ReadHeaderTimeout: 10 * time.Second,
 	}

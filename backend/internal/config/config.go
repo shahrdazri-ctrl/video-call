@@ -47,6 +47,15 @@ type Config struct {
 
 	// DevOTP, when non-empty, is the only accepted OTP code (development verifier). Never set in production.
 	DevOTP string
+	// OTPWebhookURL receives {"to","code","ttl_s"} POSTs (HMAC-signed with OTPWebhookSecret) for SMS delivery.
+	OTPWebhookURL    string
+	OTPWebhookSecret []byte
+	// PhonePepper keys the HMAC that turns phone numbers into stored hashes; must be shared by all replicas.
+	PhonePepper []byte
+
+	// WebAuthn relying party for passkey registration/recovery.
+	WebAuthnRPID    string
+	WebAuthnOrigins []string
 
 	// TURN (Coturn use-auth-secret REST credentials).
 	TURNSecret string
@@ -79,6 +88,8 @@ func load(get func(string) string) (*Config, error) {
 		S3Bucket:         or(get("AETHER_S3_BUCKET"), "aether-media"),
 		JWTIssuer:        or(get("AETHER_JWT_ISSUER"), "aether-gateway"),
 		DevOTP:           get("AETHER_DEV_OTP"),
+		OTPWebhookURL:    get("AETHER_OTP_WEBHOOK_URL"),
+		WebAuthnRPID:     or(get("AETHER_WEBAUTHN_RP_ID"), "aether.local"),
 		TURNSecret:       get("AETHER_TURN_SECRET"),
 		LiveKitURL:       get("AETHER_LIVEKIT_URL"),
 		LiveKitAPIKey:    get("AETHER_LIVEKIT_API_KEY"),
@@ -97,12 +108,17 @@ func load(get func(string) string) (*Config, error) {
 	if c.TURNTTL, err = parseDuration(get("AETHER_TURN_TTL"), 24*time.Hour); err != nil {
 		return nil, fmt.Errorf("AETHER_TURN_TTL: %w", err)
 	}
-	if v := get("AETHER_TURN_URIS"); v != "" {
-		for _, u := range strings.Split(v, ",") {
-			if u = strings.TrimSpace(u); u != "" {
-				c.TURNURIs = append(c.TURNURIs, u)
-			}
+	c.TURNURIs = list(get("AETHER_TURN_URIS"))
+	c.WebAuthnOrigins = list(or(get("AETHER_WEBAUTHN_ORIGINS"), "https://"+c.WebAuthnRPID))
+	if c.PhonePepper, err = secretBytes(get("AETHER_PHONE_PEPPER")); err != nil {
+		return nil, fmt.Errorf("AETHER_PHONE_PEPPER: %w", err)
+	}
+	if v := get("AETHER_OTP_WEBHOOK_SECRET"); v != "" {
+		if c.OTPWebhookSecret, err = secretBytes(v); err != nil {
+			return nil, fmt.Errorf("AETHER_OTP_WEBHOOK_SECRET: %w", err)
 		}
+	} else if c.OTPWebhookURL != "" {
+		return nil, errors.New("AETHER_OTP_WEBHOOK_SECRET is required with AETHER_OTP_WEBHOOK_URL")
 	}
 	if c.JWTSigningKey, err = signingKey(get("AETHER_JWT_SEED")); err != nil {
 		return nil, fmt.Errorf("AETHER_JWT_SEED: %w", err)
@@ -127,6 +143,16 @@ func or(v, def string) string {
 		return def
 	}
 	return v
+}
+
+func list(v string) []string {
+	var out []string
+	for _, item := range strings.Split(v, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 func parseBool(v string, def bool) (bool, error) {

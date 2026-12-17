@@ -1,0 +1,14 @@
+package memory
+
+import (
+	"testing"
+
+	"github.com/aether/backend/internal/store/storetest"
+)
+
+func TestAccounts(t *testing.T) { storetest.Accounts(t, New()) }
+
+func TestKeys(t *testing.T) {
+	s := New()
+	storetest.Keys(t, s, s)
+}

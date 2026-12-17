@@ -414,6 +414,11 @@ message PreKeyBundle {
   PqPreKey pq_prekey = 7;
 }
 
+// Bundles for several devices of one user (GET /v1/keys/{user}/*).
+message PreKeyBundles {
+  repeated PreKeyBundle bundles = 1;
+}
+
 message PreKeyBundleRequest {
   bytes user_id = 1;
   // 0 = bundles for all of the user's devices.

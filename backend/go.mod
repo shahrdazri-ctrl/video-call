@@ -7,6 +7,7 @@ toolchain go1.24.7
 require google.golang.org/protobuf v1.36.6
 
 require (
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/jackc/pgx/v5 v5.8.0
 	github.com/klauspost/compress v1.19.0
 )

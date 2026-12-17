@@ -1,0 +1,506 @@
+// Package memory is an in-process implementation of every store interface, used by unit tests and by a
+// gateway started without AETHER_DATABASE_URL. It mirrors the PostgreSQL semantics (atomic prekey
+// consumption, cascading deletes, idempotent enqueue) and is safe for concurrent use.
+package memory
+
+import (
+	"bytes"
+	"context"
+	"slices"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/aether/backend/internal/store"
+	"github.com/aether/backend/internal/ulid"
+)
+
+type devKey struct {
+	user ulid.ID
+	dev  uint8
+}
+
+type mailKey struct {
+	devKey
+	msg ulid.ID
+}
+
+type keyState struct {
+	signed     *store.SignedPreKey
+	oneTime    []store.OneTimePreKey
+	pq         []store.PQPreKey
+	lastResort *store.PQPreKey
+}
+
+// Store implements store.AccountStore, store.KeyStore, store.MailboxStore and store.MediaStore.
+type Store struct {
+	mu            sync.Mutex
+	users         map[ulid.ID]store.User
+	identity      map[ulid.ID][]byte
+	devices       map[devKey]store.Device
+	verifications map[ulid.ID]store.VerificationSession
+	challenges    map[string]store.Challenge
+	keys          map[devKey]*keyState
+	mailbox       map[mailKey]store.Envelope
+	seq           int64
+	media         map[ulid.ID]store.MediaObject
+	chunks        map[ulid.ID]map[int]store.MediaChunk
+}
+
+var (
+	_ store.AccountStore = (*Store)(nil)
+	_ store.KeyStore     = (*Store)(nil)
+	_ store.MailboxStore = (*Store)(nil)
+	_ store.MediaStore   = (*Store)(nil)
+)
+
+// New returns an empty store.
+func New() *Store {
+	return &Store{
+		users:         map[ulid.ID]store.User{},
+		identity:      map[ulid.ID][]byte{},
+		devices:       map[devKey]store.Device{},
+		verifications: map[ulid.ID]store.VerificationSession{},
+		challenges:    map[string]store.Challenge{},
+		keys:          map[devKey]*keyState{},
+		mailbox:       map[mailKey]store.Envelope{},
+		media:         map[ulid.ID]store.MediaObject{},
+		chunks:        map[ulid.ID]map[int]store.MediaChunk{},
+	}
+}
+
+func clone(b []byte) []byte {
+	if b == nil {
+		return nil
+	}
+	return append([]byte(nil), b...)
+}
+
+// --- AccountStore ---
+
+func (s *Store) CreateVerification(_ context.Context, v store.VerificationSession) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.verifications[v.ID]; ok {
+		return store.ErrConflict
+	}
+	v.PhoneHash, v.CodeHash = clone(v.PhoneHash), clone(v.CodeHash)
+	s.verifications[v.ID] = v
+	return nil
+}
+
+func (s *Store) GetVerification(_ context.Context, id ulid.ID) (store.VerificationSession, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.verifications[id]
+	if !ok {
+		return v, store.ErrNotFound
+	}
+	return v, nil
+}
+
+func (s *Store) BumpVerificationAttempts(_ context.Context, id ulid.ID) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.verifications[id]
+	if !ok {
+		return 0, store.ErrNotFound
+	}
+	v.Attempts++
+	s.verifications[id] = v
+	return v.Attempts, nil
+}
+
+func (s *Store) DeleteVerification(_ context.Context, id ulid.ID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.verifications, id)
+	return nil
+}
+
+func (s *Store) PutChallenge(_ context.Context, c store.Challenge) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := string(c.Nonce)
+	if _, ok := s.challenges[k]; ok {
+		return store.ErrConflict
+	}
+	c.Nonce = clone(c.Nonce)
+	s.challenges[k] = c
+	return nil
+}
+
+func (s *Store) TakeChallenge(_ context.Context, nonce []byte, now time.Time) (store.Challenge, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.challenges[string(nonce)]
+	if !ok {
+		return c, store.ErrNotFound
+	}
+	delete(s.challenges, string(nonce))
+	if !now.Before(c.ExpiresAt) {
+		return store.Challenge{}, store.ErrNotFound
+	}
+	return c, nil
+}
+
+func (s *Store) findExisting(u store.User) (store.User, bool) {
+	for _, existing := range s.users {
+		if u.PhoneHash != nil && bytes.Equal(existing.PhoneHash, u.PhoneHash) {
+			return existing, true
+		}
+		if u.PasskeyCredentialID != nil && bytes.Equal(existing.PasskeyCredentialID, u.PasskeyCredentialID) {
+			return existing, true
+		}
+	}
+	return store.User{}, false
+}
+
+func (s *Store) removeDeviceLocked(k devKey) {
+	delete(s.devices, k)
+	delete(s.keys, k)
+	for mk := range s.mailbox {
+		if mk.devKey == k {
+			delete(s.mailbox, mk)
+		}
+	}
+}
+
+func (s *Store) Register(_ context.Context, r store.Registration) (store.User, error) {
+	if r.User.PhoneHash == nil && r.User.PasskeyCredentialID == nil {
+		return store.User{}, store.ErrInvalidInput
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := r.User
+	u.PhoneHash, u.PasskeyCredentialID, u.PasskeyPublicKey = clone(u.PhoneHash), clone(u.PasskeyCredentialID), clone(u.PasskeyPublicKey)
+	if existing, ok := s.findExisting(u); ok {
+		u.ID = existing.ID
+		u.CreatedAt = existing.CreatedAt
+		if u.PhoneHash == nil {
+			u.PhoneHash = existing.PhoneHash
+		}
+		if u.PasskeyCredentialID == nil {
+			u.PasskeyCredentialID, u.PasskeyPublicKey, u.PasskeySignCount = existing.PasskeyCredentialID, existing.PasskeyPublicKey, existing.PasskeySignCount
+		}
+		for k := range s.devices {
+			if k.user == u.ID {
+				s.removeDeviceLocked(k)
+			}
+		}
+	} else if _, taken := s.users[u.ID]; taken {
+		return store.User{}, store.ErrConflict
+	}
+	s.users[u.ID] = u
+	s.identity[u.ID] = clone(r.IdentityKey)
+	d := r.Primary
+	d.UserID, d.DeviceID = u.ID, store.PrimaryDevice
+	d.AuthKey, d.EncryptedName = clone(d.AuthKey), clone(d.EncryptedName)
+	s.devices[devKey{u.ID, store.PrimaryDevice}] = d
+	return u, nil
+}
+
+func (s *Store) UserByPhoneHash(_ context.Context, h []byte) (store.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u, ok := s.findExisting(store.User{PhoneHash: h}); ok {
+		return u, nil
+	}
+	return store.User{}, store.ErrNotFound
+}
+
+func (s *Store) UserByPasskey(_ context.Context, cred []byte) (store.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u, ok := s.findExisting(store.User{PasskeyCredentialID: cred}); ok {
+		return u, nil
+	}
+	return store.User{}, store.ErrNotFound
+}
+
+func (s *Store) UpdatePasskeySignCount(_ context.Context, id ulid.ID, count uint32) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.users[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	u.PasskeySignCount = count
+	s.users[id] = u
+	return nil
+}
+
+func (s *Store) IdentityKey(_ context.Context, id ulid.ID) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k, ok := s.identity[id]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	return clone(k), nil
+}
+
+func (s *Store) GetDevice(_ context.Context, id ulid.ID, dev uint8) (store.Device, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.devices[devKey{id, dev}]
+	if !ok {
+		return d, store.ErrNotFound
+	}
+	return d, nil
+}
+
+func (s *Store) ListDevices(_ context.Context, id ulid.ID) ([]store.Device, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []store.Device
+	for k, d := range s.devices {
+		if k.user == id {
+			out = append(out, d)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].DeviceID < out[j].DeviceID })
+	return out, nil
+}
+
+func (s *Store) AddDevice(_ context.Context, d store.Device) (store.Device, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.users[d.UserID]; !ok {
+		return store.Device{}, store.ErrNotFound
+	}
+	for id := uint8(2); id <= store.MaxDevices; id++ {
+		k := devKey{d.UserID, id}
+		if _, taken := s.devices[k]; !taken {
+			d.DeviceID = id
+			d.AuthKey, d.EncryptedName = clone(d.AuthKey), clone(d.EncryptedName)
+			s.devices[k] = d
+			return d, nil
+		}
+	}
+	return store.Device{}, store.ErrDeviceLimit
+}
+
+func (s *Store) RemoveDevice(_ context.Context, id ulid.ID, dev uint8) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := devKey{id, dev}
+	if _, ok := s.devices[k]; !ok {
+		return store.ErrNotFound
+	}
+	s.removeDeviceLocked(k)
+	return nil
+}
+
+func (s *Store) TouchDevice(_ context.Context, id ulid.ID, dev uint8, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := devKey{id, dev}
+	d, ok := s.devices[k]
+	if !ok {
+		return store.ErrNotFound
+	}
+	d.LastSeenAt = at
+	s.devices[k] = d
+	return nil
+}
+
+// --- KeyStore ---
+
+func (s *Store) PutPreKeys(_ context.Context, id ulid.ID, dev uint8, up store.PreKeyUpload) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := devKey{id, dev}
+	if _, ok := s.devices[k]; !ok {
+		return store.ErrNotFound
+	}
+	ks := s.keys[k]
+	if ks == nil {
+		ks = &keyState{}
+		s.keys[k] = ks
+	}
+	if up.SignedPreKey != nil {
+		sp := *up.SignedPreKey
+		ks.signed = &sp
+	}
+	for _, otk := range up.OneTimePreKey {
+		ks.oneTime = slices.DeleteFunc(ks.oneTime, func(e store.OneTimePreKey) bool { return e.KeyID == otk.KeyID })
+		ks.oneTime = append(ks.oneTime, otk)
+	}
+	for _, pq := range up.PQPreKeys {
+		ks.pq = slices.DeleteFunc(ks.pq, func(e store.PQPreKey) bool { return e.KeyID == pq.KeyID })
+		pq.LastResort = false
+		ks.pq = append(ks.pq, pq)
+	}
+	// Consumption order matches PostgreSQL: lowest key id first.
+	slices.SortFunc(ks.oneTime, func(a, b store.OneTimePreKey) int { return int(a.KeyID) - int(b.KeyID) })
+	slices.SortFunc(ks.pq, func(a, b store.PQPreKey) int { return int(a.KeyID) - int(b.KeyID) })
+	if up.LastResortPQ != nil {
+		lr := *up.LastResortPQ
+		lr.LastResort = true
+		ks.lastResort = &lr
+	}
+	return nil
+}
+
+func (s *Store) TakeBundle(_ context.Context, id ulid.ID, dev uint8) (store.Bundle, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := devKey{id, dev}
+	d, ok := s.devices[k]
+	ks := s.keys[k]
+	if !ok || ks == nil || ks.signed == nil {
+		return store.Bundle{}, store.ErrNotFound
+	}
+	b := store.Bundle{UserID: id, DeviceID: dev, RegistrationID: d.RegistrationID, IdentityKey: clone(s.identity[id]), SignedPreKey: *ks.signed}
+	if len(ks.oneTime) > 0 {
+		otk := ks.oneTime[0]
+		ks.oneTime = ks.oneTime[1:]
+		b.OneTimePreKey = &otk
+	}
+	if len(ks.pq) > 0 {
+		pq := ks.pq[0]
+		ks.pq = ks.pq[1:]
+		b.PQPreKey = &pq
+	} else if ks.lastResort != nil {
+		lr := *ks.lastResort
+		b.PQPreKey = &lr
+	}
+	return b, nil
+}
+
+func (s *Store) PreKeyCounts(_ context.Context, id ulid.ID, dev uint8) (store.PreKeyCounts, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ks := s.keys[devKey{id, dev}]
+	if ks == nil {
+		return store.PreKeyCounts{}, nil
+	}
+	return store.PreKeyCounts{OneTime: len(ks.oneTime), PQ: len(ks.pq)}, nil
+}
+
+// --- MailboxStore ---
+
+func (s *Store) Enqueue(_ context.Context, envs []store.Envelope) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range envs {
+		k := mailKey{devKey{e.UserID, e.DeviceID}, e.MessageID}
+		if _, ok := s.devices[k.devKey]; !ok {
+			continue // device vanished: nothing to deliver to
+		}
+		if _, dup := s.mailbox[k]; dup {
+			continue
+		}
+		s.seq++
+		e.Seq = s.seq
+		e.Payload = clone(e.Payload)
+		s.mailbox[k] = e
+	}
+	return nil
+}
+
+func (s *Store) Pending(_ context.Context, id ulid.ID, dev uint8, afterSeq int64, now time.Time, limit int) ([]store.Envelope, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []store.Envelope
+	for k, e := range s.mailbox {
+		if k.user == id && k.dev == dev && e.Seq > afterSeq && (e.DeliverAt.IsZero() || !e.DeliverAt.After(now)) {
+			out = append(out, e)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (s *Store) Ack(_ context.Context, id ulid.ID, dev uint8, ids []ulid.ID) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, m := range ids {
+		k := mailKey{devKey{id, dev}, m}
+		if _, ok := s.mailbox[k]; ok {
+			delete(s.mailbox, k)
+			n++
+		}
+	}
+	return n, nil
+}
+
+// --- MediaStore ---
+
+func (s *Store) CreateMedia(_ context.Context, m store.MediaObject) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.media[m.ID]; ok {
+		return store.ErrConflict
+	}
+	s.media[m.ID] = m
+	s.chunks[m.ID] = map[int]store.MediaChunk{}
+	return nil
+}
+
+func (s *Store) GetMedia(_ context.Context, id ulid.ID) (store.MediaObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, ok := s.media[id]
+	if !ok {
+		return m, store.ErrNotFound
+	}
+	return m, nil
+}
+
+func (s *Store) PutChunk(_ context.Context, c store.MediaChunk, now time.Time) (store.MediaObject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, ok := s.media[c.MediaID]
+	if !ok {
+		return m, store.ErrNotFound
+	}
+	if c.Index < 0 || c.Index >= m.ChunkCount {
+		return m, store.ErrInvalidInput
+	}
+	if prev, ok := s.chunks[c.MediaID][c.Index]; ok {
+		if !bytes.Equal(prev.SHA256, c.SHA256) {
+			return m, store.ErrConflict
+		}
+		return m, nil
+	}
+	c.SHA256 = clone(c.SHA256)
+	s.chunks[c.MediaID][c.Index] = c
+	m.Received += int64(c.Size)
+	if len(s.chunks[c.MediaID]) == m.ChunkCount && m.CompletedAt.IsZero() {
+		m.CompletedAt = now
+	}
+	s.media[c.MediaID] = m
+	return m, nil
+}
+
+func (s *Store) Chunks(_ context.Context, id ulid.ID) ([]store.MediaChunk, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cs, ok := s.chunks[id]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	out := make([]store.MediaChunk, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Index < out[j].Index })
+	return out, nil
+}
+
+func (s *Store) DeleteMedia(_ context.Context, id ulid.ID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.media[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(s.media, id)
+	delete(s.chunks, id)
+	return nil
+}

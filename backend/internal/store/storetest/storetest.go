@@ -1,0 +1,266 @@
+// Package storetest is a conformance suite every store implementation must pass.
+package storetest
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aether/backend/internal/store"
+	"github.com/aether/backend/internal/ulid"
+)
+
+func randBytes(n int) []byte {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return b
+}
+
+func register(t *testing.T, s store.AccountStore) store.User {
+	t.Helper()
+	u, err := s.Register(context.Background(), store.Registration{
+		User:        store.User{ID: ulid.New(), PhoneHash: randBytes(32)},
+		IdentityKey: randBytes(32),
+		Primary:     store.Device{AuthKey: randBytes(32), RegistrationID: 4242},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+// Accounts exercises store.AccountStore.
+func Accounts(t *testing.T, s store.AccountStore) {
+	ctx := context.Background()
+	now := time.Now()
+
+	t.Run("verification lifecycle", func(t *testing.T) {
+		v := store.VerificationSession{ID: ulid.New(), PhoneHash: randBytes(32), CodeHash: randBytes(32), ExpiresAt: now.Add(time.Minute)}
+		if err := s.CreateVerification(ctx, v); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.GetVerification(ctx, v.ID)
+		if err != nil || !bytes.Equal(got.CodeHash, v.CodeHash) {
+			t.Fatalf("get: %v", err)
+		}
+		for want := 1; want <= 3; want++ {
+			if n, err := s.BumpVerificationAttempts(ctx, v.ID); err != nil || n != want {
+				t.Fatalf("attempts %d %v", n, err)
+			}
+		}
+		_ = s.DeleteVerification(ctx, v.ID)
+		if _, err := s.GetVerification(ctx, v.ID); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("deleted session still present: %v", err)
+		}
+	})
+
+	t.Run("challenges are single use and expire", func(t *testing.T) {
+		u := register(t, s)
+		c := store.Challenge{Nonce: randBytes(32), Purpose: store.PurposeDevice, UserID: u.ID, DeviceID: 1, ExpiresAt: now.Add(time.Minute)}
+		if err := s.PutChallenge(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.TakeChallenge(ctx, c.Nonce, now)
+		if err != nil || got.UserID != u.ID || got.DeviceID != 1 || got.Purpose != store.PurposeDevice {
+			t.Fatalf("take: %+v %v", got, err)
+		}
+		if _, err := s.TakeChallenge(ctx, c.Nonce, now); !errors.Is(err, store.ErrNotFound) {
+			t.Fatal("challenge reused")
+		}
+		old := store.Challenge{Nonce: randBytes(32), Purpose: store.PurposePasskey, ExpiresAt: now.Add(-time.Second)}
+		_ = s.PutChallenge(ctx, old)
+		if _, err := s.TakeChallenge(ctx, old.Nonce, now); !errors.Is(err, store.ErrNotFound) {
+			t.Fatal("expired challenge accepted")
+		}
+	})
+
+	t.Run("register and re-register", func(t *testing.T) {
+		phone := randBytes(32)
+		first, err := s.Register(ctx, store.Registration{User: store.User{ID: ulid.New(), PhoneHash: phone}, IdentityKey: randBytes(32),
+			Primary: store.Device{AuthKey: randBytes(32), RegistrationID: 1}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AddDevice(ctx, store.Device{UserID: first.ID, AuthKey: randBytes(32), RegistrationID: 2}); err != nil {
+			t.Fatal(err)
+		}
+		newIdentity := randBytes(32)
+		again, err := s.Register(ctx, store.Registration{User: store.User{ID: ulid.New(), PhoneHash: phone}, IdentityKey: newIdentity,
+			Primary: store.Device{AuthKey: randBytes(32), RegistrationID: 3}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again.ID != first.ID {
+			t.Fatal("re-registration changed the user id")
+		}
+		devs, _ := s.ListDevices(ctx, first.ID)
+		if len(devs) != 1 || devs[0].DeviceID != 1 || devs[0].RegistrationID != 3 {
+			t.Fatalf("devices after re-registration: %+v", devs)
+		}
+		if k, _ := s.IdentityKey(ctx, first.ID); !bytes.Equal(k, newIdentity) {
+			t.Fatal("identity key not replaced")
+		}
+		if u, err := s.UserByPhoneHash(ctx, phone); err != nil || u.ID != first.ID {
+			t.Fatal("lookup by phone")
+		}
+	})
+
+	t.Run("passkey accounts", func(t *testing.T) {
+		cred := randBytes(24)
+		u, err := s.Register(ctx, store.Registration{User: store.User{ID: ulid.New(), PasskeyCredentialID: cred, PasskeyPublicKey: randBytes(91)},
+			IdentityKey: randBytes(32), Primary: store.Device{AuthKey: randBytes(32), RegistrationID: 9}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.UpdatePasskeySignCount(ctx, u.ID, 7); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.UserByPasskey(ctx, cred)
+		if err != nil || got.ID != u.ID || got.PasskeySignCount != 7 {
+			t.Fatalf("%+v %v", got, err)
+		}
+		if _, err := s.Register(ctx, store.Registration{User: store.User{ID: ulid.New()}, IdentityKey: randBytes(32),
+			Primary: store.Device{AuthKey: randBytes(32), RegistrationID: 1}}); err == nil {
+			t.Fatal("account without phone or passkey accepted")
+		}
+	})
+
+	t.Run("companion device limit and removal", func(t *testing.T) {
+		u := register(t, s)
+		var wg sync.WaitGroup
+		results := make(chan error, 8)
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, err := s.AddDevice(ctx, store.Device{UserID: u.ID, AuthKey: randBytes(32), RegistrationID: 5})
+				results <- err
+			}()
+		}
+		wg.Wait()
+		close(results)
+		ok, limited := 0, 0
+		for err := range results {
+			switch {
+			case err == nil:
+				ok++
+			case errors.Is(err, store.ErrDeviceLimit):
+				limited++
+			default:
+				t.Fatal(err)
+			}
+		}
+		if ok != 5 || limited != 3 {
+			t.Fatalf("ok=%d limited=%d, want 5/3", ok, limited)
+		}
+		devs, _ := s.ListDevices(ctx, u.ID)
+		if len(devs) != store.MaxDevices {
+			t.Fatalf("%d devices", len(devs))
+		}
+		if err := s.RemoveDevice(ctx, u.ID, 3); err != nil {
+			t.Fatal(err)
+		}
+		d, err := s.AddDevice(ctx, store.Device{UserID: u.ID, AuthKey: randBytes(32), RegistrationID: 5})
+		if err != nil || d.DeviceID != 3 {
+			t.Fatalf("freed slot not reused: %+v %v", d, err)
+		}
+		if err := s.RemoveDevice(ctx, u.ID, 3); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.GetDevice(ctx, u.ID, 3); !errors.Is(err, store.ErrNotFound) {
+			t.Fatal("removed device still present")
+		}
+		if err := s.TouchDevice(ctx, u.ID, 1, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AddDevice(ctx, store.Device{UserID: ulid.New(), AuthKey: randBytes(32), RegistrationID: 1}); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("device for unknown user: %v", err)
+		}
+	})
+}
+
+// Keys exercises store.KeyStore (needs an AccountStore on the same backend to create devices).
+func Keys(t *testing.T, accounts store.AccountStore, keys store.KeyStore) {
+	ctx := context.Background()
+	u := register(t, accounts)
+
+	if _, err := keys.TakeBundle(ctx, u.ID, 1); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("bundle without signed prekey: %v", err)
+	}
+	up := store.PreKeyUpload{
+		SignedPreKey: &store.SignedPreKey{KeyID: 1, PublicKey: randBytes(32), Signature: randBytes(64)},
+		LastResortPQ: &store.PQPreKey{KeyID: 1000, PublicKey: randBytes(1184), Signature: randBytes(64)},
+	}
+	for i := range 20 {
+		up.OneTimePreKey = append(up.OneTimePreKey, store.OneTimePreKey{KeyID: uint32(100 + i), PublicKey: randBytes(32)})
+	}
+	for i := range 3 {
+		up.PQPreKeys = append(up.PQPreKeys, store.PQPreKey{KeyID: uint32(500 + i), PublicKey: randBytes(1184), Signature: randBytes(64)})
+	}
+	if err := keys.PutPreKeys(ctx, u.ID, 1, up); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := keys.PreKeyCounts(ctx, u.ID, 1); c.OneTime != 20 || c.PQ != 3 {
+		t.Fatalf("counts %+v", c)
+	}
+
+	// 20 concurrent fetches must each get a distinct one-time key.
+	var mu sync.Mutex
+	seen := map[uint32]bool{}
+	pqSeen := map[uint32]int{}
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			b, err := keys.TakeBundle(ctx, u.ID, 1)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if b.OneTimePreKey == nil || seen[b.OneTimePreKey.KeyID] {
+				t.Errorf("one-time key missing or reused: %+v", b.OneTimePreKey)
+				return
+			}
+			seen[b.OneTimePreKey.KeyID] = true
+			if b.PQPreKey == nil {
+				t.Error("no PQ key")
+				return
+			}
+			pqSeen[b.PQPreKey.KeyID]++
+			if b.RegistrationID != 4242 || len(b.IdentityKey) != 32 || b.SignedPreKey.KeyID != 1 {
+				t.Errorf("bundle fields %+v", b)
+			}
+		}()
+	}
+	wg.Wait()
+	for id := uint32(500); id < 503; id++ {
+		if pqSeen[id] != 1 {
+			t.Fatalf("one-time PQ key %d handed out %d times", id, pqSeen[id])
+		}
+	}
+	if pqSeen[1000] != 17 {
+		t.Fatalf("last-resort PQ key handed out %d times, want 17", pqSeen[1000])
+	}
+	b, err := keys.TakeBundle(ctx, u.ID, 1)
+	if err != nil || b.OneTimePreKey != nil || b.PQPreKey == nil || !b.PQPreKey.LastResort {
+		t.Fatalf("exhausted bundle: %+v %v", b, err)
+	}
+	if c, _ := keys.PreKeyCounts(ctx, u.ID, 1); c.OneTime != 0 || c.PQ != 0 {
+		t.Fatalf("counts after drain %+v", c)
+	}
+	// Rotating the signed prekey.
+	_ = keys.PutPreKeys(ctx, u.ID, 1, store.PreKeyUpload{SignedPreKey: &store.SignedPreKey{KeyID: 2, PublicKey: randBytes(32), Signature: randBytes(64)}})
+	if b, _ := keys.TakeBundle(ctx, u.ID, 1); b.SignedPreKey.KeyID != 2 {
+		t.Fatalf("signed prekey not rotated: %d", b.SignedPreKey.KeyID)
+	}
+	if err := keys.PutPreKeys(ctx, u.ID, 6, up); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("upload for missing device: %v", err)
+	}
+}

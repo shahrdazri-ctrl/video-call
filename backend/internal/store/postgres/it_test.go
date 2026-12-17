@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/aether/backend/internal/store/storetest"
 	"github.com/aether/backend/migrations"
 )
 
@@ -85,4 +86,11 @@ func TestIntegrationMigrationsApplyOnceAndCreateSchema(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO users (id, phone_hash) VALUES ($1, $2)`, []byte{1, 2, 3}, make([]byte, 32)); err == nil {
 		t.Fatal("short id accepted")
 	}
+}
+
+func TestIntegrationAccounts(t *testing.T) { storetest.Accounts(t, New(itPool(t))) }
+
+func TestIntegrationKeys(t *testing.T) {
+	s := New(itPool(t))
+	storetest.Keys(t, s, s)
 }
