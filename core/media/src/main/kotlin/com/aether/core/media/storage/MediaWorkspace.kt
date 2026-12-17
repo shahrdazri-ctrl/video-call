@@ -13,6 +13,7 @@ import javax.inject.Singleton
  *  - `cache/media/chunks`    decrypted/encrypted chunk cache for streaming (LRU-capped, Phase 126)
  *  - `cache/media/downloads` fully downloaded plaintext files (LRU-capped)
  *  - `files/media/models`    on-demand models (speech recognition)
+ *  - `files/media/upload-sessions` tus upload URLs of unfinished uploads (resume across process death)
  */
 @Singleton
 class MediaWorkspace(private val filesRoot: File, private val cacheRoot: File) {
@@ -24,6 +25,7 @@ class MediaWorkspace(private val filesRoot: File, private val cacheRoot: File) {
     val downloadsDir: File get() = dir(cacheRoot, "downloads")
     val modelsDir: File get() = dir(filesRoot, "models")
     val scratchDir: File get() = dir(cacheRoot, "scratch")
+    val uploadSessionsDir: File get() = dir(filesRoot, "upload-sessions")
 
     /** A fresh, unique file in [outgoingDir] with the given extension (no dot). */
     fun newOutgoingFile(extension: String): File = File(outgoingDir, "${UUID.randomUUID()}.$extension")

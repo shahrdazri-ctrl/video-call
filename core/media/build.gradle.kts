@@ -21,4 +21,13 @@ dependencies {
     implementation(libs.media3.common)
     implementation(libs.media3.transformer)
     implementation(libs.media3.effect)
+
+    api(libs.okhttp)
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.hilt.work)
+    ksp(libs.androidx.hilt.compiler)
+
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.androidx.sqlite.framework)
+    testImplementation(libs.androidx.work.testing)
 }
