@@ -21,6 +21,7 @@ dependencies {
     implementation(libs.playServices.cronet)
     implementation(libs.kotlinx.coroutines.playServices)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.core.ktx)
 
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.okhttp.tls)
