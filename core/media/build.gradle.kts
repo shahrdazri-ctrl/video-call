@@ -36,6 +36,11 @@ dependencies {
     implementation(libs.camerax.video)
     implementation(libs.camerax.view)
     implementation(libs.camerax.extensions)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.gif)
+    implementation(libs.lottie.compose)
+    implementation(libs.mlkit.subjectSegmentation)
+    implementation(libs.kotlinx.coroutines.playServices)
     ksp(libs.androidx.hilt.compiler)
 
     testImplementation(libs.okhttp.mockwebserver)

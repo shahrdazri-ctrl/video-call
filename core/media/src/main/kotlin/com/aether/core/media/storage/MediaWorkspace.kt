@@ -24,6 +24,8 @@ class MediaWorkspace(private val filesRoot: File, private val cacheRoot: File) {
     val chunkCacheDir: File get() = dir(cacheRoot, "chunks")
     val downloadsDir: File get() = dir(cacheRoot, "downloads")
     val modelsDir: File get() = dir(filesRoot, "models")
+    val stickersDir: File get() = dir(filesRoot, "stickers")
+    val gifCacheDir: File get() = dir(cacheRoot, "gifs")
     val scratchDir: File get() = dir(cacheRoot, "scratch")
     val uploadSessionsDir: File get() = dir(filesRoot, "upload-sessions")
 

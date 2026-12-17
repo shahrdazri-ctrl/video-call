@@ -59,4 +59,12 @@
     <string name="media_trim_start_handle">Trim start</string>
     <string name="media_trim_end_handle">Trim end</string>
     <string name="media_trim_exporting">Preparing…</string>
+    <string name="media_sticker_recents">Recent</string>
+    <string name="media_sticker_favorites">Favorites</string>
+    <string name="media_sticker_gifs">GIFs</string>
+    <string name="media_sticker_create">Create from photo</string>
+    <string name="media_sticker_search_gifs">Search GIFs</string>
+    <string name="media_sticker_gifs_disabled">GIF search is turned off</string>
+    <string name="media_sticker_empty">Nothing here yet</string>
+    <string name="media_sticker_favorite_toggle">Toggle favorite</string>
 </resources>
