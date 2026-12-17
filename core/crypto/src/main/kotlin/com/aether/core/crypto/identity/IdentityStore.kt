@@ -46,6 +46,12 @@ interface IdentityStore {
     /** Creates (once) the local identity key pair and registration id. Idempotent. */
     suspend fun createLocalIdentity(): IdentityKeyPair
 
+    /**
+     * Installs an identity received through device linking (companion devices share the account
+     * identity but have their own registration id). Fails if a different identity already exists.
+     */
+    suspend fun importLocalIdentity(identity: IdentityKeyPair, registrationId: Int)
+
     /** @throws IllegalStateException if [createLocalIdentity] was never called. */
     suspend fun getIdentityKeyPair(): IdentityKeyPair
 
@@ -88,6 +94,17 @@ class PersistentIdentityStore(
         blobs.write(LOCAL, ByteWriter().byte(VERSION).bytes(pair.serialize()).int(regId).toByteArray())
         cachedLocal = pair to regId
         pair
+    }
+
+    override suspend fun importLocalIdentity(identity: IdentityKeyPair, registrationId: Int) = mutex.withLock {
+        val existing = loadLocal()
+        if (existing != null) {
+            check(existing.first.publicKey == identity.publicKey) { "a different local identity already exists" }
+            return@withLock
+        }
+        require(registrationId in 1..PreKeyGenerator.MAX_REGISTRATION_ID) { "invalid registration id" }
+        blobs.write(LOCAL, ByteWriter().byte(VERSION).bytes(identity.serialize()).int(registrationId).toByteArray())
+        cachedLocal = IdentityKeyPair.deserialize(identity.serialize()) to registrationId
     }
 
     override suspend fun getIdentityKeyPair(): IdentityKeyPair = mutex.withLock {

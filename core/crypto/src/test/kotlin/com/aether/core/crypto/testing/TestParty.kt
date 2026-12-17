@@ -1,6 +1,7 @@
 package com.aether.core.crypto.testing
 
 import com.aether.core.common.time.FakeClock
+import com.aether.core.crypto.identity.IdentityKeyPair
 import com.aether.core.crypto.identity.LocalKeyBootstrapper
 import com.aether.core.crypto.identity.PersistentIdentityStore
 import com.aether.core.crypto.identity.PersistentPreKeyStore
@@ -13,7 +14,13 @@ import com.aether.core.crypto.session.SessionManager
 import kotlinx.coroutines.runBlocking
 
 /** A fully wired protocol participant backed by in-memory sealed stores (shared by the crypto test suites). */
-class TestParty(val name: String, val deviceId: Int = 1, val clock: FakeClock = FakeClock(), oneTimeCount: Int = 10) {
+class TestParty(
+    val name: String,
+    val deviceId: Int = 1,
+    val clock: FakeClock = FakeClock(),
+    oneTimeCount: Int = 10,
+    linkedIdentity: IdentityKeyPair? = null,
+) {
     val address = ProtocolAddress(name, deviceId)
     val blobs = InMemorySecureBlobStore()
     val identityStore = PersistentIdentityStore(blobs, clock)
@@ -23,7 +30,10 @@ class TestParty(val name: String, val deviceId: Int = 1, val clock: FakeClock = 
     val bootstrapper = LocalKeyBootstrapper(identityStore, preKeyStore, clock)
 
     init {
-        runBlocking { bootstrapper.bootstrap(oneTimeCount) }
+        runBlocking {
+            linkedIdentity?.let { identityStore.importLocalIdentity(it, 1000 + deviceId) }
+            bootstrapper.bootstrap(oneTimeCount)
+        }
     }
 
     val identity get() = runBlocking { identityStore.getIdentityKeyPair() }

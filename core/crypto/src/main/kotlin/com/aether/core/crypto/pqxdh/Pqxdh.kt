@@ -1,7 +1,5 @@
 package com.aether.core.crypto.pqxdh
 
-import com.aether.core.common.ConstantTime
-import com.aether.core.crypto.InvalidKeyException
 import com.aether.core.crypto.InvalidPreKeyException
 import com.aether.core.crypto.MalformedDataException
 import com.aether.core.crypto.identity.IdentityKey
@@ -109,9 +107,6 @@ object Pqxdh {
             throw InvalidPreKeyException("prekey id mismatch")
         }
         if (header.oneTimePreKeyId != oneTimePreKey?.id) throw InvalidPreKeyException("one-time prekey mismatch")
-        if (ConstantTime.equals(header.identityKey.serialize(), local.publicKey.serialize())) {
-            throw InvalidKeyException("initiator identity equals responder identity")
-        }
         val dh1 = X25519.agree(signedPreKey.keyPair.privateKey, header.identityKey.agreementKey)
         val dh2 = local.agree(header.ephemeralKey)
         val dh3 = X25519.agree(signedPreKey.keyPair.privateKey, header.ephemeralKey)
