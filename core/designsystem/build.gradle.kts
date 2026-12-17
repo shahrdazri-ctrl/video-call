@@ -12,4 +12,5 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     api(libs.haze)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.coil.compose)
 }
