@@ -13,6 +13,7 @@ import com.aether.core.crypto.prekey.PreKeyServerApi
 import com.aether.core.crypto.session.PersistentSessionStore
 import com.aether.core.crypto.session.SessionManager
 import com.aether.core.crypto.session.SessionStore
+import com.aether.core.crypto.vault.VaultManager
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -61,4 +62,9 @@ object CryptoStoresModule {
     @Provides
     @Singleton
     fun provideSenderKeyStore(@CryptoStorage blobs: SecureBlobStore): SenderKeyStore = PersistentSenderKeyStore(blobs)
+
+    @Provides
+    @Singleton
+    fun provideVaultManager(@CryptoStorage blobs: SecureBlobStore, clock: Clock, random: SecureRandom): VaultManager =
+        VaultManager(blobs, clock, random = random)
 }
