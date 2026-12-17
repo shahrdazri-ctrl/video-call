@@ -26,4 +26,5 @@
     <string name="aether_sheet_dismiss">Dismiss</string>
     <string name="aether_reaction_description">React with %1$s</string>
     <string name="aether_list_detail_empty">Select a conversation</string>
+    <string name="aether_lightbox_close">Close media viewer</string>
 </resources>
