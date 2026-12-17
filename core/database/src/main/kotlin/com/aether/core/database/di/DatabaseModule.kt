@@ -6,6 +6,7 @@ import com.aether.core.database.AetherDatabaseBuilder
 import com.aether.core.database.DatabaseTransactionRunner
 import com.aether.core.database.RoomTransactionRunner
 import com.aether.core.database.dao.DbMetaDao
+import com.aether.core.database.dao.MessageSearchDao
 import com.aether.core.database.security.DatabaseKeyProvider
 import com.aether.core.database.security.SqlCipherOpenHelperFactory
 import dagger.Binds
@@ -33,6 +34,9 @@ object DatabaseModule {
 
     @Provides
     fun provideDbMetaDao(db: AetherDatabase): DbMetaDao = db.dbMetaDao()
+
+    @Provides
+    fun provideMessageSearchDao(db: AetherDatabase): MessageSearchDao = db.messageSearchDao()
 }
 
 @Module

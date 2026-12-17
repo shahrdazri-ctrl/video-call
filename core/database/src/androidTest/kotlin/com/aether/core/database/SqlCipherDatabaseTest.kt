@@ -1,6 +1,9 @@
 package com.aether.core.database
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.aether.core.database.search.MessageSearchEngine
+import com.aether.core.database.search.SearchEngineKind
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,5 +36,10 @@ class SqlCipherDatabaseTest {
     fun walAndForeignKeysAreEnabled() {
         assertEquals("wal", pragma("journal_mode").lowercase())
         assertEquals("1", pragma("foreign_keys"))
+    }
+
+    @Test
+    fun sqlCipherShipsFts5SoTheFts5EngineIsActive() = runTest {
+        assertEquals(SearchEngineKind.FTS5, MessageSearchEngine(db).engine())
     }
 }

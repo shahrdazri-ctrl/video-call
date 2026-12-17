@@ -35,6 +35,7 @@ dependencies {
     testImplementation(libs.room.testing)
     testImplementation(libs.androidx.paging.testing)
     testImplementation(libs.androidx.sqlite.framework)
+    testImplementation(libs.sqlite.jdbc)
 
     androidTestImplementation(libs.room.testing)
     androidTestImplementation(libs.androidx.paging.testing)

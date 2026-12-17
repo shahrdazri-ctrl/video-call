@@ -6,6 +6,7 @@ import androidx.room.TypeConverters
 import com.aether.core.database.converter.CoreConverters
 import com.aether.core.database.converter.EnumConverters
 import com.aether.core.database.dao.DbMetaDao
+import com.aether.core.database.dao.MessageSearchDao
 import com.aether.core.database.entity.AttachmentChunkEntity
 import com.aether.core.database.entity.AttachmentEntity
 import com.aether.core.database.entity.BandwidthUsageEntity
@@ -26,6 +27,7 @@ import com.aether.core.database.entity.LinkPreviewEntity
 import com.aether.core.database.entity.MentionEntity
 import com.aether.core.database.entity.MessageEditEntity
 import com.aether.core.database.entity.MessageEntity
+import com.aether.core.database.entity.MessageFtsEntity
 import com.aether.core.database.entity.MessageLocationEntity
 import com.aether.core.database.entity.MessageReminderEntity
 import com.aether.core.database.entity.OutboxEntity
@@ -83,6 +85,7 @@ import com.aether.core.database.entity.UserEntity
         ChatFolderMemberEntity::class,
         AttachmentChunkEntity::class,
         BandwidthUsageEntity::class,
+        MessageFtsEntity::class,
     ],
     version = AetherDatabase.VERSION,
     exportSchema = true,
@@ -90,6 +93,8 @@ import com.aether.core.database.entity.UserEntity
 @TypeConverters(CoreConverters::class, EnumConverters::class)
 abstract class AetherDatabase : RoomDatabase() {
     abstract fun dbMetaDao(): DbMetaDao
+
+    abstract fun messageSearchDao(): MessageSearchDao
 
     companion object {
         const val VERSION = 1
