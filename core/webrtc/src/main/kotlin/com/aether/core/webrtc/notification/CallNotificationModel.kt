@@ -12,5 +12,7 @@ data class CallNotificationModel(
     val video: Boolean,
     val connectedAtMillis: Long? = null,
     val muted: Boolean = false,
+    /** Adds the mediaProjection foreground-service type while the screen is shared. */
+    val screenSharing: Boolean = false,
     val avatar: Bitmap? = null,
 )

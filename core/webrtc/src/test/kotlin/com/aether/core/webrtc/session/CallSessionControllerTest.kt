@@ -1,5 +1,6 @@
 package com.aether.core.webrtc.session
 
+import android.content.Intent
 import com.aether.core.common.time.FakeClock
 import com.aether.core.proto.wire.CallSignal
 import com.aether.core.webrtc.audio.AudioRoute
@@ -10,6 +11,7 @@ import com.aether.core.webrtc.ice.IceCandidateSpec
 import com.aether.core.webrtc.ice.IceLinkState
 import com.aether.core.webrtc.net.CallNetworkProfile
 import com.aether.core.webrtc.net.NetworkHandover
+import com.aether.core.webrtc.screenshare.ScreenShareRequest
 import com.aether.core.webrtc.stats.CallStatsSample
 import com.aether.core.webrtc.testing.FakeAudioRouting
 import com.aether.core.webrtc.testing.FakeIdentity
@@ -422,5 +424,40 @@ class CallSessionControllerTest {
         assertEquals(before + 2, factory.last.log.size)
         c.hangUp()
         runCurrent()
+    }
+
+    @Test
+    fun `screen share replaces the camera and offers video on a voice call`() = callTest {
+        val c = connectOutgoing(video = false)
+        val request = ScreenShareRequest(Intent(), withSystemAudio = true)
+        c.startScreenShare(request)
+        runCurrent()
+        assertTrue(factory.last.sharing)
+        assertTrue(c.state.value.screenSharing)
+        assertTrue(transport.sent.last().offer.video, "voice call renegotiates to carry the screen")
+        assertEquals(CallControlMessage.CameraOn(true), CallControlMessage.decode(factory.last.sentData.last()))
+
+        factory.last.onShareStopped?.invoke()
+        runCurrent()
+        assertFalse(c.state.value.screenSharing, "revoked projection stops sharing")
+        assertFalse(factory.last.sharing)
+    }
+
+    @Test
+    fun `screen share is not started before the call connects or when capture fails`() = callTest {
+        val c = controller(CallDirectionKind.OUTGOING, video = true)
+        c.start()
+        runCurrent()
+        c.startScreenShare(ScreenShareRequest(Intent(), withSystemAudio = false))
+        runCurrent()
+        assertFalse(c.state.value.screenSharing)
+        c.onSignal(answer())
+        runCurrent()
+        factory.last.events.tryEmit(PeerEvent.IceState(IceLinkState.CONNECTED))
+        factory.last.shareSucceeds = false
+        runCurrent()
+        c.startScreenShare(ScreenShareRequest(Intent(), withSystemAudio = false))
+        runCurrent()
+        assertFalse(c.state.value.screenSharing)
     }
 }

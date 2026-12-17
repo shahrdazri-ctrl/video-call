@@ -16,6 +16,7 @@ import com.aether.core.webrtc.net.CallNetworkSignals
 import com.aether.core.webrtc.notification.CallActionHandler
 import com.aether.core.webrtc.notification.CallNotificationKind
 import com.aether.core.webrtc.notification.CallNotificationModel
+import com.aether.core.webrtc.screenshare.ScreenShareRequest
 import com.aether.core.webrtc.signaling.CallSignalingTransport
 import com.aether.core.webrtc.telecom.TelecomAudioEndpoint
 import com.aether.core.webrtc.telecom.TelecomCallEvents
@@ -191,7 +192,7 @@ class CallManager internal constructor(
             }
         }
         scope.launch {
-            controller.state.map { it.micMuted to it.phase }.distinctUntilChanged().collect { (_, phase) ->
+            controller.state.map { Triple(it.micMuted, it.phase, it.screenSharing) }.distinctUntilChanged().collect { (_, phase, _) ->
                 if (phase == CallPhase.CONNECTED || phase == CallPhase.RECONNECTING || phase == CallPhase.ON_HOLD) {
                     deps.system.showNotification(model(controller, CallNotificationKind.ONGOING))
                 }
@@ -241,6 +242,7 @@ class CallManager internal constructor(
             video = state.videoCall,
             connectedAtMillis = state.connectedAtMillis,
             muted = state.micMuted,
+            screenSharing = state.screenSharing,
         )
     }
 
@@ -262,6 +264,22 @@ class CallManager internal constructor(
 
     override fun toggleMute(callId: String) {
         controller(callId)?.toggleMute()
+    }
+
+    /** Phase 155: promotes the call service to mediaProjection, then starts presenting. */
+    fun startScreenShare(request: ScreenShareRequest): Job = scope.launch {
+        val c = _activeCall.value ?: return@launch
+        deps.system.showNotification(model(c, CallNotificationKind.ONGOING).copy(screenSharing = true))
+        if (!deps.system.awaitScreenCaptureForeground()) {
+            SafeLogger.w(TAG) { "mediaProjection foreground service unavailable; not sharing" }
+            deps.system.showNotification(model(c, CallNotificationKind.ONGOING))
+            return@launch
+        }
+        c.startScreenShare(request)
+    }
+
+    fun stopScreenShare() {
+        _activeCall.value?.stopScreenShare()
     }
 
     fun selectAudioRoute(route: AudioRoute) {

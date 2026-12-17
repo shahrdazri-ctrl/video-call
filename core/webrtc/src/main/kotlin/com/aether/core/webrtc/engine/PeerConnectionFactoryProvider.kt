@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaRecorder
 import com.aether.core.common.log.SafeLogger
+import com.aether.core.webrtc.screenshare.ScreenAudioMixer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -34,6 +35,9 @@ class PeerConnectionFactoryProvider @Inject constructor(
     private val audioTaps: CallAudioTaps,
 ) {
     private val lock = Any()
+
+    /** System-audio mixer for screen sharing (Phase 155), installed on the ADM's capture path. */
+    val screenAudioMixer = ScreenAudioMixer()
     private var state: FactoryState? = null
 
     /** Shared EGL context for encoders, decoders and renderers. */
@@ -82,6 +86,7 @@ class PeerConnectionFactoryProvider @Inject constructor(
                     .build(),
             )
             .setPlaybackSamplesReadyCallback { samples -> audioTaps.onPlayback(samples.sampleRate, samples.channelCount, samples.data) }
+            .setAudioBufferCallback(screenAudioMixer)
             .setAudioRecordErrorCallback(AudioErrorLogger)
             .setAudioTrackErrorCallback(AudioErrorLogger)
             .createAudioDeviceModule()

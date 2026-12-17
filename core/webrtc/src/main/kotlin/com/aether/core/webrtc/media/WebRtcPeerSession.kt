@@ -1,6 +1,7 @@
 package com.aether.core.webrtc.media
 
 import android.content.Context
+import android.media.projection.MediaProjection
 import com.aether.core.common.log.SafeLogger
 import com.aether.core.webrtc.audio.ns.NoiseSuppressionController
 import com.aether.core.webrtc.e2ee.AetherFrameKeyProvider
@@ -11,6 +12,8 @@ import com.aether.core.webrtc.ice.IceCandidateSpec
 import com.aether.core.webrtc.ice.IceLinkState
 import com.aether.core.webrtc.ice.RtcConfigurationFactory
 import com.aether.core.webrtc.net.CallNetworkProfile
+import com.aether.core.webrtc.screenshare.ScreenCaptureGeometry
+import com.aether.core.webrtc.screenshare.ScreenShareRequest
 import com.aether.core.webrtc.sdp.AudioEncodingPlan
 import com.aether.core.webrtc.sdp.OpusParameters
 import com.aether.core.webrtc.sdp.OpusProfiles
@@ -53,6 +56,7 @@ import livekit.org.webrtc.MediaStreamTrack
 import livekit.org.webrtc.PeerConnection
 import livekit.org.webrtc.RtpReceiver
 import livekit.org.webrtc.RtpTransceiver
+import livekit.org.webrtc.ScreenCapturerAndroid
 import livekit.org.webrtc.SdpObserver
 import livekit.org.webrtc.SessionDescription
 import livekit.org.webrtc.SurfaceTextureHelper
@@ -98,6 +102,10 @@ class WebRtcPeerSession(
     private var videoSource: VideoSource? = null
     private var localVideo: VideoTrack? = null
     private var videoSendAllowed = true
+    private var screen: ScreenCapturerAndroid? = null
+    private var screenHelper: SurfaceTextureHelper? = null
+    private var screenSource: VideoSource? = null
+    private var screenTrack: VideoTrack? = null
 
     private val dataChannel: DataChannel = pc.createDataChannel(
         DATA_LABEL,
@@ -225,6 +233,65 @@ class WebRtcPeerSession(
 
     override fun remoteOffersVideo(sdp: String): Boolean = SdpInspector.authorSends(sdp, "video")
 
+    override suspend fun startScreenShare(request: ScreenShareRequest, onStopped: () -> Unit): Boolean {
+        stopScreenShare()
+        stopCamera()
+        val metrics = context.resources.displayMetrics
+        val (width, height) = ScreenCaptureGeometry.fit(metrics.widthPixels, metrics.heightPixels)
+        val capturer = ScreenCapturerAndroid(
+            request.projectionData,
+            object : MediaProjection.Callback() {
+                override fun onStop() = onStopped()
+            },
+        )
+        val helper = SurfaceTextureHelper.create(SCREEN_THREAD, provider.eglBase.eglBaseContext)
+        val source = factory.createVideoSource(true)
+        try {
+            capturer.initialize(helper, context, source.capturerObserver)
+            capturer.startCapture(width, height, ScreenCaptureGeometry.FPS)
+        } catch (e: RuntimeException) {
+            // SecurityException (consent reused/revoked) or IllegalStateException (no mediaProjection FGS).
+            SafeLogger.w(TAG, e) { "screen capture refused" }
+            capturer.dispose()
+            source.dispose()
+            helper.dispose()
+            return false
+        }
+        val track = factory.createVideoTrack(SCREEN_TRACK_ID, source)
+        screen = capturer
+        screenHelper = helper
+        screenSource = source
+        screenTrack = track
+        ensureVideo(true)
+        videoTransceiver?.sender?.setTrack(track, false)
+        applyVideoPlan()
+        _videoTracks.value = _videoTracks.value.copy(local = track)
+        if (request.systemAudioSupported) capturer.mediaProjection?.let(provider.screenAudioMixer::attach)
+        return true
+    }
+
+    override fun stopScreenShare() {
+        val capturer = screen ?: return
+        provider.screenAudioMixer.detach()
+        try {
+            capturer.stopCapture()
+        } catch (e: InterruptedException) {
+            SafeLogger.w(TAG, e) { "screen capture stop interrupted" }
+            Thread.currentThread().interrupt()
+        }
+        videoTransceiver?.sender?.setTrack(null, false)
+        capturer.dispose()
+        screenTrack?.dispose()
+        screenSource?.dispose()
+        screenHelper?.dispose()
+        screen = null
+        screenTrack = null
+        screenSource = null
+        screenHelper = null
+        applyVideoPlan()
+        _videoTracks.value = _videoTracks.value.copy(local = null)
+    }
+
     override suspend fun stats(): CallStatsSample? = suspendCancellableCoroutine { cont ->
         pc.getStats { report -> cont.resume(RtcStatsParser.parse((report.timestampUs / MICROS).toLong(), report.toEntries())) }
     }
@@ -233,6 +300,7 @@ class WebRtcPeerSession(
         dataChannel.state() == DataChannel.State.OPEN && dataChannel.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), true))
 
     override fun close() {
+        stopScreenShare()
         stopCamera()
         cryptors.dispose()
         dataChannel.unregisterObserver()
@@ -267,8 +335,9 @@ class WebRtcPeerSession(
 
     private fun applyVideoPlan() {
         val sender = videoTransceiver?.sender ?: return
-        val plan = VideoLayerPlanner.plan(VideoCodecKind.H264, VideoContentKind.CAMERA, profile)
-        val sending = videoSendAllowed && localVideo != null
+        val content = if (screenTrack != null) VideoContentKind.SCREEN_SHARE else VideoContentKind.CAMERA
+        val plan = VideoLayerPlanner.plan(VideoCodecKind.H264, content, profile)
+        val sending = videoSendAllowed && (localVideo != null || screenTrack != null)
         val effective = if (sending) plan else plan.copy(layers = plan.layers.map { it.copy(active = false) })
         sender.applyVideoPlan(effective)
     }
@@ -360,6 +429,8 @@ class WebRtcPeerSession(
         const val DATA_LABEL = "aether-ctl"
         const val DATA_CHANNEL_ID = 0
         const val CAPTURE_THREAD = "AetherCapture"
+        const val SCREEN_THREAD = "AetherScreen"
+        const val SCREEN_TRACK_ID = "aether-screen"
         const val MICROS = 1_000.0
         const val CAP_3G_KBPS = 250
         const val CAP_2G_KBPS = 30

@@ -5,6 +5,7 @@ import com.aether.core.webrtc.ice.IceCandidateSpec
 import com.aether.core.webrtc.ice.IceLinkState
 import com.aether.core.webrtc.ice.IceServerSpec
 import com.aether.core.webrtc.net.CallNetworkProfile
+import com.aether.core.webrtc.screenshare.ScreenShareRequest
 import com.aether.core.webrtc.sdp.OpusParameters
 import com.aether.core.webrtc.stats.CallStatsSample
 import kotlinx.coroutines.flow.Flow
@@ -59,6 +60,14 @@ interface PeerSession {
 
     /** Whether the remote description currently negotiates a video m-line with media flowing to us. */
     fun remoteOffersVideo(sdp: String): Boolean
+
+    /**
+     * Phase 155: replaces the camera with a capture of the screen (1080p @ 10 fps, resolution-preserving) and, when
+     * requested on Android 10+, mixes system audio into the microphone. [onStopped] fires if the system revokes the
+     * projection. Returns `false` when capture could not start.
+     */
+    suspend fun startScreenShare(request: ScreenShareRequest, onStopped: () -> Unit): Boolean
+    fun stopScreenShare()
 
     suspend fun stats(): CallStatsSample?
     fun sendData(bytes: ByteArray): Boolean

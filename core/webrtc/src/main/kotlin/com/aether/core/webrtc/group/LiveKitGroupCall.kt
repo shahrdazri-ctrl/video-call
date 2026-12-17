@@ -1,6 +1,7 @@
 package com.aether.core.webrtc.group
 
 import android.content.Context
+import android.os.Build
 import com.aether.core.common.log.SafeLogger
 import com.aether.core.common.time.Clock
 import com.aether.core.webrtc.audio.ns.NoiseSuppressionController
@@ -9,21 +10,33 @@ import com.aether.core.webrtc.e2ee.CallKeyDistributor
 import com.aether.core.webrtc.e2ee.CallKeyEnvelope
 import com.aether.core.webrtc.e2ee.CallMediaKeyRing
 import com.aether.core.webrtc.net.CallNetworkSignals
+import com.aether.core.webrtc.screenshare.ScreenCaptureGeometry
+import com.aether.core.webrtc.screenshare.ScreenShareRequest
+import com.aether.core.webrtc.video.VideoCodecKind
+import com.aether.core.webrtc.video.VideoContentKind
+import com.aether.core.webrtc.video.VideoLayerPlanner
+import com.aether.core.webrtc.video.toLiveKitDefaults
 import io.livekit.android.AudioOptions
 import io.livekit.android.ConnectOptions
 import io.livekit.android.LiveKit
 import io.livekit.android.LiveKitOverrides
 import io.livekit.android.RoomOptions
 import io.livekit.android.audio.AudioProcessorOptions
+import io.livekit.android.audio.ScreenAudioCapturer
 import io.livekit.android.e2ee.E2EEOptions
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.room.Room
 import io.livekit.android.room.participant.Participant
 import io.livekit.android.room.track.DataPublishReliability
+import io.livekit.android.room.track.LocalAudioTrack
+import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.RemoteTrackPublication
 import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.VideoCaptureParameter
 import io.livekit.android.room.track.VideoQuality
 import io.livekit.android.room.track.VideoTrack
+import io.livekit.android.room.track.screencapture.ScreenCaptureParams
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -40,6 +53,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import livekit.LivekitModels
+import livekit.org.webrtc.ScreenCapturerAndroid
 
 /** A decrypted data message from another member. */
 class GroupDataMessage(val fromParticipantId: String, val topic: String, val payload: ByteArray)
@@ -158,6 +172,55 @@ class LiveKitGroupCall(
         val reliability = if (reliable) DataPublishReliability.RELIABLE else DataPublishReliability.LOSSY
         room.localParticipant.publishData(sealed, reliability, topic)
     }
+
+    /**
+     * Phase 155: presents the screen at 1080p @ 10 fps (resolution-preserving, no simulcast) through LiveKit's own
+     * mediaProjection foreground service, optionally mixing system audio into the microphone track (Android 10+).
+     */
+    fun startScreenShare(request: ScreenShareRequest) = scope.launch {
+        val local = room.localParticipant
+        val metrics = context.resources.displayMetrics
+        val (width, height) = ScreenCaptureGeometry.fit(metrics.widthPixels, metrics.heightPixels)
+        val plan = VideoLayerPlanner.plan(VideoCodecKind.H264, VideoContentKind.SCREEN_SHARE, network.profile.value)
+        if (plan.topLayer() == null) return@launch
+        local.screenShareTrackPublishDefaults = plan.toLiveKitDefaults()
+        local.screenShareTrackCaptureDefaults = LocalVideoTrackOptions(
+            isScreencast = true,
+            captureParams = VideoCaptureParameter(width, height, ScreenCaptureGeometry.FPS),
+        )
+        val started = try {
+            local.setScreenShareEnabled(true, ScreenCaptureParams(request.projectionData, null, null) { stopScreenShare() })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SafeLogger.w(TAG, e) { "screen share failed" }
+            false
+        }
+        if (started && request.systemAudioSupported) attachSystemAudio()
+        refresh()
+    }
+
+    fun stopScreenShare() = scope.launch {
+        screenAudio?.releaseAudioResources()
+        screenAudio = null
+        micTrack()?.setAudioBufferCallback(null)
+        room.localParticipant.setScreenShareEnabled(false)
+        refresh()
+    }
+
+    private var screenAudio: ScreenAudioCapturer? = null
+
+    private fun attachSystemAudio() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val screenTrack = room.localParticipant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? LocalVideoTrack
+        val projection = (screenTrack?.capturer as? ScreenCapturerAndroid)?.mediaProjection ?: return
+        val capturer = ScreenAudioCapturer(projection)
+        screenAudio = capturer
+        micTrack()?.setAudioBufferCallback(capturer)
+    }
+
+    private fun micTrack(): LocalAudioTrack? =
+        room.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
 
     /** Video track of a member for the renderer (`null` while unsubscribed). */
     fun videoTrack(participantId: String, screenShare: Boolean = false): VideoTrack? {

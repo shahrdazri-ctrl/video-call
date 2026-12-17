@@ -13,6 +13,7 @@ import com.aether.core.webrtc.ice.IceLinkState
 import com.aether.core.webrtc.ice.IceRestartController
 import com.aether.core.webrtc.ice.TrickleIceBatcher
 import com.aether.core.webrtc.net.CallNetworkProfile
+import com.aether.core.webrtc.screenshare.ScreenShareRequest
 import com.aether.core.webrtc.sdp.OpusProfiles
 import com.aether.core.webrtc.stats.CallStatsSample
 import com.aether.core.webrtc.stats.LinkMetrics
@@ -217,6 +218,37 @@ class CallSessionController(
         s.setVideoSendAllowed(!held && state.value.localVideoEnabled && (degradation?.videoAllowed ?: true))
         s.sendData(CallControlMessage.Held(held).encode())
         _state.update { it.copy(phase = if (held) CallPhase.ON_HOLD else CallPhase.CONNECTED) }
+    }
+
+    // ---------------------------------------------------------------------------------------------- Phase 155
+
+    /**
+     * Presents the screen instead of the camera. On a voice call this also offers video to the peer (who sees the
+     * usual consent prompt). Call through [CallManager.startScreenShare], which first moves the foreground service to
+     * the mediaProjection type.
+     */
+    fun startScreenShare(request: ScreenShareRequest) = launch {
+        val s = session ?: return@launch
+        val phase = state.value.phase
+        if (phase != CallPhase.CONNECTED && phase != CallPhase.RECONNECTING) return@launch
+        if (!profile.allowsVideo || state.value.screenSharing) return@launch
+        val started = s.startScreenShare(request) { scope.launch { stopScreenShareNow() } }
+        if (!started) return@launch
+        _state.update { it.copy(screenSharing = true, localVideoEnabled = false) }
+        s.sendData(CallControlMessage.CameraOn(true).encode())
+        if (!state.value.videoCall && !state.value.outgoingVideoRequestPending) {
+            _state.update { it.copy(outgoingVideoRequestPending = true, videoRequestDeclined = false) }
+            renegotiate(s, withVideo = true)
+        }
+    }
+
+    fun stopScreenShare() = launch { stopScreenShareNow() }
+
+    private fun stopScreenShareNow() {
+        if (!state.value.screenSharing) return
+        session?.stopScreenShare()
+        session?.sendData(CallControlMessage.CameraOn(false).encode())
+        _state.update { it.copy(screenSharing = false) }
     }
 
     // ---------------------------------------------------------------------------------------------- Phase 150

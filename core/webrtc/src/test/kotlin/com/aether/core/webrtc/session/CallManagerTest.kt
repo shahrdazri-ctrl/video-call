@@ -1,5 +1,6 @@
 package com.aether.core.webrtc.session
 
+import android.content.Intent
 import com.aether.core.common.id.UlidGenerator
 import com.aether.core.common.time.FakeClock
 import com.aether.core.proto.wire.CallSignal
@@ -10,6 +11,7 @@ import com.aether.core.webrtc.ice.IceLinkState
 import com.aether.core.webrtc.ice.TurnCredentialProvider
 import com.aether.core.webrtc.notification.CallNotificationKind
 import com.aether.core.webrtc.notification.CallNotificationModel
+import com.aether.core.webrtc.screenshare.ScreenShareRequest
 import com.aether.core.webrtc.telecom.TelecomAudioEndpoint
 import com.aether.core.webrtc.telecom.TelecomCallInfo
 import com.aether.core.webrtc.testing.FakeAudioRouting
@@ -82,6 +84,8 @@ class CallManagerTest {
         override fun stopRinging() {
             log += "stopRing"
         }
+        var projectionReady = true
+        override suspend fun awaitScreenCaptureForeground(): Boolean = projectionReady.also { log += "awaitProjection" }
     }
 
     private fun TestScope.manager(): CallManager = CallManager(
@@ -221,5 +225,31 @@ class CallManagerTest {
         runCurrent()
         assertNotNull(m.activeCall.value)
         assertTrue(ended.isEmpty())
+    }
+
+    @Test
+    fun `screen share waits for the mediaProjection service type`() = managerTest { m ->
+        m.startCall(peerId, video = true)
+        runCurrent()
+        val call = m.activeCall.value!!
+        transport.deliver(incoming(call.callId) { setAnswer(CallSignal.SdpAnswer.newBuilder().setSdp("a")) })
+        runCurrent()
+        factory.last.events.tryEmit(PeerEvent.IceState(IceLinkState.CONNECTED))
+        runCurrent()
+
+        system.projectionReady = false
+        m.startScreenShare(ScreenShareRequest(Intent(), withSystemAudio = false))
+        runCurrent()
+        assertFalse(factory.last.sharing)
+        assertFalse(system.notifications.last().screenSharing, "service reverted to call types")
+
+        system.projectionReady = true
+        m.startScreenShare(ScreenShareRequest(Intent(), withSystemAudio = false))
+        runCurrent()
+        assertTrue(factory.last.sharing)
+        assertTrue(system.notifications.last().screenSharing)
+        m.stopScreenShare()
+        runCurrent()
+        assertFalse(system.notifications.last().screenSharing)
     }
 }

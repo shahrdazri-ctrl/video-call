@@ -22,6 +22,9 @@ interface CallSystemIntegration {
     fun clearNotification()
     fun startRinging()
     fun stopRinging()
+
+    /** Phase 155: waits until the call service may hold a MediaProjection (foreground type mediaProjection). */
+    suspend fun awaitScreenCaptureForeground(): Boolean
 }
 
 /** Ending a call ends everything else that represents it on the device; called when a call log entry is due. */
@@ -82,6 +85,8 @@ class AndroidCallSystemIntegration @Inject constructor(
     override fun startRinging() = ringer.start()
 
     override fun stopRinging() = ringer.stop()
+
+    override suspend fun awaitScreenCaptureForeground(): Boolean = foreground.awaitMediaProjectionType()
 
     private companion object {
         const val LABEL = "Aether"

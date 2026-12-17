@@ -10,6 +10,7 @@ import com.aether.core.webrtc.ice.IceCandidateSpec
 import com.aether.core.webrtc.net.CallNetworkProfile
 import com.aether.core.webrtc.net.CallNetworkSignals
 import com.aether.core.webrtc.net.NetworkHandover
+import com.aether.core.webrtc.screenshare.ScreenShareRequest
 import com.aether.core.webrtc.sdp.OpusParameters
 import com.aether.core.webrtc.session.CallVideoTracks
 import com.aether.core.webrtc.session.LocalCallIdentity
@@ -83,6 +84,22 @@ class FakePeerSession(val config: PeerSessionConfig) : PeerSession {
     }
 
     override fun remoteOffersVideo(sdp: String): Boolean = sdp.contains("video-send")
+
+    var sharing = false
+    var onShareStopped: (() -> Unit)? = null
+    var shareSucceeds = true
+
+    override suspend fun startScreenShare(request: ScreenShareRequest, onStopped: () -> Unit): Boolean {
+        if (!shareSucceeds) return false
+        sharing = true
+        cameraOn = false
+        onShareStopped = onStopped
+        return true
+    }
+
+    override fun stopScreenShare() {
+        sharing = false
+    }
 
     override suspend fun stats(): CallStatsSample? = statsProvider()
 

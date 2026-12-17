@@ -90,6 +90,8 @@ data class CallUiState(
     val outgoingVideoRequestPending: Boolean = false,
     val videoRequestDeclined: Boolean = false,
     val lastHandoverBlipMs: Long? = null,
+    /** We are presenting our screen (drives the floating red "Stop sharing" pill). */
+    val screenSharing: Boolean = false,
     val endReason: CallEndReason? = null,
 ) {
     val isActive: Boolean get() = phase != CallPhase.ENDED
