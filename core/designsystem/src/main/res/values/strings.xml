@@ -14,4 +14,12 @@
     <string name="aether_audio_speed">Playback speed %1$s</string>
     <string name="aether_audio_scrubber">Voice message position</string>
     <string name="aether_audio_recording">Recording voice message</string>
+    <string name="aether_net_offline">Offline — Queued</string>
+    <plurals name="aether_net_offline_queued">
+        <item quantity="one">Offline — %d Queued</item>
+        <item quantity="other">Offline — %d Queued</item>
+    </plurals>
+    <string name="aether_net_survival">2G Survival Mode · Audio Optimized</string>
+    <string name="aether_net_connecting">Connecting…</string>
+    <string name="aether_net_reconnecting">Reconnecting…</string>
 </resources>

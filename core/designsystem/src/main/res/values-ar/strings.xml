@@ -18,4 +18,16 @@
     <string name="aether_audio_speed">سرعة التشغيل %1$s</string>
     <string name="aether_audio_scrubber">موضع الرسالة الصوتية</string>
     <string name="aether_audio_recording">جارٍ تسجيل رسالة صوتية</string>
+    <string name="aether_net_offline">غير متصل — في قائمة الانتظار</string>
+    <plurals name="aether_net_offline_queued">
+        <item quantity="zero">غير متصل — لا شيء في الانتظار</item>
+        <item quantity="one">غير متصل — رسالة واحدة في الانتظار</item>
+        <item quantity="two">غير متصل — رسالتان في الانتظار</item>
+        <item quantity="few">غير متصل — %d رسائل في الانتظار</item>
+        <item quantity="many">غير متصل — %d رسالة في الانتظار</item>
+        <item quantity="other">غير متصل — %d رسالة في الانتظار</item>
+    </plurals>
+    <string name="aether_net_survival">وضع البقاء 2G · محسّن للصوت</string>
+    <string name="aether_net_connecting">جارٍ الاتصال…</string>
+    <string name="aether_net_reconnecting">جارٍ إعادة الاتصال…</string>
 </resources>
