@@ -6,6 +6,9 @@ import com.aether.core.crypto.identity.PersistentIdentityStore
 import com.aether.core.crypto.identity.PersistentPreKeyStore
 import com.aether.core.crypto.identity.PreKeyStore
 import com.aether.core.crypto.keystore.SecureBlobStore
+import com.aether.core.crypto.session.PersistentSessionStore
+import com.aether.core.crypto.session.SessionManager
+import com.aether.core.crypto.session.SessionStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -25,4 +28,18 @@ object CryptoStoresModule {
     @Provides
     @Singleton
     fun providePreKeyStore(@CryptoStorage blobs: SecureBlobStore, random: SecureRandom): PreKeyStore = PersistentPreKeyStore(blobs, random)
+
+    @Provides
+    @Singleton
+    fun provideSessionStore(@CryptoStorage blobs: SecureBlobStore): SessionStore = PersistentSessionStore(blobs)
+
+    @Provides
+    @Singleton
+    fun provideSessionManager(
+        identityStore: IdentityStore,
+        preKeyStore: PreKeyStore,
+        sessionStore: SessionStore,
+        clock: Clock,
+        random: SecureRandom,
+    ): SessionManager = SessionManager(identityStore, preKeyStore, sessionStore, clock, random)
 }

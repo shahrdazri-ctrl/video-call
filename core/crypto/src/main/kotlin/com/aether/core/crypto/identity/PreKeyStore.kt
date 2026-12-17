@@ -27,6 +27,8 @@ interface PreKeyStore {
 
     suspend fun removeOneTimePreKey(id: Int)
 
+    suspend fun loadOneTimePreKeys(): List<OneTimePreKeyRecord>
+
     suspend fun oneTimePreKeyCount(): Int
 
     suspend fun storeKyberPreKeys(records: List<KyberPreKeyRecord>)
@@ -70,6 +72,9 @@ class PersistentPreKeyStore(
         OneTimePreKeyRecord.deserialize(blobs.read(OPK + id) ?: throw InvalidPreKeyException("unknown one-time prekey"))
 
     override suspend fun removeOneTimePreKey(id: Int) = blobs.delete(OPK + id)
+
+    override suspend fun loadOneTimePreKeys(): List<OneTimePreKeyRecord> =
+        blobs.list(OPK).mapNotNull { blobs.read(it) }.map(OneTimePreKeyRecord::deserialize)
 
     override suspend fun oneTimePreKeyCount(): Int = blobs.list(OPK).size
 
