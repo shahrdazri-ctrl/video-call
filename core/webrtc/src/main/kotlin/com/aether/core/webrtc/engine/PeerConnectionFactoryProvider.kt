@@ -46,10 +46,10 @@ class PeerConnectionFactoryProvider @Inject constructor(
     /** Capture post-processing hook (noise suppression). */
     val audioProcessing: ExternalAudioProcessingFactory get() = obtain().processing
 
-    /** Creates a microphone source with the APM constraints of [config]. */
-    fun createAudioSource(): AudioSource {
+    /** Creates a microphone source with the APM constraints of [apm] (default: the injected config). */
+    fun createAudioSource(apm: AudioProcessingConfig = config): AudioSource {
         val constraints = MediaConstraints()
-        config.sourceConstraints().forEach { (k, v) -> constraints.mandatory.add(MediaConstraints.KeyValuePair(k, v)) }
+        apm.sourceConstraints().forEach { (k, v) -> constraints.mandatory.add(MediaConstraints.KeyValuePair(k, v)) }
         return factory.createAudioSource(constraints)
     }
 

@@ -2,8 +2,10 @@ package com.aether.core.webrtc.media
 
 import android.content.Context
 import com.aether.core.common.log.SafeLogger
+import com.aether.core.webrtc.audio.ns.NoiseSuppressionController
 import com.aether.core.webrtc.e2ee.AetherFrameKeyProvider
 import com.aether.core.webrtc.e2ee.PeerFrameCryptors
+import com.aether.core.webrtc.engine.AudioProcessingConfig
 import com.aether.core.webrtc.engine.PeerConnectionFactoryProvider
 import com.aether.core.webrtc.ice.IceCandidateSpec
 import com.aether.core.webrtc.ice.IceLinkState
@@ -62,6 +64,7 @@ class WebRtcPeerSession(
     private val context: Context,
     private val provider: PeerConnectionFactoryProvider,
     private val config: PeerSessionConfig,
+    apm: AudioProcessingConfig,
     private val munger: SdpMunger = SdpMunger(),
 ) : PeerSession {
     private val _events = MutableSharedFlow<PeerEvent>(extraBufferCapacity = EVENT_BUFFER)
@@ -83,7 +86,7 @@ class WebRtcPeerSession(
         Observer(),
     ) ?: error("PeerConnection creation failed")
 
-    private val audioSource: AudioSource = provider.createAudioSource()
+    private val audioSource: AudioSource = provider.createAudioSource(apm)
     private val audioTrack: AudioTrack = factory.createAudioTrack(AUDIO_TRACK_ID, audioSource)
     private val audioTransceiver: RtpTransceiver = pc.addTransceiver(
         audioTrack,
@@ -370,6 +373,10 @@ class WebRtcPeerSession(
 class WebRtcPeerSessionFactory @Inject constructor(
     @ApplicationContext private val context: Context,
     private val provider: PeerConnectionFactoryProvider,
+    private val noiseSuppression: NoiseSuppressionController,
 ) : PeerSessionFactory {
-    override fun create(config: PeerSessionConfig): PeerSession = WebRtcPeerSession(context, provider, config)
+    override fun create(config: PeerSessionConfig): PeerSession {
+        noiseSuppression.attachTo(provider.audioProcessing)
+        return WebRtcPeerSession(context, provider, config, noiseSuppression.sourceConfig())
+    }
 }
