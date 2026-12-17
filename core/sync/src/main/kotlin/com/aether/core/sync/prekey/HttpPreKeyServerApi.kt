@@ -46,7 +46,7 @@ class HttpPreKeyServerApi(private val http: AuthenticatedHttp) : PreKeyServerApi
     private val uploadedSignedPreKey = AtomicReference<Int?>(null)
 
     override suspend fun getPreKeyStatus(): ServerPreKeyStatus {
-        val response = http.execute(HttpRequest.get(http.url(COUNT_PATH), category = TrafficCategory.MESSAGES))
+        val response = http.execute(HttpRequest.get(http.url(COUNT_PATH), category = TrafficCategory.SYNC))
         val counts = try {
             json.decodeFromString(Counts.serializer(), response.body.decodeToString())
         } catch (e: IllegalArgumentException) {
@@ -63,7 +63,7 @@ class HttpPreKeyServerApi(private val http: AuthenticatedHttp) : PreKeyServerApi
                     url = http.url(KEYS_PATH),
                     body = chunk,
                     contentType = AuthenticatedHttp.PROTOBUF,
-                    category = TrafficCategory.MESSAGES,
+                    category = TrafficCategory.SYNC,
                 ),
             )
         }
@@ -72,7 +72,7 @@ class HttpPreKeyServerApi(private val http: AuthenticatedHttp) : PreKeyServerApi
 
     override suspend fun fetchBundles(user: Ulid, deviceId: Int?): List<PreKeyBundle> {
         val path = "$KEYS_PATH/$user/${deviceId?.toString() ?: "*"}"
-        val response = http.executeOrNull(HttpRequest.get(http.url(path), category = TrafficCategory.MESSAGES))
+        val response = http.executeOrNull(HttpRequest.get(http.url(path), category = TrafficCategory.SYNC))
             ?: return emptyList()
         return try {
             if (deviceId == null) PreKeyBundles.parseFrom(response.body).bundlesList else listOf(PreKeyBundle.parseFrom(response.body))

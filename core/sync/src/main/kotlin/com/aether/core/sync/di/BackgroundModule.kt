@@ -7,10 +7,13 @@ import com.aether.core.common.time.Clock
 import com.aether.core.crypto.backup.BackupBlobStore
 import com.aether.core.crypto.backup.BackupSnapshotSource
 import com.aether.core.database.AetherDatabase
+import com.aether.core.database.dao.BandwidthDao
 import com.aether.core.database.dao.OutboxDao
 import com.aether.core.network.http.AuthenticatedHttp
+import com.aether.core.network.metering.BandwidthMeter
 import com.aether.core.sync.backup.DatabaseSnapshotSource
 import com.aether.core.sync.backup.HttpBackupBlobStore
+import com.aether.core.sync.metering.BandwidthRecorder
 import com.aether.core.sync.work.SyncWorkScheduler
 import dagger.Module
 import dagger.Provides
@@ -43,4 +46,13 @@ object BackgroundModule {
     @Singleton
     fun provideSyncWorkScheduler(@ApplicationContext context: Context, outbox: OutboxDao, clock: Clock): SyncWorkScheduler =
         SyncWorkScheduler({ WorkManager.getInstance(context) }, outbox, clock)
+
+    @Provides
+    @Singleton
+    fun provideBandwidthRecorder(
+        meter: BandwidthMeter,
+        dao: BandwidthDao,
+        clock: Clock,
+        dispatchers: AetherDispatchers,
+    ): BandwidthRecorder = BandwidthRecorder(meter, dao, clock, dispatchers)
 }

@@ -6,7 +6,20 @@ import java.io.IOException
 enum class HttpEngineKind { CRONET, OKHTTP }
 
 /** Traffic class for the bandwidth meter (Phase 075). */
-enum class TrafficCategory { MESSAGES, VOICE_CALLS, VIDEO_CALLS, MEDIA, STORIES, OTHER }
+enum class TrafficCategory {
+    MESSAGES,
+    VOICE_CALLS,
+    VIDEO_CALLS,
+    MEDIA,
+    STORIES,
+
+    /** Encrypted cloud backup objects. */
+    BACKUP,
+
+    /** Key directory, prekeys, link previews and other account/sync REST traffic. */
+    SYNC,
+    OTHER,
+}
 
 /** A buffered HTTP request. Bodies are small (REST JSON, protobuf, one 64 KB media chunk). */
 class HttpRequest(

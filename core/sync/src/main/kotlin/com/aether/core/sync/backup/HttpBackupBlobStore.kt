@@ -23,7 +23,7 @@ class HttpBackupBlobStore(private val http: AuthenticatedHttp) : BackupBlobStore
     private val json = Json { ignoreUnknownKeys = true }
 
     override suspend fun exists(name: String): Boolean =
-        http.executeOrNull(HttpRequest("HEAD", objectUrl(name), category = TrafficCategory.MEDIA)) != null
+        http.executeOrNull(HttpRequest("HEAD", objectUrl(name), category = TrafficCategory.BACKUP)) != null
 
     override suspend fun put(name: String, data: ByteArray) {
         http.execute(
@@ -32,19 +32,19 @@ class HttpBackupBlobStore(private val http: AuthenticatedHttp) : BackupBlobStore
                 url = objectUrl(name),
                 body = data,
                 contentType = OCTET_STREAM,
-                category = TrafficCategory.MEDIA,
+                category = TrafficCategory.BACKUP,
             ),
         )
     }
 
     override suspend fun get(name: String): ByteArray {
-        val request = HttpRequest("GET", objectUrl(name), category = TrafficCategory.MEDIA, maxResponseBytes = MAX_OBJECT)
+        val request = HttpRequest("GET", objectUrl(name), category = TrafficCategory.BACKUP, maxResponseBytes = MAX_OBJECT)
         return http.executeOrNull(request)?.body ?: throw FileNotFoundException("backup object not found")
     }
 
     override suspend fun list(prefix: String): List<String> {
         val url = http.url("$LIST_PATH?prefix=${URLEncoder.encode(prefix, Charsets.UTF_8.name())}")
-        val body = http.execute(HttpRequest.get(url, category = TrafficCategory.MEDIA)).body
+        val body = http.execute(HttpRequest.get(url, category = TrafficCategory.BACKUP)).body
         return try {
             json.decodeFromString(Listing.serializer(), body.decodeToString()).names
         } catch (e: SerializationException) {

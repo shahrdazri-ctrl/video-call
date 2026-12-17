@@ -1,6 +1,8 @@
 package com.aether.core.network.http
 
 import com.aether.core.common.log.SafeLogger
+import com.aether.core.network.metering.BandwidthMeter
+import com.aether.core.network.metering.MeteredHttpClient
 import java.util.concurrent.Executor
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -21,6 +23,8 @@ class AetherHttpStack(
     private val cronetSource: CronetEngineSource,
     val okHttp: OkHttpClient,
     private val cronetExecutor: Executor,
+    /** Bandwidth meter (Phase 075): raw bodies are counted here, wire bytes by each engine's own hook. */
+    private val meter: BandwidthMeter? = null,
 ) {
     private val mutex = Mutex()
     private var resolved = false
@@ -41,7 +45,8 @@ class AetherHttpStack(
     private suspend fun resolve() = mutex.withLock {
         if (resolved) return@withLock
         cronet = cronetSource.createOrNull()
-        client = cronet?.let { CronetAetherClient(it, cronetExecutor) } ?: OkHttpAetherClient(okHttp)
+        val engineClient = cronet?.let { CronetAetherClient(it, cronetExecutor, meter) } ?: OkHttpAetherClient(okHttp)
+        client = meter?.let { MeteredHttpClient(engineClient, it) } ?: engineClient
         resolved = true
         SafeLogger.i(TAG) { "HTTP engine: ${client?.engine}" }
     }

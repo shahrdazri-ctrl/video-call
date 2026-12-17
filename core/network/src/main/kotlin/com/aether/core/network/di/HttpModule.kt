@@ -9,6 +9,7 @@ import com.aether.core.network.http.CronetEngineSource
 import com.aether.core.network.http.HttpRttProbe
 import com.aether.core.network.http.NetworkConfig
 import com.aether.core.network.http.OkHttpClientFactory
+import com.aether.core.network.metering.BandwidthMeter
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -86,7 +87,8 @@ object HttpModule {
         factory: CronetEngineFactory,
         okHttp: OkHttpClient,
         @CronetCallbacks executor: Executor,
-    ): AetherHttpStack = AetherHttpStack(CronetEngineSource { factory.createOrNull() }, okHttp, executor)
+        meter: BandwidthMeter,
+    ): AetherHttpStack = AetherHttpStack(CronetEngineSource { factory.createOrNull() }, okHttp, executor, meter)
 
     @Provides
     fun provideHttpRttProbe(stack: AetherHttpStack, config: NetworkConfig): HttpRttProbe = HttpRttProbe(stack, config)

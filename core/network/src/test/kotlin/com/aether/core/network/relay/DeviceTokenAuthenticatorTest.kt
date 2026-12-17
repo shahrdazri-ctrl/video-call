@@ -37,7 +37,7 @@ class DeviceTokenAuthenticatorTest {
         val ok = OkHttpClientFactory.create(CertificatePinningPolicy(emptyList()) { 0 }) {
             sslSocketFactory(trust.sslSocketFactory(), trust.trustManager)
         }
-        val stack = AetherHttpStack(CronetEngineSource { null }, ok) { it.run() }
+        val stack = AetherHttpStack(CronetEngineSource { null }, ok, { it.run() })
         val credentials = object : DeviceCredentials {
             override suspend fun userId() = user
             override suspend fun deviceId() = 2

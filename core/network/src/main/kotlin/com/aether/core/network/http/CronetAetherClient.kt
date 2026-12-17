@@ -1,5 +1,6 @@
 package com.aether.core.network.http
 
+import com.aether.core.network.metering.BandwidthMeter
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -10,6 +11,7 @@ import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.chromium.net.CronetEngine
 import org.chromium.net.CronetException
+import org.chromium.net.RequestFinishedInfo
 import org.chromium.net.UploadDataProviders
 import org.chromium.net.UrlRequest
 import org.chromium.net.UrlResponseInfo
@@ -18,7 +20,11 @@ import org.chromium.net.UrlResponseInfo
  * [AetherHttpClient] over Chromium Cronet: QUIC/HTTP3 with 0-RTT resumption, HTTP/2 fallback, Brotli, and the
  * engine-level public-key pins configured by [CronetEngineFactory].
  */
-class CronetAetherClient(private val cronet: CronetEngine, private val executor: Executor) : AetherHttpClient {
+class CronetAetherClient(
+    private val cronet: CronetEngine,
+    private val executor: Executor,
+    private val meter: BandwidthMeter? = null,
+) : AetherHttpClient {
     override val engine = HttpEngineKind.CRONET
 
     override suspend fun execute(request: HttpRequest): HttpResponse = suspendCancellableCoroutine { cont ->
@@ -27,6 +33,7 @@ class CronetAetherClient(private val cronet: CronetEngine, private val executor:
             .setHttpMethod(request.method)
             .setPriority(priorityOf(request.category))
         request.headers.forEach { (k, v) -> builder.addHeader(k, v) }
+        meter?.let { builder.setRequestFinishedListener(CronetWireMeter(it, request.category, executor)) }
         request.body?.let { body ->
             builder.addHeader("Content-Type", request.contentType ?: "application/octet-stream")
             builder.setUploadDataProvider(UploadDataProviders.create(body), executor)
@@ -38,8 +45,8 @@ class CronetAetherClient(private val cronet: CronetEngine, private val executor:
 
     private fun priorityOf(category: TrafficCategory): Int = when (category) {
         TrafficCategory.MESSAGES, TrafficCategory.VOICE_CALLS, TrafficCategory.VIDEO_CALLS -> UrlRequest.Builder.REQUEST_PRIORITY_HIGHEST
-        TrafficCategory.MEDIA, TrafficCategory.OTHER -> UrlRequest.Builder.REQUEST_PRIORITY_MEDIUM
-        TrafficCategory.STORIES -> UrlRequest.Builder.REQUEST_PRIORITY_LOW
+        TrafficCategory.MEDIA, TrafficCategory.SYNC, TrafficCategory.OTHER -> UrlRequest.Builder.REQUEST_PRIORITY_MEDIUM
+        TrafficCategory.STORIES, TrafficCategory.BACKUP -> UrlRequest.Builder.REQUEST_PRIORITY_LOW
     }
 }
 
@@ -94,5 +101,17 @@ internal class CronetResponseCollector(
 
     private companion object {
         const val READ_BUFFER = 32 * 1024
+    }
+}
+
+/** Wire bytes (headers + compressed bodies, QUIC/TLS framing excluded) as Cronet measured them. */
+internal class CronetWireMeter(
+    private val meter: BandwidthMeter,
+    private val category: TrafficCategory,
+    executor: Executor,
+) : RequestFinishedInfo.Listener(executor) {
+    override fun onRequestFinished(requestInfo: RequestFinishedInfo) {
+        val metrics = requestInfo.metrics
+        meter.recordWire(category, sent = metrics.sentByteCount ?: 0, received = metrics.receivedByteCount ?: 0)
     }
 }
