@@ -2,6 +2,7 @@ package com.aether.core.sync.push
 
 import com.aether.core.common.id.Ulid
 import com.aether.core.proto.WireIds.toUlidOrNull
+import com.aether.core.proto.wire.Content
 import com.aether.core.sync.engine.SyncEngine
 import com.aether.core.sync.inbound.Opened
 import kotlinx.coroutines.CoroutineScope
@@ -27,11 +28,13 @@ class NotificationDispatcher(private val engine: SyncEngine, private val notifie
 
     private fun Opened.Decrypted.toIncoming(): IncomingMessage? {
         val c = content
-        if (c.hasReaction() || c.hasEdit() || c.hasRevoke() || c.hasPollVote() || c.hasChecklist()) return null
+        if (c.isOperation() || c.hasSelfSync()) return null
         val id = runCatching { envelope.id.toUlidOrNull() }.getOrNull() ?: return null
         val group = runCatching { envelope.groupId.toUlidOrNull() }.getOrNull()
         return IncomingMessage(id, senderUser, group, silent = c.flags and SILENT_FLAG != 0)
     }
+
+    private fun Content.isOperation(): Boolean = hasReaction() || hasEdit() || hasRevoke() || hasPollVote() || hasChecklist() || hasPin()
 
     private companion object {
         /** `Content.Flag.SILENT_CONTENT`. */

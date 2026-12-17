@@ -22,7 +22,6 @@ import com.aether.core.database.model.StoryAudience
 import com.aether.core.database.model.StoryMediaType
 import com.aether.core.designsystem.avatar.StoryRingState
 import com.aether.core.sync.chat.ChatActivity
-import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.feature.home.model.ActivityKind
 import com.aether.feature.home.model.ChatPreview
 import com.aether.feature.home.model.FolderRule
@@ -58,7 +57,7 @@ class RoomHomeRepositoryTest {
         { live },
         db.folderDao(),
         UlidGenerator(clock),
-        HybridLogicalClock(clock),
+        accountStateSync(db, clock),
         clock,
         SingleAetherDispatchers(Dispatchers.Unconfined),
     )
@@ -187,6 +186,13 @@ class RoomHomeRepositoryTest {
         repository.deleteFolder(folder.id)
         assertEquals(listOf("Second"), repository.observeFolders().first().map { it.name })
         assertTrue(ids(HomeTab.Folder(folder.id)).isEmpty())
+
+        // Phase 166: create, rename, create, delete — each mirrored to the user's other devices with its HLC.
+        val ops = queuedSelfSync(db).map { it.folder }
+        assertEquals(listOf("Quiet", "Loud", "Second", "Loud"), ops.map { it.name })
+        assertEquals(listOf(false, false, false, true), ops.map { it.deleted })
+        assertEquals(folder.id, Ulid.fromBytes(ops.last().folderId.toByteArray()).toString())
+        assertEquals("🌙", ops.first().emoji)
     }
 
     @Test

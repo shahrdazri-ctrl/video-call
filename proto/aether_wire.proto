@@ -190,6 +190,9 @@ message Content {
   bytes call_key = 20;
   // Pin / unpin of a message in this chat (Phase 109). Tags 21-29 are reserved for chat power features.
   Pin pin = 21;
+  // Per-account state mirrored to the sender's own linked devices only (Phase 166). Ignored unless the envelope was
+  // sent by the receiving account itself.
+  SelfSync self_sync = 30;
 }
 
 message Reply {
@@ -243,6 +246,68 @@ message Pin {
   bool unpin = 2;
   // Hybrid logical clock of the operation: 48-bit physical milliseconds << 16 | 16-bit logical counter.
   uint64 hlc = 3;
+}
+
+// Account-private state shared between one user's linked devices (Phase 166). Sent with no recipients (self-sync
+// fan-out only), so the relay sees nothing but another pairwise-encrypted envelope. Every op carries a hybrid logical
+// clock (48-bit physical ms << 16 | 16-bit counter) and is applied last-writer-wins.
+message SelfSync {
+  // Chat ids are device-local; a chat is addressed by what every device agrees on.
+  message ChatRef {
+    oneof ref {
+      bytes peer_user = 1;
+      bytes group_id = 2;
+      bool note_to_self = 3;
+    }
+  }
+  message ReadUpTo {
+    ChatRef chat = 1;
+    bytes message_id = 2;
+    uint64 read_at = 3;
+  }
+  message ChatState {
+    ChatRef chat = 1;
+    // 0 = not pinned.
+    uint64 pinned_at = 2;
+    bool archived = 3;
+    // 0 = not muted.
+    uint64 muted_until = 4;
+    bool notify_on_mentions = 5;
+    bool marked_unread = 6;
+  }
+  message Star {
+    // Concatenated 16-byte message ids.
+    bytes message_ids = 1;
+    bool starred = 2;
+  }
+  message DeleteForMe {
+    // Concatenated 16-byte message ids.
+    bytes message_ids = 1;
+  }
+  message Draft {
+    ChatRef chat = 1;
+    // Empty clears the draft.
+    string text = 2;
+    bytes reply_to = 3;
+  }
+  message Folder {
+    bytes folder_id = 1;
+    string name = 2;
+    string emoji = 3;
+    int32 position = 4;
+    uint32 include_rules = 5;
+    uint32 exclude_rules = 6;
+    bool deleted = 7;
+  }
+  uint64 hlc = 1;
+  oneof op {
+    ReadUpTo read = 2;
+    ChatState chat_state = 3;
+    Star star = 4;
+    DeleteForMe delete_for_me = 5;
+    Draft draft = 6;
+    Folder folder = 7;
+  }
 }
 
 message PollVote {

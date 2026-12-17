@@ -6,10 +6,14 @@ import com.aether.core.crypto.session.SessionManager
 import com.aether.core.database.DatabaseTransactionRunner
 import com.aether.core.database.dao.ChatDao
 import com.aether.core.database.dao.ChecklistDao
+import com.aether.core.database.dao.DraftDao
+import com.aether.core.database.dao.FolderDao
+import com.aether.core.database.dao.GroupDao
 import com.aether.core.database.dao.MessageDao
 import com.aether.core.database.dao.PinDao
 import com.aether.core.database.dao.PollDao
 import com.aether.core.database.dao.ReactionDao
+import com.aether.core.database.dao.StarDao
 import com.aether.core.database.dao.SyncStateDao
 import com.aether.core.database.dao.UserDao
 import com.aether.core.network.codec.ZstdDictionaryCompressor
@@ -17,6 +21,8 @@ import com.aether.core.network.relay.DeviceCredentials
 import com.aether.core.network.relay.RelayClient
 import com.aether.core.network.scheduler.PriorityFrameScheduler
 import com.aether.core.sync.calls.CallKeyInbox
+import com.aether.core.sync.chat.ChatAddressing
+import com.aether.core.sync.chat.SecureFileShredder
 import com.aether.core.sync.crdt.CrdtOperationApplier
 import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.core.sync.crdt.LocalOperations
@@ -32,6 +38,9 @@ import com.aether.core.sync.inbound.InboundEnvelopeOpener
 import com.aether.core.sync.inbound.OperationApplier
 import com.aether.core.sync.inbound.SessionEnvelopeOpener
 import com.aether.core.sync.outbox.OutboxProcessor
+import com.aether.core.sync.selfsync.AccountStateSync
+import com.aether.core.sync.selfsync.ChatRefs
+import com.aether.core.sync.selfsync.SelfSyncApplier
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -62,6 +71,37 @@ object InboundModule {
     fun provideCallKeyInbox(): CallKeyInbox = CallKeyInbox()
 
     @Provides
+    fun provideChatRefs(chats: ChatDao, groups: GroupDao): ChatRefs = ChatRefs(chats, groups)
+
+    @Provides
+    @Suppress("LongParameterList")
+    fun provideSelfSyncApplier(
+        chats: ChatDao,
+        refs: ChatRefs,
+        messages: MessageDao,
+        stars: StarDao,
+        drafts: DraftDao,
+        folders: FolderDao,
+        hlc: HybridLogicalClock,
+        shredder: SecureFileShredder,
+    ): SelfSyncApplier = SelfSyncApplier(chats, refs, messages, stars, drafts, folders, hlc) { shredder.shred(it) }
+
+    @Provides
+    @Singleton
+    @Suppress("LongParameterList")
+    fun provideAccountStateSync(
+        transaction: DatabaseTransactionRunner,
+        hlc: HybridLogicalClock,
+        outbox: OutboxProcessor,
+        chats: ChatDao,
+        refs: ChatRefs,
+        drafts: DraftDao,
+        stars: StarDao,
+        folders: FolderDao,
+    ): AccountStateSync = AccountStateSync(transaction, hlc, outbox, chats, refs, drafts, stars, folders)
+
+    @Provides
+    @Suppress("LongParameterList")
     fun provideApplier(
         chats: ChatDao,
         users: UserDao,
@@ -69,7 +109,9 @@ object InboundModule {
         operations: OperationApplier,
         callKeys: CallKeyInbox,
         polls: PollDao,
-    ): InboundApplier = ContentApplier(chats, users, messages, operations, callKeys, polls)
+        selfSync: SelfSyncApplier,
+        addressing: ChatAddressing,
+    ): InboundApplier = ContentApplier(chats, users, messages, operations, callKeys, polls, selfSync) { addressing.selfUserId() }
 
     @Provides
     @Singleton

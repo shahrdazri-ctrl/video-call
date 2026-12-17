@@ -14,7 +14,7 @@ import com.aether.core.database.entity.UserEntity
 import com.aether.core.database.model.ChatType
 import com.aether.core.database.model.MessageStatus
 import com.aether.core.database.model.MessageType
-import com.aether.core.sync.crdt.HybridLogicalClock
+import com.aether.core.proto.WireIds.toByteString
 import com.aether.feature.home.model.ChatSwipeAction
 import com.aether.feature.home.model.PreviewKind
 import java.time.Instant
@@ -45,7 +45,7 @@ class RoomChatListActionsTest {
         db.chatDao(),
         db.messageDao(),
         { chat, last, incoming -> reads += Triple(chat, last, incoming) },
-        HybridLogicalClock(clock),
+        accountStateSync(db, clock),
         clock,
         SingleAetherDispatchers(Dispatchers.Unconfined),
     )
@@ -80,7 +80,7 @@ class RoomChatListActionsTest {
         db.openHelper.writableDatabase.execSQL("UPDATE chats SET unread_count = $unread")
     }
 
-    private suspend fun chat() = db.chatDao().get(chatId)!!
+    private suspend fun chat(id: Ulid = chatId) = db.chatDao().get(id)!!
 
     @Test
     fun pinMuteAndArchiveToggle() = runBlocking {
@@ -99,6 +99,31 @@ class RoomChatListActionsTest {
         assertNull(chat().mutedUntil)
         assertFalse(chat().isArchived)
         assertTrue("state changes carry a clock stamp for multi-device merge", chat().hlc > 0)
+    }
+
+    @Test
+    fun everySwipeStateChangeIsMirroredToTheUsersOtherDevices(): Unit = runBlocking {
+        val peer = Ulid.parse("01HZZZZZZZZZZZZZZZZZZZZZZB")
+        val synced = Ulid.parse("01HZY3J5X0T3V9G6M2Q8R4C7KE")
+        db.userDao().upsertAll(
+            listOf(UserEntity(id = peer.toString(), displayName = "Bo", isContact = true, createdAt = now, updatedAt = now)),
+        )
+        db.chatDao().insert(ChatEntity(id = synced, type = ChatType.DIRECT, peerUserId = peer.toString(), createdAt = now, updatedAt = now))
+        actions.apply(synced.toString(), ChatSwipeAction.TogglePin)
+        actions.apply(synced.toString(), ChatSwipeAction.ToggleMute)
+        actions.apply(synced.toString(), ChatSwipeAction.ToggleArchive)
+        actions.apply(synced.toString(), ChatSwipeAction.ToggleRead)
+
+        val ops = queuedSelfSync(db)
+        assertEquals(4, ops.size)
+        assertTrue(ops.all { it.hasChatState() && it.chatState.chat.peerUser == peer.toByteString() })
+        assertTrue("each op is stamped later than the one before", ops.zipWithNext().all { (a, b) -> a.hlc < b.hlc })
+        val last = ops.last().chatState
+        assertEquals(now.toEpochMilli(), last.pinnedAt)
+        assertEquals(RoomChatListActions.MUTED_FOREVER.toEpochMilli(), last.mutedUntil)
+        assertTrue(last.archived)
+        assertTrue(last.markedUnread)
+        assertEquals("the state on the wire is the state in Room", chat(synced).hlc, ops.last().hlc)
     }
 
     @Test

@@ -22,6 +22,8 @@ import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.core.sync.crdt.LocalOperations
 import com.aether.core.sync.outbox.OutboxProcessor
 import com.aether.core.sync.outbox.PassThroughSealer
+import com.aether.core.sync.selfsync.AccountStateSync
+import com.aether.core.sync.selfsync.ChatRefs
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
@@ -77,6 +79,17 @@ class ChatHarness(val clock: FakeClock = FakeClock()) : AutoCloseable {
     val expirations = ExpirationScheduler(db.messageDao(), shredder, timer, clock, dispatchers)
     val privacy = ResolvedChatPrivacy(privacyPreferences)
 
+    val accountState = AccountStateSync(
+        transactions,
+        hlc,
+        outbox,
+        db.chatDao(),
+        ChatRefs(db.chatDao(), db.groupDao()),
+        db.draftDao(),
+        db.starDao(),
+        db.folderDao(),
+    )
+
     val messages = RoomMessageRepository(
         transaction = transactions,
         messages = db.messageDao(),
@@ -95,6 +108,7 @@ class ChatHarness(val clock: FakeClock = FakeClock()) : AutoCloseable {
         shredder = shredder,
         clock = clock,
         dispatchers = dispatchers,
+        accountState = accountState,
     )
 
     val chats = RoomChatRepository(
@@ -105,12 +119,12 @@ class ChatHarness(val clock: FakeClock = FakeClock()) : AutoCloseable {
         pins = db.pinDao(),
         messages = db.messageDao(),
         outbox = outbox,
-        hlc = hlc,
         addressing = addressing,
         expirations = expirations,
         privacy = privacy,
         clock = clock,
         dispatchers = dispatchers,
+        accountState = accountState,
     )
 
     override fun close() {

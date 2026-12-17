@@ -14,6 +14,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.compose.material.iconsCore)
 
+    testImplementation(projects.core.proto)
     testImplementation(libs.androidx.sqlite.framework)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)

@@ -19,6 +19,7 @@ import com.aether.core.sync.calls.CallKeyInbox
 import com.aether.core.sync.calls.ReceivedCallKey
 import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.core.sync.crdt.OpStamp
+import com.aether.core.sync.selfsync.SelfSyncApplier
 import com.google.protobuf.ByteString
 import java.time.Instant
 
@@ -44,6 +45,9 @@ class ContentApplier(
     /** Receives `Content.call_key` envelopes, which are handed to the calling engine and never stored. */
     private val callKeys: CallKeyInbox? = null,
     private val polls: PollDao? = null,
+    /** Account state from the user's other devices (Phase 166); [selfUserId] gates it to envelopes this account sent. */
+    private val selfSync: SelfSyncApplier? = null,
+    private val selfUserId: (suspend () -> String?)? = null,
 ) : InboundApplier {
     override suspend fun apply(item: Opened.Decrypted, receivedAt: Instant): Boolean {
         val content = item.content
@@ -52,6 +56,11 @@ class ContentApplier(
             return false
         }
         val id = item.envelope.id.toUlidOrNull() ?: return false
+        if (content.hasSelfSync()) {
+            // Never resolveChat here: a self-sync envelope belongs to no conversation.
+            val fromSelf = selfUserId?.invoke()?.let { it == item.senderUser } == true
+            return if (fromSelf) selfSync?.apply(content.selfSync, id) ?: false else false
+        }
         val chatId = resolveChat(item)
         if (content.isOperation()) return operations?.apply(chatId, id, item, receivedAt) ?: false
         val serverTs = item.envelope.serverTs.takeIf { it > 0 }?.let(Instant::ofEpochMilli)
@@ -89,11 +98,12 @@ class ContentApplier(
     }
 
     /**
-     * New messages first (arrival order), then operations sorted by (HLC, operation ULID): an operation never runs
-     * before a message it targets from the same batch, and concurrent operations resolve independently of arrival.
+     * New messages first (arrival order), then operations and self-sync ops sorted by (HLC, operation ULID): an
+     * operation never runs before a message it targets from the same batch, and concurrent operations resolve
+     * independently of arrival.
      */
     override fun order(items: List<Opened.Decrypted>): List<Opened.Decrypted> {
-        val (ops, plain) = items.partition { it.content.isOperation() }
+        val (ops, plain) = items.partition { it.content.isOperation() || it.content.hasSelfSync() }
         return plain + ops.sortedBy { item -> item.envelope.id.toUlidOrNullSafe()?.let(OpStamp::of) }
     }
 

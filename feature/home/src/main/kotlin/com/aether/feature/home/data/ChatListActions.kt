@@ -5,7 +5,8 @@ import com.aether.core.common.id.Ulid
 import com.aether.core.common.time.Clock
 import com.aether.core.database.dao.ChatDao
 import com.aether.core.database.dao.MessageDao
-import com.aether.core.sync.crdt.HybridLogicalClock
+import com.aether.core.sync.selfsync.AccountStateSync
+import com.aether.core.sync.selfsync.ChatStateChange
 import com.aether.feature.home.model.ChatSwipeAction
 import com.aether.feature.home.model.PeekMessageUi
 import java.time.Instant
@@ -39,15 +40,15 @@ interface ChatListActions {
 }
 
 /**
- * Room-backed actions. Pin, mute and archive are last-writer-wins chat state stamped with the hybrid logical clock
- * (so linked devices converge, Phase 166); marking read goes through [ReadMarker] so receipts respect privacy
- * settings, while marking unread is local state only and never tells the sender anything.
+ * Room-backed actions. Pin, mute, archive and marked-unread are last-writer-wins chat state written through
+ * [AccountStateSync], which mirrors them to the user's other linked devices (Phase 166); marking read goes through
+ * [ReadMarker] so receipts respect privacy settings, while marking unread never tells the sender anything.
  */
 class RoomChatListActions @Inject constructor(
     private val chats: ChatDao,
     private val messages: MessageDao,
     private val reads: ReadMarker,
-    private val hlc: HybridLogicalClock,
+    private val accountState: AccountStateSync,
     private val clock: Clock,
     private val dispatchers: AetherDispatchers,
 ) : ChatListActions {
@@ -66,17 +67,19 @@ class RoomChatListActions @Inject constructor(
                 }
                 reads.markRead(id, chat.lastMessageId, incoming)
             } else {
-                withContext(dispatchers.io) { chats.setMarkedUnread(id, true, at, hlc.now()) }
+                change(id, ChatStateChange.MarkUnread(true))
             }
-            ChatSwipeAction.TogglePin -> withContext(dispatchers.io) {
-                chats.setPinned(id, if (chat.pinnedAt == null) at else null, at, hlc.now())
-            }
-            ChatSwipeAction.ToggleMute -> withContext(dispatchers.io) {
+            ChatSwipeAction.TogglePin -> change(id, ChatStateChange.Pin(if (chat.pinnedAt == null) at else null))
+            ChatSwipeAction.ToggleMute -> {
                 val muted = chat.mutedUntil?.isAfter(at) == true
-                chats.setMuted(id, if (muted) null else MUTED_FOREVER, notifyOnMentions = false, at = at, hlc = hlc.now())
+                change(id, ChatStateChange.Mute(if (muted) null else MUTED_FOREVER, notifyOnMentions = false))
             }
-            ChatSwipeAction.ToggleArchive -> withContext(dispatchers.io) { chats.setArchived(id, !chat.isArchived, at, hlc.now()) }
+            ChatSwipeAction.ToggleArchive -> change(id, ChatStateChange.Archive(!chat.isArchived))
         }
+    }
+
+    private suspend fun change(id: Ulid, change: ChatStateChange) {
+        withContext(dispatchers.io) { accountState.updateChat(id, change) }
     }
 
     override fun peek(chatId: String): Flow<List<PeekMessageUi>> {

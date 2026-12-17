@@ -90,6 +90,9 @@ interface StarDao {
     @Query("DELETE FROM starred_messages WHERE message_id = :messageId")
     suspend fun unstar(messageId: Ulid): Int
 
+    @Query("SELECT * FROM starred_messages WHERE message_id = :messageId")
+    suspend fun getStar(messageId: Ulid): StarredMessageEntity?
+
     @Query("SELECT EXISTS(SELECT 1 FROM starred_messages WHERE message_id = :messageId)")
     fun observeIsStarred(messageId: Ulid): Flow<Boolean>
 

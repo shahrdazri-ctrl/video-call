@@ -179,6 +179,47 @@ abstract class ChatDao {
     )
     abstract suspend fun markRead(id: Ulid, lastReadMessageId: Ulid?, at: Instant, hlc: Long): Int
 
+    /**
+     * A read position from another of the user's devices (Phase 166): moves the read marker forward only, and keeps
+     * as unread the incoming messages this device holds past it (they may not have reached the other device yet).
+     */
+    @Query(
+        """
+        UPDATE chats SET
+            unread_count = (SELECT COUNT(*) FROM messages m WHERE m.chat_id = :id AND m.is_outgoing = 0 AND m.id > :lastReadMessageId),
+            unread_mention_count = CASE
+                WHEN EXISTS(SELECT 1 FROM messages m WHERE m.chat_id = :id AND m.is_outgoing = 0 AND m.id > :lastReadMessageId)
+                THEN unread_mention_count ELSE 0 END,
+            is_marked_unread = 0, last_read_message_id = :lastReadMessageId, last_read_at = :at, updated_at = :at,
+            hlc = MAX(hlc, :hlc)
+        WHERE id = :id AND (last_read_message_id IS NULL OR last_read_message_id < :lastReadMessageId)
+        """,
+    )
+    abstract suspend fun applyRemoteRead(id: Ulid, lastReadMessageId: Ulid, at: Instant, hlc: Long): Int
+
+    /** Pin, archive, mute and marked-unread state from another of the user's devices, applied last-writer-wins. */
+    @Query(
+        """
+        UPDATE chats SET pinned_at = :pinnedAt, is_archived = :archived, muted_until = :mutedUntil,
+            mute_mentions_override = :notifyOnMentions, is_marked_unread = :markedUnread, updated_at = :at, hlc = :hlc
+        WHERE id = :id AND hlc < :hlc
+        """,
+    )
+    @Suppress("LongParameterList")
+    abstract suspend fun applyRemoteState(
+        id: Ulid,
+        pinnedAt: Instant?,
+        archived: Boolean,
+        mutedUntil: Instant?,
+        notifyOnMentions: Boolean,
+        markedUnread: Boolean,
+        at: Instant,
+        hlc: Long,
+    ): Int
+
+    @Query("SELECT * FROM chats WHERE type = 5 ORDER BY created_at LIMIT 1")
+    abstract suspend fun findNoteToSelf(): ChatEntity?
+
     @Query("UPDATE chats SET disappearing_timer_seconds = :seconds, updated_at = :at WHERE id = :id")
     abstract suspend fun setDisappearingTimer(id: Ulid, seconds: Long?, at: Instant): Int
 

@@ -161,13 +161,21 @@ class PresenceRepositoryTest {
         val id = h.fx.ulids.next()
         h.chats.markRead(chat.id, id, mapOf(peer to listOf(id)))
         assertEquals(OutboxKind.READ_RECEIPT, h.db.outboxDao().get(receiptIdFor(id))?.kind)
-        assertEquals(1, h.db.outboxDao().observePendingCount().first())
+        assertEquals(1, receipts())
 
         h.privacyPreferences.setRule(PrivacySetting.ReadReceipts, AudienceRule.Nobody)
         val next = h.fx.ulids.next()
         h.chats.markRead(chat.id, next, mapOf(peer to listOf(next)))
-        assertEquals("ReadReceipts = Nobody sends nothing", 1, h.db.outboxDao().observePendingCount().first())
+        assertEquals("ReadReceipts = Nobody sends nothing", 1, receipts())
+        assertEquals("the read position still reaches the user's own devices", 2, selfSyncs())
     }
+
+    private suspend fun queued(kind: OutboxKind): Int =
+        h.db.outboxDao().ready(h.fx.now().plusSeconds(3_600), limit = 10).count { it.kind == kind }
+
+    private suspend fun receipts(): Int = queued(OutboxKind.READ_RECEIPT)
+
+    private suspend fun selfSyncs(): Int = queued(OutboxKind.SELF_SYNC)
 
     private suspend fun receiptIdFor(messageId: Ulid): Ulid =
         h.db.outboxDao().ready(h.fx.now().plusSeconds(3_600), limit = 10).single { it.targetMessageId == messageId }.id

@@ -22,7 +22,6 @@ import com.aether.core.database.entity.MessageEntity
 import com.aether.core.database.entity.MessageLocationEntity
 import com.aether.core.database.entity.PollEntity
 import com.aether.core.database.entity.ReactionEntity
-import com.aether.core.database.entity.StarredMessageEntity
 import com.aether.core.database.model.MessageStatus
 import com.aether.core.database.model.MessageType
 import com.aether.core.database.model.OutboxKind
@@ -35,6 +34,7 @@ import com.aether.core.sync.crdt.CrdtOperationApplier
 import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.core.sync.crdt.LocalOperations
 import com.aether.core.sync.outbox.OutboxProcessor
+import com.aether.core.sync.selfsync.AccountStateSync
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -132,6 +132,7 @@ class RoomMessageRepository @Inject constructor(
     private val shredder: SecureFileShredder,
     private val clock: Clock,
     private val dispatchers: AetherDispatchers,
+    private val accountState: AccountStateSync,
 ) : MessageRepository {
     private val pagingConfig = PagingConfig(
         pageSize = PAGE_SIZE,
@@ -377,19 +378,16 @@ class RoomMessageRepository @Inject constructor(
         val purge = withContext(dispatchers.io) {
             transaction {
                 ids.forEach { outboxRows.cancel(it, OutboxKind.MESSAGE) }
-                messages.deleteForMe(ids)
+                messages.deleteForMe(ids).also { accountState.queueDeleteForMe(ids) }
             }
         }
         shredder.shred(purge.localFiles)
         scheduled.rearm()
     }
 
+    /** Stars follow the user to their other devices (Phase 166). */
     override suspend fun setStarred(ids: List<Ulid>, starred: Boolean) = withContext(dispatchers.io) {
-        transaction {
-            ids.forEach { id ->
-                if (starred) stars.star(StarredMessageEntity(id, now(), hlc.now())) else stars.unstar(id)
-            }
-        }
+        accountState.setStarred(ids, starred, now())
     }
 
     override suspend fun pin(chatId: Ulid, messageId: Ulid): List<Ulid> {

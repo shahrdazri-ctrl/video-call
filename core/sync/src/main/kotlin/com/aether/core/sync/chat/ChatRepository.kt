@@ -17,8 +17,8 @@ import com.aether.core.database.relation.ChatListItem
 import com.aether.core.database.relation.PinnedMessageWithMessage
 import com.aether.core.network.relay.DeviceCredentials
 import com.aether.core.proto.wire.AckBatch
-import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.core.sync.outbox.OutboxProcessor
+import com.aether.core.sync.selfsync.AccountStateSync
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -101,12 +101,12 @@ class RoomChatRepository @Inject constructor(
     private val pins: PinDao,
     private val messages: MessageDao,
     private val outbox: OutboxProcessor,
-    private val hlc: HybridLogicalClock,
     private val addressing: ChatAddressing,
     private val expirations: ExpirationScheduler,
     private val privacy: ResolvedChatPrivacy,
     private val clock: Clock,
     private val dispatchers: AetherDispatchers,
+    private val accountState: AccountStateSync,
 ) : ChatRepository {
     private fun now(): Instant = Instant.ofEpochMilli(clock.nowMillis())
 
@@ -147,19 +147,9 @@ class RoomChatRepository @Inject constructor(
 
     override fun observeDraft(chatId: Ulid): Flow<DraftEntity?> = drafts.observe(chatId)
 
+    /** Drafts follow the user to their other devices (Phase 166). */
     override suspend fun saveDraft(chatId: Ulid, text: String, replyToMessageId: Ulid?) = withContext(dispatchers.io) {
-        if (text.isBlank() && replyToMessageId == null) {
-            drafts.delete(chatId)
-        } else {
-            drafts.upsert(DraftEntity(
-                chatId = chatId,
-                text = text,
-                replyToMessageId = replyToMessageId,
-                updatedAt = now(),
-                hlc = hlc.now(),
-            ))
-        }
-        Unit
+        accountState.saveDraft(chatId, text, replyToMessageId, now())
     }
 
     override fun observePinned(chatId: Ulid): Flow<List<PinnedMessageWithMessage>> = pins.observePinned(chatId)
@@ -167,7 +157,7 @@ class RoomChatRepository @Inject constructor(
     override suspend fun markRead(chatId: Ulid, lastMessageId: Ulid?, incoming: Map<String, List<Ulid>>) {
         val at = now()
         val started = withContext(dispatchers.io) {
-            chats.markRead(chatId, lastMessageId, at, hlc.now())
+            accountState.markRead(chatId, lastMessageId, at)
             messages.startDisappearingTimers(chatId, upTo = at, now = at)
         }
         if (started > 0) expirations.rearm()

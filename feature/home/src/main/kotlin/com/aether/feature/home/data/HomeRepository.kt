@@ -14,7 +14,7 @@ import com.aether.core.database.relation.ChatListItem
 import com.aether.core.designsystem.avatar.AvatarUiModel
 import com.aether.core.designsystem.avatar.StoryRingState
 import com.aether.core.sync.chat.ChatActivity
-import com.aether.core.sync.crdt.HybridLogicalClock
+import com.aether.core.sync.selfsync.AccountStateSync
 import com.aether.feature.home.model.ChatRowUi
 import com.aether.feature.home.model.FolderUi
 import com.aether.feature.home.model.HomeTab
@@ -79,7 +79,7 @@ class RoomHomeRepository @Inject constructor(
     private val activity: ChatActivitySource,
     private val folders: FolderDao,
     private val ids: UlidGenerator,
-    private val hlc: HybridLogicalClock,
+    private val accountState: AccountStateSync,
     private val clock: Clock,
     private val dispatchers: AetherDispatchers,
 ) : HomeRepository {
@@ -103,6 +103,7 @@ class RoomHomeRepository @Inject constructor(
             .map { FolderUi(it.id.toString(), it.name, it.emoji, it.includeRules, it.excludeRules) }
     }.distinctUntilChanged()
 
+    /** Custom folders follow the user to their other linked devices (Phase 166). */
     override suspend fun saveFolder(folder: FolderUi) = withContext(dispatchers.io) {
         val at = Instant.ofEpochMilli(clock.nowMillis())
         val existing = Ulid.parseOrNull(folder.id)?.let { folders.get(it) }
@@ -112,7 +113,6 @@ class RoomHomeRepository @Inject constructor(
             includeRules = folder.include,
             excludeRules = folder.exclude,
             updatedAt = at,
-            hlc = hlc.now(),
         ) ?: ChatFolderEntity(
             id = ids.next(),
             name = folder.name.trim(),
@@ -122,13 +122,12 @@ class RoomHomeRepository @Inject constructor(
             excludeRules = folder.exclude,
             createdAt = at,
             updatedAt = at,
-            hlc = hlc.now(),
         )
-        folders.upsert(entity)
+        accountState.saveFolder(entity)
     }
 
     override suspend fun deleteFolder(id: String) {
-        withContext(dispatchers.io) { Ulid.parseOrNull(id)?.let { folders.delete(it) } }
+        withContext(dispatchers.io) { Ulid.parseOrNull(id)?.let { accountState.deleteFolder(it) } }
     }
 
     override suspend fun vaultFolderOf(profileId: String): String = withContext(dispatchers.io) {
