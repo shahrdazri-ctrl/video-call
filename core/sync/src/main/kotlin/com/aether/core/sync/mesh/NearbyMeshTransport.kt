@@ -1,0 +1,128 @@
+package com.aether.core.sync.mesh
+
+import android.content.Context
+import com.aether.core.common.log.SafeLogger
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.nearby.Nearby
+import com.google.android.gms.nearby.connection.AdvertisingOptions
+import com.google.android.gms.nearby.connection.ConnectionInfo
+import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback
+import com.google.android.gms.nearby.connection.ConnectionResolution
+import com.google.android.gms.nearby.connection.ConnectionsClient
+import com.google.android.gms.nearby.connection.ConnectionsStatusCodes
+import com.google.android.gms.nearby.connection.DiscoveredEndpointInfo
+import com.google.android.gms.nearby.connection.DiscoveryOptions
+import com.google.android.gms.nearby.connection.EndpointDiscoveryCallback
+import com.google.android.gms.nearby.connection.Payload
+import com.google.android.gms.nearby.connection.PayloadCallback
+import com.google.android.gms.nearby.connection.PayloadTransferUpdate
+import com.google.android.gms.nearby.connection.Strategy
+import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.tasks.await
+
+/**
+ * Nearby Connections (`play-services-nearby`) mesh: advertises and discovers simultaneously with
+ * `P2P_CLUSTER` (Bluetooth / BLE / Wi-Fi hotspot, no internet), accepts every connection and carries `BYTES`
+ * payloads. The advertised endpoint name is a random per-start token, so nothing identifying is broadcast; who
+ * a peer is only becomes known through the E2EE-authenticated hello inside the connection ([MeshMessenger]).
+ *
+ * Runtime permissions are the UI's job: `BLUETOOTH_SCAN`/`ADVERTISE`/`CONNECT` + `NEARBY_WIFI_DEVICES` on
+ * API 33+, `ACCESS_FINE_LOCATION` below (declared in this module's manifest).
+ */
+class NearbyMeshTransport(context: Context) : MeshTransport {
+    private val client: ConnectionsClient = Nearby.getConnectionsClient(context)
+    private val connected = ConcurrentHashMap.newKeySet<String>()
+    private val pending = ConcurrentHashMap.newKeySet<String>()
+    private val _events = MutableSharedFlow<MeshEvent>(extraBufferCapacity = EVENT_BUFFER, onBufferOverflow = BufferOverflow.SUSPEND)
+    private val random = SecureRandom()
+    private var localName = ""
+
+    override val events: SharedFlow<MeshEvent> = _events.asSharedFlow()
+
+    private val payloads = object : PayloadCallback() {
+        override fun onPayloadReceived(endpointId: String, payload: Payload) {
+            val bytes = payload.asBytes() ?: return
+            if (!_events.tryEmit(MeshEvent.Received(endpointId, bytes))) SafeLogger.w(TAG) { "mesh inbound buffer full; payload dropped" }
+        }
+
+        override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) = Unit
+    }
+
+    private val lifecycle = object : ConnectionLifecycleCallback() {
+        override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
+            client.acceptConnection(endpointId, payloads)
+        }
+
+        override fun onConnectionResult(endpointId: String, resolution: ConnectionResolution) {
+            pending.remove(endpointId)
+            if (resolution.status.statusCode == ConnectionsStatusCodes.STATUS_OK) {
+                connected += endpointId
+                _events.tryEmit(MeshEvent.Connected(endpointId))
+            }
+        }
+
+        override fun onDisconnected(endpointId: String) {
+            if (connected.remove(endpointId)) _events.tryEmit(MeshEvent.Disconnected(endpointId))
+        }
+    }
+
+    private val discovery = object : EndpointDiscoveryCallback() {
+        override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
+            if (info.serviceId != SERVICE_ID || endpointId in connected || !pending.add(endpointId)) return
+            // Both sides discover each other; the lexically smaller name dials so only one connection forms.
+            if (localName > info.endpointName) {
+                pending.remove(endpointId)
+                return
+            }
+            client.requestConnection(localName, endpointId, lifecycle).addOnFailureListener {
+                pending.remove(endpointId)
+                SafeLogger.d(TAG) { "mesh connection request failed: ${(it as? ApiException)?.statusCode}" }
+            }
+        }
+
+        override fun onEndpointLost(endpointId: String) {
+            pending.remove(endpointId)
+        }
+    }
+
+    override suspend fun start() {
+        localName = ByteArray(NAME_BYTES).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+        val strategy = Strategy.P2P_CLUSTER
+        client.startAdvertising(localName, SERVICE_ID, lifecycle, AdvertisingOptions.Builder().setStrategy(strategy).build()).await()
+        client.startDiscovery(SERVICE_ID, discovery, DiscoveryOptions.Builder().setStrategy(strategy).build()).await()
+        SafeLogger.i(TAG) { "mesh advertising + discovery started" }
+    }
+
+    override suspend fun stop() {
+        client.stopDiscovery()
+        client.stopAdvertising()
+        client.stopAllEndpoints()
+        connected.toList().forEach { _events.tryEmit(MeshEvent.Disconnected(it)) }
+        connected.clear()
+        pending.clear()
+    }
+
+    override suspend fun send(endpointId: String, bytes: ByteArray): Boolean {
+        require(bytes.size <= MeshTransport.MAX_PAYLOAD) { "payload exceeds the Nearby BYTES limit" }
+        if (endpointId !in connected) return false
+        return try {
+            client.sendPayload(endpointId, Payload.fromBytes(bytes)).await()
+            true
+        } catch (e: ApiException) {
+            SafeLogger.d(TAG) { "mesh send failed: ${e.statusCode}" }
+            false
+        }
+    }
+
+    private companion object {
+        const val SERVICE_ID = "com.aether.mesh.v1"
+        const val NAME_BYTES = 8
+        const val EVENT_BUFFER = 256
+        const val TAG = "NearbyMesh"
+    }
+}

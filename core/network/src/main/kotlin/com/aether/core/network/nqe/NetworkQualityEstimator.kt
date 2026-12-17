@@ -1,0 +1,167 @@
+package com.aether.core.network.nqe
+
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.common.time.Clock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/** Tuning of [NetworkQualityEstimator]; defaults follow master spec §4. */
+data class NqeConfig(
+    val rttAlpha: Double = 0.25,
+    val throughputAlpha: Double = 0.3,
+    /** Transfers smaller than this say more about latency than bandwidth and are ignored for throughput. */
+    val minThroughputSampleBytes: Long = 16 * 1024,
+    /** Measured throughput older than this falls back to the platform estimate. */
+    val throughputStaleMillis: Long = 120_000,
+    val rttStaleMillis: Long = 90_000,
+    /** A worse profile must persist this long before it is published (OFFLINE is always immediate). */
+    val downgradeDwellMillis: Long = 3_000,
+    /** A better profile must persist this long, under [upgradeBias]-tightened thresholds, before promotion. */
+    val upgradeDwellMillis: Long = 10_000,
+    val upgradeBias: Double = 0.2,
+    val lossWindow: Int = LossWindow.DEFAULT_CAPACITY,
+    val tickMillis: Long = 1_000,
+)
+
+/**
+ * Phase 061 — Network Quality Estimator.
+ *
+ * Fuses `ConnectivityManager` capabilities ([onLinkChanged]), passive and active RTT samples ([recordRtt]),
+ * EWMA throughput of real transfers ([recordTransfer]) and loss counters ([recordOutcome]) into [profile].
+ * Every handover (new `networkId`) resets the measurements, because the old link's RTT/loss says nothing about
+ * the new one. Classification applies hysteresis: downgrades need [NqeConfig.downgradeDwellMillis] of evidence,
+ * upgrades need [NqeConfig.upgradeDwellMillis] under tightened thresholds; losing the network is immediate.
+ *
+ * Thread-safe; all inputs are cheap and may be called from any thread (OkHttp/Cronet callbacks, the socket).
+ */
+class NetworkQualityEstimator(
+    private val clock: Clock,
+    private val config: NqeConfig = NqeConfig(),
+) {
+    private val lock = Any()
+    private val rtt = Ewma(config.rttAlpha)
+    private val throughput = Ewma(config.throughputAlpha)
+    private val loss = LossWindow(config.lossWindow)
+    private var link = LinkSnapshot.NONE
+    private var lastRttAt: Long? = null
+    private var lastThroughputAt: Long? = null
+    private var candidate = NetworkProfile.OFFLINE
+    private var candidateSince = 0L
+
+    private val _profile = MutableStateFlow(NetworkProfile.OFFLINE)
+    private val _metrics = MutableStateFlow(NetworkMetrics.OFFLINE)
+
+    /** The published, hysteresis-filtered profile. */
+    val profile: StateFlow<NetworkProfile> = _profile.asStateFlow()
+
+    /** Raw fused metrics (for the telemetry pill and diagnostics). */
+    val metrics: StateFlow<NetworkMetrics> = _metrics.asStateFlow()
+
+    fun onLinkChanged(snapshot: LinkSnapshot) = synchronized(lock) {
+        if (snapshot.networkId != link.networkId || !snapshot.usable) {
+            rtt.reset()
+            throughput.reset()
+            loss.reset()
+            lastRttAt = null
+            lastThroughputAt = null
+        }
+        link = snapshot
+        evaluateLocked()
+    }
+
+    /** One round-trip sample (ping/pong, request → first byte, QUIC smoothed RTT). */
+    fun recordRtt(millis: Long) = synchronized(lock) {
+        if (millis < 0 || !link.usable) return@synchronized
+        rtt.add(millis.toDouble())
+        lastRttAt = now()
+        evaluateLocked()
+    }
+
+    /** A completed transfer of [bytes] that took [durationMillis] of wire time. */
+    fun recordTransfer(bytes: Long, durationMillis: Long) = synchronized(lock) {
+        if (bytes < config.minThroughputSampleBytes || durationMillis <= 0 || !link.usable) return@synchronized
+        throughput.add(bytes * BITS_PER_BYTE / durationMillis.toDouble()) // bits per ms == kbps
+        lastThroughputAt = now()
+        evaluateLocked()
+    }
+
+    /** Outcome of a probe or acknowledged frame: [lost] for a timeout / retransmission / missing ack. */
+    fun recordOutcome(lost: Boolean) = synchronized(lock) {
+        if (!link.usable) return@synchronized
+        loss.record(lost)
+        evaluateLocked()
+    }
+
+    /** True when no RTT sample is fresh, i.e. an active probe would add information. */
+    fun needsRttProbe(): Boolean = synchronized(lock) {
+        val last = lastRttAt
+        link.usable && (last == null || now() - last > config.rttStaleMillis / 3)
+    }
+
+    /** Re-evaluates dwell timers; called by [start]'s ticker and by tests after advancing a fake clock. */
+    fun evaluate() = synchronized(lock) { evaluateLocked() }
+
+    /** Starts the dwell ticker in [scope]; cancel the returned job to stop. */
+    fun start(scope: CoroutineScope): Job = scope.launch {
+        while (isActive) {
+            delay(config.tickMillis)
+            evaluate()
+        }
+    }
+
+    private fun evaluateLocked() {
+        val now = now()
+        val fused = fuse(now)
+        _metrics.value = fused
+        val current = _profile.value
+        val raw = ProfileClassifier.classify(fused)
+        val target = when {
+            raw == NetworkProfile.OFFLINE -> raw
+            raw > current -> minOf(raw, ProfileClassifier.classify(fused, config.upgradeBias)).coerceAtLeast(current)
+            else -> raw
+        }
+        if (target == current) {
+            candidate = current
+            return
+        }
+        if (target != candidate) {
+            candidate = target
+            candidateSince = now
+        }
+        val dwell = when {
+            target == NetworkProfile.OFFLINE || current == NetworkProfile.OFFLINE -> 0L
+            target < current -> config.downgradeDwellMillis
+            else -> config.upgradeDwellMillis
+        }
+        if (now - candidateSince >= dwell) {
+            SafeLogger.i(TAG) {
+                "profile $current -> $target (kbps=${fused.throughputKbps} rtt=${fused.rttMillis} loss=${fused.lossRatio})"
+            }
+            _profile.value = target
+        }
+    }
+
+    private fun fuse(now: Long): NetworkMetrics {
+        if (!link.usable) return NetworkMetrics(link, null, null, null)
+        val measured = throughput.value?.takeIf { fresh(lastThroughputAt, now, config.throughputStaleMillis) }
+        val platform = link.downstreamKbps.takeIf { it > 0 }?.toDouble()
+        val rttValue = rtt.value?.takeIf { fresh(lastRttAt, now, config.rttStaleMillis) }
+        return NetworkMetrics(link, measured ?: platform, rttValue, loss.ratio())
+    }
+
+    private fun fresh(at: Long?, now: Long, maxAge: Long): Boolean = at != null && now - at <= maxAge
+
+    private fun now(): Long = clock.monotonicNanos() / NANOS_PER_MILLI
+
+    private companion object {
+        const val TAG = "Nqe"
+        const val BITS_PER_BYTE = 8.0
+        const val NANOS_PER_MILLI = 1_000_000L
+    }
+}

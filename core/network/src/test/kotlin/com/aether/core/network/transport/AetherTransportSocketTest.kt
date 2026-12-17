@@ -1,0 +1,104 @@
+package com.aether.core.network.transport
+
+import com.aether.core.common.time.FakeClock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+
+class AetherTransportSocketTest {
+    private val clock = FakeClock()
+
+    private class FakeConnector(
+        override val kind: TransportKind,
+        private val delayMillis: Long,
+        private val error: Exception? = null,
+    ) : FrameConnector {
+        var attempts = 0
+        var cancelled = 0
+        val opened = mutableListOf<FrameConnection>()
+
+        override suspend fun connect(bearerToken: String): FrameConnection {
+            attempts++
+            try {
+                delay(delayMillis)
+            } catch (e: CancellationException) {
+                cancelled++
+                throw e
+            }
+            error?.let { throw it }
+            return LocalFramePipe().client.also { opened += it }
+        }
+    }
+
+    private suspend fun TestScope.connect(socket: AetherTransportSocket) = socket.connect("token", networkId = 1)
+
+    @Test
+    fun `fast quic wins without starting the websocket`() = runTest {
+        val quic = FakeConnector(TransportKind.HTTP3_STREAM, 300)
+        val ws = FakeConnector(TransportKind.WEBSOCKET, 100)
+        val socket = AetherTransportSocket(quic, ws, clock)
+        assertEquals(TransportKind.HTTP3_STREAM.name, quic.kind.name)
+        connect(socket)
+        assertEquals(0, ws.attempts)
+        assertEquals(300, currentTime)
+    }
+
+    @Test
+    fun `slow quic is raced by the websocket after 1500 ms and the loser is cancelled`() = runTest {
+        val quic = FakeConnector(TransportKind.HTTP3_STREAM, 10_000)
+        val ws = FakeConnector(TransportKind.WEBSOCKET, 200)
+        val socket = AetherTransportSocket(quic, ws, clock)
+        val connection = connect(socket)
+        assertEquals(1_700, currentTime)
+        assertEquals(ws.opened.single(), connection)
+        assertEquals(1, quic.cancelled)
+
+        // QUIC is penalized on this network: the next connect goes straight to the WebSocket.
+        connect(socket)
+        assertEquals(1, quic.attempts)
+        assertEquals(2, ws.attempts)
+        clock.advanceBy(AetherTransportSocket.DEFAULT_QUIC_PENALTY_MS)
+        connect(socket)
+        assertEquals(2, quic.attempts)
+    }
+
+    @Test
+    fun `quic that connects during the race still wins and the websocket is discarded`() = runTest {
+        val quic = FakeConnector(TransportKind.HTTP3_STREAM, 1_800)
+        val ws = FakeConnector(TransportKind.WEBSOCKET, 1_000)
+        val connection = connect(AetherTransportSocket(quic, ws, clock))
+        assertEquals(quic.opened.single(), connection)
+        assertEquals(1, ws.cancelled)
+    }
+
+    @Test
+    fun `quic failure falls back immediately and unauthorized is never masked`() = runTest {
+        val broken = FakeConnector(TransportKind.HTTP3_STREAM, 50, TransportUnavailableException("no cronet"))
+        val ws = FakeConnector(TransportKind.WEBSOCKET, 100)
+        connect(AetherTransportSocket(broken, ws, clock))
+        assertEquals(150, currentTime)
+
+        val denied = FakeConnector(TransportKind.HTTP3_STREAM, 50, TransportUnauthorizedException("401"))
+        val ws2 = FakeConnector(TransportKind.WEBSOCKET, 100)
+        assertThrows<TransportUnauthorizedException> { connect(AetherTransportSocket(denied, ws2, clock)) }
+        assertEquals(0, ws2.attempts)
+    }
+
+    @Test
+    fun `both failing reports the last error and no primary uses the fallback only`() = runTest {
+        val quic = FakeConnector(TransportKind.HTTP3_STREAM, 5_000, TransportException("udp blocked"))
+        val ws = FakeConnector(TransportKind.WEBSOCKET, 4_000, TransportException("tcp reset"))
+        val error = assertThrows<TransportException> { connect(AetherTransportSocket(quic, ws, clock)) }
+        assertEquals("tcp reset", error.message)
+
+        val only = FakeConnector(TransportKind.WEBSOCKET, 10)
+        val connection = connect(AetherTransportSocket(null, only, clock))
+        assertFalse(connection.kind == TransportKind.HTTP3_STREAM)
+    }
+}

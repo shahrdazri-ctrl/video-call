@@ -1,0 +1,105 @@
+package com.aether.core.network.heartbeat
+
+import com.aether.core.network.nqe.LinkTransport
+import com.aether.core.network.nqe.NetworkProfile
+import com.aether.core.network.testing.SchedulerClock
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class HeartbeatControllerTest {
+    @Test
+    fun `base intervals per transport profile and doze`() {
+        assertEquals(25_000, HeartbeatPolicy.baseInterval(NetworkProfile.UNLIMITED_WIFI, LinkTransport.WIFI, dozing = false))
+        assertEquals(25_000, HeartbeatPolicy.baseInterval(NetworkProfile.STANDARD_4G, LinkTransport.WIFI, dozing = false))
+        assertEquals(55_000, HeartbeatPolicy.baseInterval(NetworkProfile.STANDARD_4G, LinkTransport.CELLULAR, dozing = false))
+        assertEquals(55_000, HeartbeatPolicy.baseInterval(NetworkProfile.CONSTRAINED_3G, LinkTransport.CELLULAR, dozing = false))
+        assertEquals(110_000, HeartbeatPolicy.baseInterval(NetworkProfile.SURVIVAL_2G, LinkTransport.CELLULAR, dozing = false))
+        assertEquals(110_000, HeartbeatPolicy.baseInterval(NetworkProfile.UNLIMITED_WIFI, LinkTransport.WIFI, dozing = true))
+    }
+
+    private class Env(var base: Long, var pongDelay: Long = 100, var answers: Boolean = true) : HeartbeatEnvironment {
+        val pings = mutableListOf<Long>()
+        var now: () -> Long = { 0 }
+        override fun baseInterval() = base
+        override val networkId = 1L
+        override suspend fun ping(): Boolean {
+            pings += now()
+            delay(pongDelay)
+            return answers
+        }
+    }
+
+    @Test
+    fun `pings only when idle and stretches with the profile`() = runTest {
+        val env = Env(base = 25_000)
+        env.now = { testScheduler.currentTime }
+        var dead = false
+        val rtts = mutableListOf<Long>()
+        val clock = SchedulerClock(testScheduler)
+        val hb = HeartbeatController(env, NatTimeoutProber(), clock, onDead = { dead = true }, onRtt = { rtts += it })
+        val job = hb.start(this)
+        runCurrent()
+        // Traffic every 10 s keeps the connection busy: no pings at all.
+        repeat(6) {
+            advanceTimeBy(10_000)
+            hb.onActivity()
+        }
+        assertTrue(env.pings.isEmpty())
+        advanceTimeBy(25_101)
+        assertEquals(1, env.pings.size)
+        assertEquals(listOf(100L), rtts)
+        env.base = 110_000
+        advanceTimeBy(100_000)
+        assertEquals(1, env.pings.size)
+        advanceTimeBy(10_200)
+        assertEquals(2, env.pings.size)
+        assertFalse(dead)
+        job.cancel()
+    }
+
+    @Test
+    fun `missing pong declares the connection dead`() = runTest {
+        val env = Env(base = 55_000, pongDelay = 60_000)
+        var dead = false
+        val hb = HeartbeatController(env, NatTimeoutProber(), SchedulerClock(testScheduler), onDead = { dead = true })
+        hb.start(this)
+        advanceTimeBy(55_000 + HeartbeatPolicy.pongTimeout(55_000) + 1)
+        assertTrue(dead)
+    }
+
+    @Test
+    fun `nat prober shortens after idle deaths and grows back cautiously`() {
+        val prober = NatTimeoutProber(growAfter = 3)
+        assertEquals(55_000, prober.interval(1, 55_000))
+        prober.onIdleDeath(networkId = 1, base = 55_000, idleMillis = 40_000)
+        assertEquals(32_000, prober.interval(1, 55_000))
+        assertEquals(55_000, prober.interval(2, 55_000), "other networks are unaffected")
+        repeat(3) { prober.onHealthyIdle(1, 55_000, 32_000) }
+        assertEquals(35_200, prober.interval(1, 55_000))
+        repeat(30) { prober.onHealthyIdle(1, 55_000, 40_000) }
+        assertEquals(36_000, prober.interval(1, 55_000), "never above 90% of the idle gap that killed the NAT mapping")
+        prober.onIdleDeath(1, 55_000, 5_000)
+        assertEquals(36_000, prober.interval(1, 55_000), "deaths shorter than the minimum interval are not NAT timeouts")
+        prober.onIdleDeath(1, 55_000, 16_000)
+        assertEquals(HeartbeatPolicy.MIN_MILLIS, prober.interval(1, 55_000))
+    }
+
+    @Test
+    fun `connection loss while idle on a live network teaches the prober`() = runTest {
+        val env = Env(base = 55_000)
+        val prober = NatTimeoutProber()
+        val hb = HeartbeatController(env, prober, SchedulerClock(testScheduler), onDead = {})
+        hb.onActivity()
+        advanceTimeBy(30_000)
+        hb.onConnectionLost(networkStillUp = true)
+        assertEquals(24_000, hb.interval())
+        hb.onConnectionLost(networkStillUp = false)
+        assertEquals(24_000, hb.interval())
+    }
+}

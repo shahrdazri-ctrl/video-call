@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
+	"strings"
 	"sync"
 
 	"github.com/minio/minio-go/v7"
@@ -143,4 +145,88 @@ func (m *MinIOBlobs) Delete(ctx context.Context, keys []string) error {
 func (m *MinIOBlobs) Ping(ctx context.Context) error {
 	_, err := m.client.BucketExists(ctx, m.bucket)
 	return err
+}
+
+// GetUpTo reads an object of at most max bytes (larger objects fail rather than truncate).
+func (m *MemoryBlobs) GetUpTo(ctx context.Context, key string, max int64) ([]byte, error) {
+	b, err := m.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > max {
+		return nil, fmt.Errorf("media: object %q exceeds %d bytes", key, max)
+	}
+	return b, nil
+}
+
+// Exists reports whether key is stored.
+func (m *MemoryBlobs) Exists(_ context.Context, key string) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	_, ok := m.objs[key]
+	return ok, nil
+}
+
+// List returns up to limit keys starting with prefix, sorted.
+func (m *MemoryBlobs) List(_ context.Context, prefix string, limit int) ([]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []string
+	for k := range m.objs {
+		if strings.HasPrefix(k, prefix) {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// GetUpTo reads an object of at most max bytes.
+func (m *MinIOBlobs) GetUpTo(ctx context.Context, key string, max int64) ([]byte, error) {
+	obj, err := m.client.GetObject(ctx, m.bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	defer obj.Close()
+	b, err := io.ReadAll(io.LimitReader(obj, max+1))
+	if err != nil {
+		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+			return nil, ErrBlobNotFound
+		}
+		return nil, err
+	}
+	if int64(len(b)) > max {
+		return nil, fmt.Errorf("media: object %q exceeds %d bytes", key, max)
+	}
+	return b, nil
+}
+
+// Exists reports whether key is stored.
+func (m *MinIOBlobs) Exists(ctx context.Context, key string) (bool, error) {
+	_, err := m.client.StatObject(ctx, m.bucket, key, minio.StatObjectOptions{})
+	if err == nil {
+		return true, nil
+	}
+	if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+		return false, nil
+	}
+	return false, err
+}
+
+// List returns up to limit keys starting with prefix.
+func (m *MinIOBlobs) List(ctx context.Context, prefix string, limit int) ([]string, error) {
+	var out []string
+	for obj := range m.client.ListObjects(ctx, m.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+		if obj.Err != nil {
+			return nil, obj.Err
+		}
+		out = append(out, obj.Key)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
 }

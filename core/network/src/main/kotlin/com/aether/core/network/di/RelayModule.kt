@@ -1,0 +1,115 @@
+package com.aether.core.network.di
+
+import android.content.Context
+import com.aether.core.common.time.Clock
+import com.aether.core.network.codec.WireFrameCodec
+import com.aether.core.network.heartbeat.AndroidDozeMonitor
+import com.aether.core.network.heartbeat.DozeState
+import com.aether.core.network.http.AetherHttpStack
+import com.aether.core.network.http.AuthenticatedHttp
+import com.aether.core.network.http.NetworkConfig
+import com.aether.core.network.nqe.ConnectivityMonitor
+import com.aether.core.network.nqe.NetworkQualityEstimator
+import com.aether.core.network.preview.LinkPreviewClient
+import com.aether.core.network.relay.AuthTokenProvider
+import com.aether.core.network.relay.DeviceCredentials
+import com.aether.core.network.relay.DeviceTokenAuthenticator
+import com.aether.core.network.relay.RelayClient
+import com.aether.core.network.scheduler.CallActivity
+import com.aether.core.network.scheduler.PriorityFrameScheduler
+import com.aether.core.network.transport.AetherTransportSocket
+import com.aether.core.network.transport.CronetStreamConnector
+import com.aether.core.network.transport.FrameConnector
+import com.aether.core.network.transport.FrameConnectorDecorator
+import com.aether.core.network.transport.OkHttpWebSocketConnector
+import dagger.BindsOptionalOf
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import java.util.Optional
+import java.util.concurrent.Executor
+import javax.inject.Singleton
+
+/**
+ * Relay connection wiring. Requires a [DeviceCredentials] binding (the auth feature owns the device key) and a
+ * [NetworkConfig]. Call `ConnectivityMonitor.start()`, `AndroidDozeMonitor.start()` and `RelayClient.start(scope)`
+ * and `PriorityFrameScheduler.start(scope)`
+ * from the app's process-lifetime scope.
+ */
+/** Debug builds bind a [FrameConnectorDecorator] (the chaos simulator); release builds leave it absent. */
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class ConnectorDecoratorModule {
+    @BindsOptionalOf
+    abstract fun optionalDecorator(): FrameConnectorDecorator
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+object RelayModule {
+    @Provides
+    @Singleton
+    fun provideDozeMonitor(@ApplicationContext context: Context): AndroidDozeMonitor = AndroidDozeMonitor(context)
+
+    @Provides
+    fun provideDozeState(monitor: AndroidDozeMonitor): DozeState = monitor
+
+    @Provides
+    @Singleton
+    fun provideTransportSocket(
+        stack: AetherHttpStack,
+        config: NetworkConfig,
+        @CronetCallbacks executor: Executor,
+        clock: Clock,
+        decorator: Optional<FrameConnectorDecorator>,
+    ): AetherTransportSocket {
+        val wrap = { c: FrameConnector -> decorator.map { it.decorate(c) }.orElse(c) }
+        return AetherTransportSocket(
+            primary = wrap(CronetStreamConnector({ stack.cronetEngine() }, config.apiBaseUrl, executor)),
+            fallback = wrap(OkHttpWebSocketConnector(stack.okHttp, config.apiBaseUrl)),
+            clock = clock,
+        )
+    }
+
+    @Provides
+    @Singleton
+    fun provideAuthTokenProvider(
+        stack: AetherHttpStack,
+        config: NetworkConfig,
+        credentials: DeviceCredentials,
+        clock: Clock,
+    ): AuthTokenProvider = DeviceTokenAuthenticator(stack, config, credentials, clock)
+
+    @Provides
+    @Singleton
+    fun provideRelayClient(
+        socket: AetherTransportSocket,
+        codec: WireFrameCodec,
+        tokens: AuthTokenProvider,
+        connectivity: ConnectivityMonitor,
+        estimator: NetworkQualityEstimator,
+        doze: DozeState,
+        clock: Clock,
+    ): RelayClient = RelayClient(socket, codec, tokens, connectivity, estimator, doze, clock)
+
+    @Provides
+    @Singleton
+    fun providePriorityFrameScheduler(
+        relay: RelayClient,
+        estimator: NetworkQualityEstimator,
+        calls: CallActivity,
+        clock: Clock,
+    ): PriorityFrameScheduler = PriorityFrameScheduler(relay, estimator.profile, calls.active, clock)
+
+    @Provides
+    @Singleton
+    fun provideAuthenticatedHttp(stack: AetherHttpStack, config: NetworkConfig, tokens: AuthTokenProvider): AuthenticatedHttp =
+        AuthenticatedHttp({ stack.client() }, config, tokens)
+
+    @Provides
+    @Singleton
+    fun provideLinkPreviewClient(http: AuthenticatedHttp, estimator: NetworkQualityEstimator): LinkPreviewClient =
+        LinkPreviewClient(http, estimator.profile)
+}

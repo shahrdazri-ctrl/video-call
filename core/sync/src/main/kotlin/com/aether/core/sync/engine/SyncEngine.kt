@@ -1,0 +1,203 @@
+package com.aether.core.sync.engine
+
+import com.aether.core.common.dispatchers.AetherDispatchers
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.common.time.Clock
+import com.aether.core.database.DatabaseTransactionRunner
+import com.aether.core.database.dao.SyncStateDao
+import com.aether.core.database.entity.SyncStateEntity
+import com.aether.core.network.relay.RelayClient
+import com.aether.core.network.scheduler.PriorityFrameScheduler
+import com.aether.core.proto.wire.AckBatch
+import com.aether.core.proto.wire.ClientFrame
+import com.aether.core.proto.wire.ServerFrame
+import com.aether.core.proto.wire.clientFrame
+import com.aether.core.proto.wire.syncCursor
+import com.aether.core.sync.inbound.InboundApplier
+import com.aether.core.sync.inbound.InboundEnvelopeOpener
+import com.aether.core.sync.inbound.Opened
+import com.google.protobuf.ByteString
+import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+
+/** Inbound relay streams the engine consumes (implemented over `RelayClient`). */
+interface InboundSource {
+    val deliveries: ReceiveChannel<ServerFrame>
+    val syncReplies: ReceiveChannel<ServerFrame>
+
+    suspend fun request(frame: ClientFrame): ServerFrame
+}
+
+class RelayInboundSource(private val relay: RelayClient) : InboundSource {
+    override val deliveries get() = relay.deliveries
+    override val syncReplies get() = relay.syncReplies
+
+    override suspend fun request(frame: ClientFrame): ServerFrame = relay.request(frame)
+}
+
+/** Tells the relay that envelopes are durably stored so it deletes their mailbox rows. */
+fun interface ServerAckSink {
+    fun acknowledge(messageIds: List<ByteString>)
+}
+
+/** SERVER_DELIVERY acks ride the scheduler's P2 lane (merged into one `AckBatch` per window). */
+class SchedulerServerAckSink(private val scheduler: PriorityFrameScheduler) : ServerAckSink {
+    override fun acknowledge(messageIds: List<ByteString>) {
+        scheduler.receipt(AckBatch.Kind.SERVER_DELIVERY, ByteString.EMPTY, ByteString.EMPTY, messageIds)
+    }
+}
+
+data class SyncConfig(
+    /** Envelopes per streaming transaction: small enough that no transaction holds the DB for long. */
+    val batchSize: Int = 100,
+    /** Envelopes requested per `SyncCursor` page (relay maximum 500). */
+    val pageSize: Int = 500,
+    val replyTimeoutMillis: Long = 60_000L,
+)
+
+data class SyncProgress(
+    val applied: Long = 0,
+    val duplicates: Long = 0,
+    val undecryptable: Long = 0,
+    val batches: Long = 0,
+    val catchingUp: Boolean = false,
+)
+
+/**
+ * Phase 069 — delta sync.
+ *
+ * Deliveries (the relay's catch-up drain on connect, `SyncCursor` pages and live pushes) are opened and written in
+ * streaming batches of [SyncConfig.batchSize], each in its own short transaction on the IO dispatcher, so a
+ * 10 000-message catch-up never blocks the UI thread or holds the database. Envelopes are acknowledged to the relay
+ * (`SERVER_DELIVERY`) only after their batch committed; a crash in between just means a redelivery, which the
+ * ULID primary key deduplicates. The mailbox cursor (`stream_pos`) is persisted in `sync_state` and used to page
+ * explicitly via [catchUp].
+ */
+class SyncEngine(
+    private val source: InboundSource,
+    private val opener: InboundEnvelopeOpener,
+    private val applier: InboundApplier,
+    private val syncState: SyncStateDao,
+    private val transaction: DatabaseTransactionRunner,
+    private val acks: ServerAckSink,
+    private val clock: Clock,
+    private val dispatchers: AetherDispatchers,
+    private val config: SyncConfig = SyncConfig(),
+) {
+    private val _progress = MutableStateFlow(SyncProgress())
+    private val catchUpLock = Mutex()
+
+    @Volatile
+    private var pendingReply: CompletableDeferred<ServerFrame>? = null
+
+    val progress: StateFlow<SyncProgress> = _progress.asStateFlow()
+
+    private val _applied = MutableSharedFlow<List<Opened.Decrypted>>(extraBufferCapacity = APPLIED_BUFFER)
+
+    /** Every committed batch's state-changing envelopes (new messages and operations), for notifications. */
+    val applied: SharedFlow<List<Opened.Decrypted>> = _applied.asSharedFlow()
+
+    fun start(scope: CoroutineScope): Job = scope.launch {
+        launch { deliveryLoop() }
+        launch {
+            for (reply in source.syncReplies) pendingReply?.complete(reply)
+        }
+    }
+
+    private suspend fun deliveryLoop() {
+        while (true) {
+            val first = source.deliveries.receive()
+            val batch = ArrayList<ServerFrame>(config.batchSize).apply { add(first) }
+            while (batch.size < config.batchSize) batch += source.deliveries.tryReceive().getOrNull() ?: break
+            processBatch(batch)
+            // Let other work (UI-bound flows, receipts) interleave between batches.
+            yield()
+        }
+    }
+
+    /**
+     * Opens, stores and acknowledges one batch (via [ackSink], default the relay's P2 lane); also used by the push
+     * fetch path with its own short-lived socket. Returns the envelopes that changed local state.
+     */
+    suspend fun processBatch(frames: List<ServerFrame>, ackSink: ServerAckSink = acks): List<Opened.Decrypted> {
+        val envelopes = frames.filter { it.hasDeliver() }.map { it.deliver }
+        if (envelopes.isEmpty()) return emptyList()
+        // Ratchet state must advance in arrival order: open sequentially.
+        val opened = withContext(dispatchers.default) { envelopes.map { opener.open(it) } }
+            .flatMap { if (it is Opened.Burst) it.items else listOf(it) }
+        val receivedAt = Instant.ofEpochMilli(clock.nowMillis())
+        val failed = opened.count { it is Opened.Failed }
+        val changed = withContext(dispatchers.io) {
+            transaction {
+                applier.order(opened.filterIsInstance<Opened.Decrypted>()).filter { applier.apply(it, receivedAt) }
+            }
+        }
+        val applied = changed.size
+        opened.filterIsInstance<Opened.Failed>().forEach { SafeLogger.w(TAG) { "undecryptable envelope: ${it.reason}" } }
+        ackSink.acknowledge(envelopes.map { it.id })
+        if (changed.isNotEmpty()) _applied.tryEmit(changed)
+        _progress.update {
+            it.copy(
+                applied = it.applied + applied,
+                duplicates = it.duplicates + (opened.size - applied - failed),
+                undecryptable = it.undecryptable + failed,
+                batches = it.batches + 1,
+            )
+        }
+        return changed
+    }
+
+    /**
+     * Pages through the mailbox from the stored cursor until the relay reports no more envelopes. Returns the number
+     * of pages fetched. Safe to call on every reconnect: pages already stored are deduplicated.
+     */
+    suspend fun catchUp(): Int = catchUpLock.withLock {
+        _progress.update { it.copy(catchingUp = true) }
+        try {
+            var pages = 0
+            var cursor = withContext(dispatchers.io) { syncState.get(SyncStateEntity.SCOPE_MAILBOX)?.cursor }.orEmpty()
+            do {
+                val reply = CompletableDeferred<ServerFrame>()
+                pendingReply = reply
+                source.request(
+                    clientFrame {
+                        sync = syncCursor {
+                            streamPos = cursor
+                            limit = config.pageSize
+                        }
+                    },
+                )
+                val page = withTimeout(config.replyTimeoutMillis) { reply.await() }.sync
+                pages++
+                cursor = page.streamPos
+                val at = Instant.ofEpochMilli(clock.nowMillis())
+                withContext(dispatchers.io) { syncState.recordSuccess(SyncStateEntity.SCOPE_MAILBOX, cursor, 0L, at) }
+            } while (page.hasMore)
+            pages
+        } finally {
+            pendingReply = null
+            _progress.update { it.copy(catchingUp = false) }
+        }
+    }
+
+    private companion object {
+        const val TAG = "SyncEngine"
+        const val APPLIED_BUFFER = 64
+    }
+}
