@@ -14,7 +14,7 @@ sealed class CryptoException(message: String, cause: Throwable? = null) : Except
 class InvalidMessageException(message: String, cause: Throwable? = null) : CryptoException(message, cause)
 
 /** Serialized data could not be parsed. */
-class MalformedDataException(message: String) : CryptoException(message)
+class MalformedDataException(message: String, cause: Throwable? = null) : CryptoException(message, cause)
 
 /** A signature over a prekey, certificate, log head or message did not verify. */
 class InvalidSignatureException(message: String) : CryptoException(message)
