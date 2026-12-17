@@ -1,0 +1,110 @@
+package com.aether.core.network.relay
+
+import com.aether.core.common.id.Ulid
+import com.aether.core.common.time.Clock
+import com.aether.core.network.http.AetherHttpStack
+import com.aether.core.network.http.HttpRequest
+import com.aether.core.network.http.NetworkConfig
+import java.io.IOException
+import java.util.Base64
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** Supplies the relay bearer token (an EdDSA JWT bound to this device). */
+fun interface AuthTokenProvider {
+    /** Returns a valid token; [forceRefresh] after the server rejected the cached one. */
+    suspend fun token(forceRefresh: Boolean): String
+}
+
+/** This device's registration and its Ed25519 device-auth key (held by the auth layer, never exported). */
+interface DeviceCredentials {
+    /** Account id (26-char ULID). */
+    suspend fun userId(): Ulid
+
+    suspend fun deviceId(): Int
+
+    /** Ed25519 signature over [message] with the device auth key registered at `/v1/devices`. */
+    suspend fun sign(message: ByteArray): ByteArray
+}
+
+class AuthenticationException(message: String) : IOException(message)
+
+/**
+ * The gateway's challenge–response token flow (`backend/internal/auth`):
+ * `POST /v1/auth/challenge {user_id, device_id}` → `{nonce}`; the device signs
+ * `"AETHER-AUTH-V1" ‖ nonce ‖ user id (16 bytes) ‖ device id (1 byte)` and exchanges it at
+ * `POST /v1/auth/token {user_id, device_id, nonce, signature}` → `{access_token, expires_in}`.
+ * Tokens are cached until one minute before expiry.
+ */
+class DeviceTokenAuthenticator(
+    private val http: AetherHttpStack,
+    private val config: NetworkConfig,
+    private val credentials: DeviceCredentials,
+    private val clock: Clock,
+) : AuthTokenProvider {
+    private val mutex = Mutex()
+    private var cached: String? = null
+    private var expiresAt = 0L
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Serializable
+    private data class DeviceRef(@SerialName("user_id") val userId: String, @SerialName("device_id") val deviceId: Int)
+
+    @Serializable
+    private data class Challenge(val nonce: String, @SerialName("expires_in") val expiresIn: Int = 0)
+
+    @Serializable
+    private data class TokenRequest(
+        @SerialName("user_id") val userId: String,
+        @SerialName("device_id") val deviceId: Int,
+        val nonce: String,
+        val signature: String,
+    )
+
+    @Serializable
+    private data class TokenResponse(@SerialName("access_token") val accessToken: String, @SerialName("expires_in") val expiresIn: Long)
+
+    override suspend fun token(forceRefresh: Boolean): String = mutex.withLock {
+        val current = cached
+        if (!forceRefresh && current != null && clock.nowMillis() < expiresAt) return@withLock current
+        val user = credentials.userId()
+        val device = credentials.deviceId()
+        val ref = DeviceRef(user.toString(), device)
+        val challenge = json.decodeFromString<Challenge>(post("v1/auth/challenge", json.encodeToString(DeviceRef.serializer(), ref)))
+        val nonce = Base64.getDecoder().decode(challenge.nonce)
+        val signature = credentials.sign(authMessage(nonce, user, device))
+        val body = json.encodeToString(
+            TokenRequest.serializer(),
+            TokenRequest(ref.userId, device, challenge.nonce, Base64.getEncoder().encodeToString(signature)),
+        )
+        val response = json.decodeFromString<TokenResponse>(post("v1/auth/token", body))
+        cached = response.accessToken
+        expiresAt = clock.nowMillis() + (response.expiresIn * MILLIS - REFRESH_MARGIN_MS).coerceAtLeast(0)
+        response.accessToken
+    }
+
+    private suspend fun post(path: String, body: String): String {
+        val response = http.client().execute(
+            HttpRequest("POST", config.url(path), body = body.toByteArray(), contentType = "application/json"),
+        )
+        if (!response.isSuccessful) throw AuthenticationException("$path failed with ${response.code}")
+        return response.body.decodeToString()
+    }
+
+    companion object {
+        private val DOMAIN = "AETHER-AUTH-V1".toByteArray()
+        private const val MILLIS = 1_000L
+        private const val REFRESH_MARGIN_MS = 60_000L
+
+        /** Bit-for-bit `auth.DeviceAuthMessage` of the Go backend. */
+        fun authMessage(nonce: ByteArray, user: Ulid, deviceId: Int): ByteArray {
+            require(deviceId in 1..MAX_DEVICE_ID)
+            return DOMAIN + nonce + user.toBytes() + byteArrayOf(deviceId.toByte())
+        }
+
+        private const val MAX_DEVICE_ID = 255
+    }
+}

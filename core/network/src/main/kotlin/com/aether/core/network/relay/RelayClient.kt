@@ -1,0 +1,295 @@
+package com.aether.core.network.relay
+
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.common.time.Clock
+import com.aether.core.network.heartbeat.DozeState
+import com.aether.core.network.heartbeat.HeartbeatController
+import com.aether.core.network.heartbeat.HeartbeatEnvironment
+import com.aether.core.network.heartbeat.HeartbeatPolicy
+import com.aether.core.network.heartbeat.NatTimeoutProber
+import com.aether.core.network.nqe.ConnectivityMonitor
+import com.aether.core.network.nqe.LinkEvent
+import com.aether.core.network.nqe.LinkSnapshot
+import com.aether.core.network.nqe.NetworkQualityEstimator
+import com.aether.core.network.retry.CircuitBreaker
+import com.aether.core.network.retry.DecorrelatedJitterBackoff
+import com.aether.core.network.transport.AetherTransportSocket
+import com.aether.core.network.transport.ConnectionLostException
+import com.aether.core.network.transport.FrameConnection
+import com.aether.core.network.transport.RelayFrameCodec
+import com.aether.core.network.transport.RelaySession
+import com.aether.core.network.transport.TransportException
+import com.aether.core.network.transport.TransportKind
+import com.aether.core.network.transport.TransportUnauthorizedException
+import com.aether.core.proto.wire.ClientFrame
+import com.aether.core.proto.wire.Ping
+import com.aether.core.proto.wire.ServerError
+import com.aether.core.proto.wire.ServerFrame
+import java.io.IOException
+import kotlin.random.Random
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Lifecycle of the relay connection, for the network status pill and diagnostics. */
+sealed interface ConnectionState {
+    /** No validated network. */
+    data object Offline : ConnectionState
+
+    data class Connecting(val attempt: Int) : ConnectionState
+
+    data class Connected(val transport: TransportKind) : ConnectionState
+
+    data class WaitingToRetry(val delayMillis: Long, val attempt: Int) : ConnectionState
+
+    /** The circuit breaker is open (server overloaded / rate limited). */
+    data class CircuitOpen(val remainingMillis: Long) : ConnectionState
+
+    data object Stopped : ConnectionState
+}
+
+/**
+ * The relay connection supervisor (Phases 063/065/066/071): keeps exactly one authenticated [RelaySession] alive
+ * whenever a validated network exists, with decorrelated-jitter backoff (500 ms .. 60 s, reset instantly on
+ * `onAvailable`), a half-open circuit breaker, adaptive heartbeats, and handover handling.
+ *
+ * Callers use [request]: it waits for a connected session and transparently resends a frame whose connection broke
+ * before the server acknowledged it (relay sends are idempotent by message ULID), so no frame is lost across
+ * reconnects and no acknowledged frame is ever sent twice. Server pushes are exposed as per-kind streams that
+ * survive reconnects.
+ */
+class RelayClient(
+    private val socket: AetherTransportSocket,
+    private val codec: RelayFrameCodec,
+    private val tokens: AuthTokenProvider,
+    private val connectivity: ConnectivityMonitor,
+    private val estimator: NetworkQualityEstimator,
+    private val doze: DozeState,
+    private val clock: Clock,
+    random: Random = Random.Default,
+    private val prober: NatTimeoutProber = NatTimeoutProber(),
+    private val breaker: CircuitBreaker = CircuitBreaker(clock),
+) {
+    private val backoff = DecorrelatedJitterBackoff(random = random)
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Offline)
+    private val _session = MutableStateFlow<RelaySession?>(null)
+
+    @Volatile
+    private var currentLink: LinkSnapshot = LinkSnapshot.NONE
+
+    val state: StateFlow<ConnectionState> = _state.asStateFlow()
+
+    /** The live session, if connected. */
+    val session: StateFlow<RelaySession?> = _session.asStateFlow()
+
+    private val _deliveries = Channel<ServerFrame>(DELIVERY_BUFFER)
+    private val _receipts = Channel<ServerFrame>(Channel.UNLIMITED)
+    private val _sync = Channel<ServerFrame>(Channel.UNLIMITED)
+    private val _calls = MutableSharedFlow<ServerFrame>(extraBufferCapacity = SIGNAL_BUFFER)
+    private val _presence =
+        MutableSharedFlow<ServerFrame>(extraBufferCapacity = SIGNAL_BUFFER, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val _control = MutableSharedFlow<ServerFrame>(extraBufferCapacity = SIGNAL_BUFFER)
+
+    /** Encrypted envelopes; single consumer (the inbound pipeline). Backpressure throttles the socket reader. */
+    val deliveries: ReceiveChannel<ServerFrame> get() = _deliveries
+
+    /** End-to-end receipts relayed from peers; single consumer. */
+    val receipts: ReceiveChannel<ServerFrame> get() = _receipts
+
+    /** `SyncCursor` replies; single consumer (the delta sync engine). */
+    val syncReplies: ReceiveChannel<ServerFrame> get() = _sync
+
+    val calls: SharedFlow<ServerFrame> = _calls.asSharedFlow()
+    val presence: SharedFlow<ServerFrame> = _presence.asSharedFlow()
+    val control: SharedFlow<ServerFrame> = _control.asSharedFlow()
+
+    fun start(scope: CoroutineScope): Job = scope.launch {
+        launch { watchLink() }
+        try {
+            connectLoop()
+        } finally {
+            _state.value = ConnectionState.Stopped
+            _session.value?.close("client stopped")
+        }
+    }
+
+    /**
+     * Sends [frame] and returns the server's acknowledging reply. Suspends while offline; resends after a connection
+     * loss. Wrap in a timeout to bound the wait.
+     */
+    suspend fun request(frame: ClientFrame): ServerFrame {
+        while (true) {
+            val live = _session.filterNotNull().first { it.isOpen }
+            try {
+                val reply = live.request(frame)
+                if (reply.hasError() && reply.error.code == ServerError.Code.RATE_LIMITED) {
+                    breaker.trip(reply.error.retryAfterMs.toLong())
+                }
+                estimator.recordOutcome(lost = false)
+                return reply
+            } catch (e: ConnectionLostException) {
+                estimator.recordOutcome(lost = true)
+                SafeLogger.w(TAG, e) { "frame unacknowledged on a dropped connection; resending on the next one" }
+            }
+        }
+    }
+
+    /** Fire-and-forget send (no acknowledgement awaited); retried on the next connection if the send fails. */
+    suspend fun post(frame: ClientFrame) {
+        while (true) {
+            val live = _session.filterNotNull().first { it.isOpen }
+            try {
+                live.post(frame)
+                return
+            } catch (e: TransportException) {
+                SafeLogger.w(TAG, e) { "post failed; retrying on the next connection" }
+            }
+        }
+    }
+
+    /** Forces the current connection down and reconnects (e.g. after the app learned its token was revoked). */
+    fun reconnect(reason: String) {
+        _session.value?.close(reason)
+        wake.trySend(Unit)
+    }
+
+    private suspend fun watchLink() {
+        connectivity.events.collect { event ->
+            when (event) {
+                is LinkEvent.Available -> {
+                    // Phase 066: a (new) network is up — retry immediately instead of sleeping out the backoff.
+                    backoff.reset()
+                    wake.trySend(Unit)
+                }
+                is LinkEvent.Lost -> onNetworkLost(event.networkId)
+                is LinkEvent.CapabilitiesChanged -> Unit
+            }
+        }
+    }
+
+    /**
+     * Phase 071: a TCP WebSocket cannot survive its network disappearing, so it is closed at once (its unacknowledged
+     * frames are resent on the next connection). A QUIC stream is left alone: Cronet migrates it to the new default
+     * network, and the heartbeat declares it dead if migration fails.
+     */
+    private fun onNetworkLost(networkId: Long) {
+        val live = _session.value ?: return
+        if (networkId != currentLink.networkId) return
+        if (live.connection.kind != TransportKind.HTTP3_STREAM) {
+            SafeLogger.i(TAG) { "network lost under ${live.connection.kind}; re-attaching" }
+            live.close("network lost")
+        }
+    }
+
+    private suspend fun connectLoop() = coroutineScope {
+        var forceRefresh = false
+        while (isActive) {
+            if (!connectivity.link.value.usable) _state.value = ConnectionState.Offline
+            val link = connectivity.link.first { it.usable }
+            val openFor = breaker.remainingOpenMillis()
+            if (openFor > 0 || !breaker.tryAcquire()) {
+                _state.value = ConnectionState.CircuitOpen(openFor)
+                sleepOrWake(openFor.coerceAtLeast(MIN_BREAKER_POLL_MS), resettable = false)
+                continue
+            }
+            _state.value = ConnectionState.Connecting(backoff.attempts + 1)
+            val connection = try {
+                socket.connect(tokens.token(forceRefresh), link.networkId)
+            } catch (e: TransportUnauthorizedException) {
+                forceRefresh = true
+                failed(e)
+                continue
+            } catch (e: IOException) {
+                failed(e)
+                continue
+            }
+            forceRefresh = false
+            breaker.onSuccess()
+            backoff.reset()
+            runSession(connection, link)
+        }
+    }
+
+    private suspend fun failed(error: Throwable) {
+        if (connectivity.link.value.usable) breaker.onFailure()
+        val delayMillis = backoff.next()
+        SafeLogger.i(TAG) { "connect failed (${error.javaClass.simpleName}); retry in ${delayMillis}ms" }
+        _state.value = ConnectionState.WaitingToRetry(delayMillis, backoff.attempts)
+        sleepOrWake(delayMillis, resettable = true)
+    }
+
+    /** Sleeps [millis]; a backoff sleep ([resettable]) ends early when the network comes back. */
+    private suspend fun sleepOrWake(millis: Long, resettable: Boolean) {
+        while (wake.tryReceive().isSuccess) Unit // drop stale wake-ups
+        if (resettable) withTimeoutOrNull(millis) { wake.receive() } else delay(millis)
+    }
+
+    private suspend fun runSession(connection: FrameConnection, link: LinkSnapshot) = coroutineScope {
+        currentLink = link
+        lateinit var heartbeat: HeartbeatController
+        val session = RelaySession(
+            connection,
+            codec,
+            clock,
+            onRoundTrip = { estimator.recordRtt(it) },
+            onActivity = { heartbeat.onActivity() },
+        )
+        heartbeat = HeartbeatController(
+            env = object : HeartbeatEnvironment {
+                override fun baseInterval() = HeartbeatPolicy.baseInterval(estimator.profile.value, link.transport, doze.dozing.value)
+                override val networkId = link.networkId
+                override suspend fun ping(): Boolean = session.request(
+                    ClientFrame.newBuilder().setPing(Ping.newBuilder().setClientTs(clock.nowMillis())).build(),
+                ).hasPong()
+            },
+            prober = prober,
+            clock = clock,
+            onDead = { session.close("heartbeat timeout") },
+        )
+        val reader = session.start(this)
+        val pumps = listOf(
+            launch { for (f in session.streams.deliveries) _deliveries.send(f) },
+            launch { for (f in session.streams.receipts) _receipts.send(f) },
+            launch { for (f in session.streams.sync) _sync.send(f) },
+            launch { for (f in session.streams.calls) _calls.emit(f) },
+            launch { for (f in session.streams.presence) _presence.emit(f) },
+            launch { for (f in session.streams.control) _control.emit(f) },
+        )
+        val beat = heartbeat.start(this)
+        _session.value = session
+        _state.value = ConnectionState.Connected(connection.kind)
+        SafeLogger.i(TAG) { "connected over ${connection.kind}" }
+        val cause = session.closed.await()
+        _session.value = null
+        beat.cancel()
+        val sameNetwork = connectivity.link.value.let { it.usable && it.networkId == link.networkId }
+        heartbeat.onConnectionLost(networkStillUp = sameNetwork && cause != null)
+        reader.join()
+        pumps.forEach { it.join() }
+        SafeLogger.i(TAG) { "session ended (${cause?.javaClass?.simpleName ?: "closed"})" }
+        if (cause != null) failed(cause)
+    }
+
+    private companion object {
+        const val TAG = "RelayClient"
+        const val DELIVERY_BUFFER = 256
+        const val SIGNAL_BUFFER = 64
+        const val MIN_BREAKER_POLL_MS = 1_000L
+    }
+}

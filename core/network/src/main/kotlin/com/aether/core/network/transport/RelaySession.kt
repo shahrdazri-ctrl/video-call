@@ -58,8 +58,9 @@ class RelayStreams internal constructor() {
         }
     }
 
-    internal fun close(cause: Throwable?) {
-        listOf(deliveries, receipts, calls, presence, sync, control).forEach { it.close(cause) }
+    /** Ends every stream normally: consumers drain what arrived, the session's [RelaySession.closed] carries the cause. */
+    internal fun close() {
+        listOf(deliveries, receipts, calls, presence, sync, control).forEach { it.close() }
     }
 
     private companion object {
@@ -80,6 +81,7 @@ class RelaySession(
     private val codec: RelayFrameCodec,
     private val clock: Clock,
     private val onRoundTrip: (Long) -> Unit = {},
+    private val onActivity: () -> Unit = {},
 ) {
     private val seq = AtomicInteger(0)
     private val pending = ConcurrentHashMap<Int, Pending>()
@@ -102,6 +104,7 @@ class RelaySession(
         var failure: Throwable? = null
         try {
             for (raw in connection.incoming) {
+                onActivity()
                 val frame = try {
                     codec.decodeServer(raw)
                 } catch (e: java.io.IOException) {
@@ -136,6 +139,7 @@ class RelaySession(
         try {
             if (_closed.isCompleted) throw ConnectionLostException(closeCause)
             connection.send(codec.encodeClient(frame.toBuilder().setSeq(number).build()))
+            onActivity()
             return waiter.reply.await()
         } finally {
             pending.remove(number)
@@ -146,6 +150,7 @@ class RelaySession(
     suspend fun post(frame: ClientFrame) {
         if (_closed.isCompleted) throw ConnectionLostException(closeCause)
         connection.send(codec.encodeClient(frame.toBuilder().setSeq(0).build()))
+        onActivity()
     }
 
     fun close(reason: String) {
@@ -160,7 +165,7 @@ class RelaySession(
         val lost = ConnectionLostException(cause)
         pending.values.forEach { it.reply.completeExceptionally(lost) }
         pending.clear()
-        streams.close(cause)
+        streams.close()
     }
 
     /** uint32 sequence numbers; 0 is reserved for "no acknowledgement wanted". */
