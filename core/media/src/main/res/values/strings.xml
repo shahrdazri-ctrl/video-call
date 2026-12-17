@@ -81,4 +81,17 @@
     <string name="media_pip_close">Close video</string>
     <string name="media_pip_expand">Open full screen</string>
     <string name="media_pip_system">Picture-in-picture</string>
+    <string name="media_gallery_title">Gallery</string>
+    <string name="media_gallery_system_picker">All photos</string>
+    <string name="media_gallery_allow">Allow access to show your recent photos here</string>
+    <string name="media_gallery_allow_button">Allow</string>
+    <string name="media_gallery_manage">Select more photos</string>
+    <string name="media_gallery_hd">HD</string>
+    <string name="media_gallery_send">Send %1$d</string>
+    <string name="media_gallery_cost">%1$s on %2$s · %3$s HD</string>
+    <string name="media_gallery_net_offline">offline</string>
+    <string name="media_gallery_net_2g">2G</string>
+    <string name="media_gallery_net_3g">3G</string>
+    <string name="media_gallery_net_4g">4G</string>
+    <string name="media_gallery_net_wifi">Wi‑Fi</string>
 </resources>

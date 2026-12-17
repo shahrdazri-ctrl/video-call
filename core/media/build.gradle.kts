@@ -18,6 +18,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.activity.compose)
 
     implementation(libs.media3.common)
     implementation(libs.media3.transformer)
