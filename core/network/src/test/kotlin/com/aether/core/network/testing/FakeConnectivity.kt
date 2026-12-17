@@ -24,6 +24,12 @@ class FakeConnectivity(initial: LinkSnapshot = wifi(1)) : ConnectivityMonitor {
         if (snapshot.available) events.tryEmit(LinkEvent.Available(snapshot.networkId))
     }
 
+    /** The default network moves to [snapshot] while the old one stays up (e.g. Wi-Fi joins while on cellular). */
+    fun handover(snapshot: LinkSnapshot) {
+        link.value = snapshot
+        events.tryEmit(LinkEvent.Available(snapshot.networkId))
+    }
+
     companion object {
         fun wifi(id: Long) = LinkSnapshot(id, true, true, true, LinkTransport.WIFI, 50_000, 20_000)
 

@@ -121,7 +121,11 @@ class RelayClient(
     val presence: SharedFlow<ServerFrame> = _presence.asSharedFlow()
     val control: SharedFlow<ServerFrame> = _control.asSharedFlow()
 
+    @Volatile
+    private var runScope: CoroutineScope? = null
+
     fun start(scope: CoroutineScope): Job = scope.launch {
+        runScope = this
         launch { watchLink() }
         try {
             connectLoop()
@@ -208,9 +212,14 @@ class RelayClient(
                     // Phase 066: a (new) network is up — retry immediately instead of sleeping out the backoff.
                     backoff.reset()
                     wake.trySend(Unit)
+                    onDefaultNetworkChanged(event.networkId)
                 }
                 is LinkEvent.Lost -> onNetworkLost(event.networkId)
-                is LinkEvent.CapabilitiesChanged -> Unit
+                is LinkEvent.CapabilitiesChanged -> when {
+                    event.networkId != currentLink.networkId -> onDefaultNetworkChanged(event.networkId)
+                    event.snapshot.blocked -> onNetworkLost(event.networkId)
+                    else -> Unit
+                }
             }
         }
     }
@@ -226,6 +235,33 @@ class RelayClient(
         if (live.connection.kind != TransportKind.HTTP3_STREAM) {
             SafeLogger.i(TAG) { "network lost under ${live.connection.kind}; re-attaching" }
             live.close("network lost")
+        }
+    }
+
+    /**
+     * Phase 071: the default network moved (e.g. Wi-Fi joined while on cellular) without the old one being lost.
+     * A WebSocket stays pinned to the old network's socket, so it is re-attached on the new default network; its
+     * unacknowledged frames are resent there (the relay deduplicates by message id). A QUIC stream migrates; one
+     * immediate ping verifies the migration and re-attaches if it failed.
+     */
+    private fun onDefaultNetworkChanged(networkId: Long) {
+        val live = _session.value ?: return
+        if (networkId == currentLink.networkId || !live.isOpen) return
+        if (live.connection.kind != TransportKind.HTTP3_STREAM) {
+            SafeLogger.i(TAG) { "default network changed under ${live.connection.kind}; re-attaching" }
+            live.close("default network changed")
+            return
+        }
+        val scope = runScope ?: return
+        scope.launch {
+            val ping = ClientFrame.newBuilder().setPing(Ping.newBuilder().setClientTs(clock.nowMillis())).build()
+            val alive = withTimeoutOrNull(MIGRATION_PROBE_MS) {
+                runCatching { live.request(ping) }.getOrNull()?.hasPong() == true
+            } == true
+            if (!alive && live.isOpen) {
+                SafeLogger.i(TAG) { "QUIC migration not confirmed; re-attaching" }
+                live.close("migration failed")
+            }
         }
     }
 
@@ -323,5 +359,6 @@ class RelayClient(
         const val DELIVERY_BUFFER = 256
         const val SIGNAL_BUFFER = 64
         const val MIN_BREAKER_POLL_MS = 1_000L
+        const val MIGRATION_PROBE_MS = 5_000L
     }
 }

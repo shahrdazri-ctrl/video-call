@@ -20,6 +20,7 @@ import com.aether.core.sync.crdt.CrdtOperationApplier
 import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.core.sync.crdt.LocalOperations
 import com.aether.core.sync.engine.InboundSource
+import com.aether.core.sync.engine.ReattachCoordinator
 import com.aether.core.sync.engine.RelayInboundSource
 import com.aether.core.sync.engine.SchedulerServerAckSink
 import com.aether.core.sync.engine.ServerAckSink
@@ -35,8 +36,9 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.filterNotNull
 
-/** Inbound pipeline wiring. Call `SyncEngine.start(scope)` from the app's process scope. */
+/** Inbound pipeline wiring. Call `SyncEngine.start(scope)` and `ReattachCoordinator.start(scope)` from the app's process scope. */
 @Module
 @InstallIn(SingletonComponent::class)
 object InboundModule {
@@ -87,4 +89,9 @@ object InboundModule {
         clock: Clock,
         dispatchers: AetherDispatchers,
     ): SyncEngine = SyncEngine(source, opener, applier, syncState, transaction, acks, clock, dispatchers)
+
+    @Provides
+    @Singleton
+    fun provideReattachCoordinator(relay: RelayClient, outbox: OutboxProcessor, sync: SyncEngine): ReattachCoordinator =
+        ReattachCoordinator(relay.session.filterNotNull(), outbox, sync)
 }
