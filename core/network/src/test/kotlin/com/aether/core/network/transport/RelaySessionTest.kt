@@ -1,0 +1,71 @@
+package com.aether.core.network.transport
+
+import com.aether.core.common.time.FakeClock
+import com.aether.core.proto.wire.ClientFrame
+import com.aether.core.proto.wire.ServerFrame
+import com.aether.core.proto.wire.encryptedMessage
+import com.aether.core.proto.wire.ping
+import com.aether.core.proto.wire.pong
+import com.aether.core.proto.wire.presenceUpdate
+import com.aether.core.proto.wire.serverFrame
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+
+class RelaySessionTest {
+    private val pipe = LocalFramePipe()
+    private val rtts = mutableListOf<Long>()
+    private val session = RelaySession(pipe.client, RawTestCodec, FakeClock(), onRoundTrip = { rtts += it })
+
+    private fun pingFrame(ts: Long) = ClientFrame.newBuilder().setPing(ping { clientTs = ts }).build()
+
+    @Test
+    fun `requests are matched by ack_seq while unsolicited frames go to their logical stream`() = runTest {
+        val job = session.start(this)
+        val first = async { session.request(pingFrame(1)) }
+        val second = async { session.request(pingFrame(2)) }
+        val a = RawTestCodec.decodeClient(pipe.server.incoming.receive())
+        val b = RawTestCodec.decodeClient(pipe.server.incoming.receive())
+        assertEquals(listOf(1, 2), listOf(a.seq, b.seq))
+
+        // Interleave: a live delivery and a presence update arrive between the replies; replies arrive out of order.
+        pipe.server.send(RawTestCodec.encodeServer(serverFrame { deliver = encryptedMessage { serverTs = 5 } }))
+        pipe.server.send(RawTestCodec.encodeServer(serverFrame { pong = pong { clientTs = 2 }; ackSeq += b.seq }))
+        pipe.server.send(RawTestCodec.encodeServer(serverFrame { presence = presenceUpdate { lastSeen = 9 } }))
+        pipe.server.send(RawTestCodec.encodeServer(serverFrame { pong = pong { clientTs = 1 }; ackSeq += a.seq }))
+
+        assertEquals(1, first.await().pong.clientTs)
+        assertEquals(2, second.await().pong.clientTs)
+        assertEquals(5, session.streams.deliveries.receive().deliver.serverTs)
+        assertEquals(9, session.streams.presence.receive().presence.lastSeen)
+        assertEquals(2, rtts.size)
+        session.close("done")
+        job.join()
+    }
+
+    @Test
+    fun `a dropped connection fails pending requests with ConnectionLostException`() = runTest {
+        session.start(this)
+        val pending = async { runCatching { session.request(pingFrame(1)) } }
+        pipe.server.incoming.receive()
+        pipe.sever()
+        assertTrue(pending.await().exceptionOrNull() is ConnectionLostException)
+        assertTrue(session.closed.await() is TransportException)
+        assertThrows<ConnectionLostException> { session.request(pingFrame(2)) }
+    }
+
+    @Test
+    fun `empty acknowledgement frames are not routed and post sends seq zero`() = runTest {
+        session.start(this)
+        launch { session.post(pingFrame(3)) }
+        assertEquals(0, RawTestCodec.decodeClient(pipe.server.incoming.receive()).seq)
+        pipe.server.send(RawTestCodec.encodeServer(ServerFrame.getDefaultInstance()))
+        pipe.server.send(RawTestCodec.encodeServer(serverFrame { presence = presenceUpdate { lastSeen = 1 } }))
+        assertEquals(1, session.streams.presence.receive().presence.lastSeen)
+        session.close("done")
+    }
+}

@@ -1,0 +1,178 @@
+package com.aether.core.network.transport
+
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.common.time.Clock
+import com.aether.core.proto.wire.ClientFrame
+import com.aether.core.proto.wire.ServerFrame
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+
+/** Serializes client frames into codec frames and parses server frames (implemented by `WireFrameCodec`). */
+interface RelayFrameCodec {
+    fun encodeClient(frame: ClientFrame): ByteArray
+
+    fun decodeServer(frame: ByteArray): ServerFrame
+}
+
+/** The connection dropped before the server acknowledged a request; it is safe to resend (sends are idempotent). */
+class ConnectionLostException(cause: Throwable?) : TransportException("relay connection lost", cause)
+
+/**
+ * The logical streams multiplexed over one relay connection. Each is an independent, ordered queue so a slow
+ * consumer of one (e.g. a 10 000-message catch-up) never delays call signalling or presence.
+ */
+class RelayStreams internal constructor() {
+    /** `ServerFrame.deliver`: encrypted envelopes (live and mailbox drain). */
+    val deliveries = Channel<ServerFrame>(DELIVERY_BUFFER)
+
+    /** `ServerFrame.ack`: end-to-end delivery/read/played receipts relayed from peers. */
+    val receipts = Channel<ServerFrame>(Channel.UNLIMITED)
+
+    /** `ServerFrame.call`: WebRTC signalling (never queued behind anything else). */
+    val calls = Channel<ServerFrame>(Channel.UNLIMITED)
+
+    /** `ServerFrame.presence`: typing/online; only the freshest state matters. */
+    val presence = Channel<ServerFrame>(PRESENCE_BUFFER, BufferOverflow.DROP_OLDEST)
+
+    /** `ServerFrame.sync`: cursor replies to `SyncCursor` requests. */
+    val sync = Channel<ServerFrame>(Channel.UNLIMITED)
+
+    /** Group events, stories, prekey bundles and unsolicited errors. */
+    val control = Channel<ServerFrame>(Channel.UNLIMITED)
+
+    internal suspend fun route(frame: ServerFrame) {
+        when (frame.bodyCase) {
+            ServerFrame.BodyCase.DELIVER -> deliveries.send(frame)
+            ServerFrame.BodyCase.ACK -> receipts.send(frame)
+            ServerFrame.BodyCase.CALL -> calls.send(frame)
+            ServerFrame.BodyCase.PRESENCE -> presence.send(frame)
+            ServerFrame.BodyCase.SYNC -> sync.send(frame)
+            else -> control.send(frame)
+        }
+    }
+
+    internal fun close(cause: Throwable?) {
+        listOf(deliveries, receipts, calls, presence, sync, control).forEach { it.close(cause) }
+    }
+
+    private companion object {
+        const val DELIVERY_BUFFER = 256
+        const val PRESENCE_BUFFER = 64
+    }
+}
+
+/**
+ * Phase 063 — request/response multiplexing over one [FrameConnection].
+ *
+ * Every client frame gets a connection-scoped `seq`; the relay echoes it in `ServerFrame.ack_seq` on the first
+ * reply, which completes the matching [request]. Frames that answer no request are routed to [streams]. Round-trip
+ * times of acknowledged requests are reported to [onRoundTrip] as passive NQE samples.
+ */
+class RelaySession(
+    val connection: FrameConnection,
+    private val codec: RelayFrameCodec,
+    private val clock: Clock,
+    private val onRoundTrip: (Long) -> Unit = {},
+) {
+    private val seq = AtomicInteger(0)
+    private val pending = ConcurrentHashMap<Int, Pending>()
+    private val _closed = CompletableDeferred<Throwable?>()
+
+    @Volatile
+    private var closeCause: Throwable? = null
+
+    private class Pending(val reply: CompletableDeferred<ServerFrame>, val sentAtNanos: Long)
+
+    val streams = RelayStreams()
+
+    /** Completes with the failure cause (or null for an orderly close) when the read loop ends. */
+    val closed: Deferred<Throwable?> get() = _closed
+
+    val isOpen: Boolean get() = connection.isOpen && !_closed.isCompleted
+
+    /** Starts the read loop in [scope]. */
+    fun start(scope: CoroutineScope): Job = scope.launch {
+        var failure: Throwable? = null
+        try {
+            for (raw in connection.incoming) {
+                val frame = try {
+                    codec.decodeServer(raw)
+                } catch (e: java.io.IOException) {
+                    SafeLogger.w(TAG) { "dropping undecodable server frame: ${e.javaClass.simpleName}" }
+                    continue
+                }
+                dispatch(frame)
+            }
+        } catch (e: java.io.IOException) {
+            failure = e
+        } finally {
+            shutdown(failure)
+        }
+    }
+
+    private suspend fun dispatch(frame: ServerFrame) {
+        var answered = false
+        for (ackSeq in frame.ackSeqList) {
+            val waiter = pending.remove(ackSeq) ?: continue
+            onRoundTrip((clock.monotonicNanos() - waiter.sentAtNanos) / NANOS_PER_MILLI)
+            waiter.reply.complete(frame)
+            answered = true
+        }
+        if (!answered && frame.bodyCase != ServerFrame.BodyCase.BODY_NOT_SET) streams.route(frame)
+    }
+
+    /** Sends [frame] and suspends until the relay's acknowledging reply (which may be a `ServerError`). */
+    suspend fun request(frame: ClientFrame): ServerFrame {
+        val number = nextSeq()
+        val waiter = Pending(CompletableDeferred(), clock.monotonicNanos())
+        pending[number] = waiter
+        try {
+            if (_closed.isCompleted) throw ConnectionLostException(closeCause)
+            connection.send(codec.encodeClient(frame.toBuilder().setSeq(number).build()))
+            return waiter.reply.await()
+        } finally {
+            pending.remove(number)
+        }
+    }
+
+    /** Sends [frame] without waiting for its acknowledgement (presence, receipts batched by the scheduler). */
+    suspend fun post(frame: ClientFrame) {
+        if (_closed.isCompleted) throw ConnectionLostException(closeCause)
+        connection.send(codec.encodeClient(frame.toBuilder().setSeq(0).build()))
+    }
+
+    fun close(reason: String) {
+        connection.close(reason)
+        shutdown(null)
+    }
+
+    private fun shutdown(cause: Throwable?) {
+        if (_closed.isCompleted) return
+        closeCause = cause
+        if (!_closed.complete(cause)) return
+        val lost = ConnectionLostException(cause)
+        pending.values.forEach { it.reply.completeExceptionally(lost) }
+        pending.clear()
+        streams.close(cause)
+    }
+
+    /** uint32 sequence numbers; 0 is reserved for "no acknowledgement wanted". */
+    private fun nextSeq(): Int {
+        while (true) {
+            val n = seq.incrementAndGet()
+            if (n != 0) return n
+        }
+    }
+
+    private companion object {
+        const val TAG = "RelaySession"
+        const val NANOS_PER_MILLI = 1_000_000L
+    }
+}
