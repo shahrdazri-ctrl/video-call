@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phase 189: TLS only, system trust anchors only. Certificate pinning is enforced in :core:network
+     (CertificatePinningPolicy) for both OkHttp and Cronet. Debug builds may also trust user-installed CAs so a
+     developer can install the docker-compose stack's self-signed certificate. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>
