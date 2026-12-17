@@ -91,18 +91,23 @@ jobs:
   backend:
     name: Go backend tests
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('backend/go.mod') != '' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Detect backend
+        id: detect
+        run: echo "present=$([ -f backend/go.mod ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
+        if: steps.detect.outputs.present == 'true'
         with:
           go-version: "1.24"
           cache-dependency-path: backend/go.sum
       - name: Vet & test
+        if: steps.detect.outputs.present == 'true'
         working-directory: backend
         run: |
           go vet ./...
           go test -race -count=1 ./...
       - name: Validate compose file
+        if: steps.detect.outputs.present == 'true'
         working-directory: backend
         run: docker compose config -q
