@@ -59,3 +59,4 @@ contain its own hash).
 | 074 | Data Saver & low-RAM adaptation | DONE | core/network/.../device/DeviceConstraints.kt, SystemConstraintsSource.kt, di/NetworkQualityModule.kt | check.sh network → 89 tests pass, detekt+ktlint clean | pending |
 | 075 | Bandwidth metering | DONE | core/network/.../metering/*, di/MeteringModule.kt, http/CronetAetherClient.kt; core/sync/.../metering/BandwidthRecorder.kt | check.sh network sync → 92 + 34 tests pass, detekt+ktlint clean | pending |
 | 076 | Privacy link preview proxy | DONE | backend/internal/linkpreview/*, backend/internal/app/app.go; core/network/.../preview/LinkPreviewClient.kt | go test ./internal/linkpreview ./internal/app ok; check.sh network → 95 tests pass | pending |
+| 077 | Nearby Connections mesh | DONE | core/sync/.../mesh/{MeshTransport,NearbyMeshTransport,MeshFrames,MeshMessenger}.kt, di/MeshModule.kt | check.sh sync → 38 tests pass, detekt+ktlint clean | pending |

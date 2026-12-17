@@ -18,6 +18,7 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     implementation(libs.firebase.messaging)
     implementation(libs.unifiedpush.connector)
+    implementation(libs.playServices.nearby)
     implementation(libs.kotlinx.coroutines.playServices)
     implementation(libs.androidx.hilt.work)
     ksp(libs.androidx.hilt.compiler)
