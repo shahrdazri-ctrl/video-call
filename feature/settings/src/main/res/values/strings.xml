@@ -241,4 +241,63 @@
     <string name="settings_gradient_amber">Amber</string>
     <string name="settings_gradient_violet">Violet</string>
     <string name="settings_gradient_graphite">Graphite</string>
+
+    <!-- Notification studio (phase 172) -->
+    <string name="settings_channel_messages">Messages</string>
+    <string name="settings_channel_groups">Group messages</string>
+    <string name="settings_channel_unnamed_chat">Unnamed chat</string>
+    <string name="settings_channel_group_conversations">Conversations</string>
+    <string name="settings_channel_group_custom">Custom chats</string>
+    <string name="settings_vibration_default">Default</string>
+    <string name="settings_vibration_short">Short</string>
+    <string name="settings_vibration_long">Long</string>
+    <string name="settings_vibration_heartbeat">Heartbeat</string>
+    <string name="settings_vibration_off">Off</string>
+    <plurals name="settings_vibration_custom">
+        <item quantity="one">Custom · %1$d pulse</item>
+        <item quantity="other">Custom · %1$d pulses</item>
+    </plurals>
+    <string name="settings_vibration_editor_title">Vibration pattern</string>
+    <string name="settings_vibration_add_pulse">Add pulse</string>
+    <string name="settings_vibration_preview">Preview</string>
+    <string name="settings_vibration_pulse_number">Pulse %1$d</string>
+    <string name="settings_vibration_remove_pulse">Remove pulse %1$d</string>
+    <string name="settings_vibration_pulse_length">Buzz length</string>
+    <string name="settings_vibration_pause_length">Pause after</string>
+    <plurals name="settings_vibration_timeline_description">
+        <item quantity="one">Vibration timeline, %1$d millisecond in total</item>
+        <item quantity="other">Vibration timeline, %1$d milliseconds in total</item>
+    </plurals>
+    <string name="settings_value_ms">%1$d ms</string>
+    <string name="settings_notifications_pick_tone">Notification tone</string>
+    <string name="settings_notifications_lock_screen">Lock screen</string>
+    <string name="settings_notifications_lock_screen_footer">Controls what appears on the lock screen and in notification previews while your phone is locked.</string>
+    <string name="settings_lock_show_all">Show name and message</string>
+    <string name="settings_lock_show_all_summary">Sender and message preview are visible</string>
+    <string name="settings_lock_name_only">Show name only</string>
+    <string name="settings_lock_name_only_summary">Shows who wrote, hides what they said</string>
+    <string name="settings_lock_hide_all">Hide all content</string>
+    <string name="settings_lock_hide_all_summary">Only “New message” is shown</string>
+    <string name="settings_notifications_messages">Messages</string>
+    <string name="settings_notifications_groups">Groups</string>
+    <string name="settings_notifications_tone">Tone</string>
+    <string name="settings_notifications_vibration">Vibration</string>
+    <string name="settings_notifications_tone_default">System default</string>
+    <string name="settings_notifications_tone_silent">Silent</string>
+    <string name="settings_notifications_tone_custom">Custom tone</string>
+    <string name="settings_notifications_inherit">Same as messages</string>
+    <string name="settings_notifications_custom_chats">Custom chats</string>
+    <string name="settings_notifications_custom_chats_footer">Each custom chat gets its own Android notification channel.</string>
+    <string name="settings_notifications_chat_summary">%1$s · %2$s</string>
+    <string name="settings_notifications_add_chat">Customize a chat</string>
+    <string name="settings_notifications_pick_chat">Choose a chat</string>
+    <string name="settings_notifications_high_priority">Pop on screen</string>
+    <string name="settings_notifications_high_priority_summary">Show as a heads-up notification</string>
+    <string name="settings_notifications_channel_settings">Android channel settings</string>
+    <string name="settings_notifications_remove_custom">Remove</string>
+    <string name="settings_notifications_section_general">General</string>
+    <string name="settings_notifications_in_app_sounds">In-app sounds</string>
+    <string name="settings_notifications_in_app_sounds_summary">Play sounds for messages while Aether is open</string>
+    <string name="settings_notifications_system">System notification settings</string>
+    <string name="settings_notifications_system_summary">Permissions, badges and Do Not Disturb</string>
 </resources>

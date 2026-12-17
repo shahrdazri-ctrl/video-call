@@ -5,6 +5,8 @@ import com.aether.core.common.dispatchers.AetherDispatchers
 import com.aether.core.database.prefs.ChatAppearanceRepository
 import com.aether.core.database.prefs.ChatAppearanceStore
 import com.aether.core.database.prefs.JsonPreferencesStore
+import com.aether.core.database.prefs.NotificationPreferences
+import com.aether.core.database.prefs.NotificationPreferencesRepository
 import com.aether.core.database.prefs.PrivacyPreferences
 import com.aether.core.database.prefs.PrivacyPreferencesRepository
 import com.aether.core.database.prefs.SecurityPreferences
@@ -83,6 +85,23 @@ object PreferencesModule {
             scope = scope,
             tag = ChatAppearanceRepository.TAG,
             sanitize = ChatAppearanceRepository.sanitize,
+        ),
+    )
+
+    @Provides
+    @Singleton
+    fun provideNotificationPreferences(
+        @ApplicationContext context: Context,
+        @PreferencesScope scope: CoroutineScope,
+    ): NotificationPreferencesRepository = NotificationPreferencesRepository(
+        JsonPreferencesStore.create(
+            context = context,
+            fileName = NotificationPreferencesRepository.FILE_NAME,
+            serializer = NotificationPreferences.serializer(),
+            defaultValue = NotificationPreferencesRepository.DEFAULT,
+            scope = scope,
+            tag = NotificationPreferencesRepository.TAG,
+            sanitize = NotificationPreferencesRepository.sanitize,
         ),
     )
 }
