@@ -2,6 +2,7 @@ package com.aether.core.webrtc.group
 
 import android.content.Context
 import com.aether.core.common.log.SafeLogger
+import com.aether.core.common.time.Clock
 import com.aether.core.webrtc.audio.ns.NoiseSuppressionController
 import com.aether.core.webrtc.e2ee.AetherFrameKeyProvider
 import com.aether.core.webrtc.e2ee.CallKeyDistributor
@@ -59,6 +60,7 @@ class LiveKitGroupCall(
     private val keyDistributor: CallKeyDistributor,
     private val network: CallNetworkSignals,
     private val noiseSuppression: NoiseSuppressionController,
+    clock: Clock,
     dispatcher: CoroutineDispatcher,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -70,6 +72,16 @@ class LiveKitGroupCall(
     private val _data = MutableSharedFlow<GroupDataMessage>(extraBufferCapacity = DATA_BUFFER)
     val dataMessages: SharedFlow<GroupDataMessage> = _data.asSharedFlow()
     private var visibleTiles: List<TileViewport> = emptyList()
+
+    /** Raise-hand and reactions (Phase 154). */
+    val interactions = GroupCallInteractions(
+        scope = scope,
+        clock = clock,
+        localParticipantId = localParticipantId,
+        incoming = dataMessages,
+        publish = { topic, payload -> send(topic, payload) },
+        onHand = { id, raised -> setHandRaised(id, raised) },
+    )
     private var audioOnlySaver = false
     private val joinOrder = HashMap<String, Int>()
 
