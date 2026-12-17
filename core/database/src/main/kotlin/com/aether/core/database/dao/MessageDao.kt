@@ -506,5 +506,14 @@ abstract class MessageDao {
     @Query("SELECT * FROM message_locations WHERE is_live = 1 AND (live_until IS NULL OR live_until > :now)")
     abstract fun observeActiveLiveLocations(now: Instant): Flow<List<MessageLocationEntity>>
 
+    @Query("SELECT * FROM message_locations WHERE message_id = :messageId")
+    abstract suspend fun location(messageId: Ulid): MessageLocationEntity?
+
+    @Query("SELECT * FROM message_locations WHERE message_id = :messageId")
+    abstract fun observeLocation(messageId: Ulid): Flow<MessageLocationEntity?>
+
+    @Query("UPDATE message_locations SET map_thumbnail_path = :path WHERE message_id = :messageId")
+    abstract suspend fun setMapThumbnail(messageId: Ulid, path: String): Int
+
     // endregion
 }

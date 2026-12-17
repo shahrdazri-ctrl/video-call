@@ -19,6 +19,7 @@ import com.aether.feature.groups.info.GroupInfoUiState
 import com.aether.feature.groups.invite.GroupInviteScreen
 import com.aether.feature.groups.invite.JoinGroupScreen
 import com.aether.feature.groups.invite.JoinGroupUiState
+import com.aether.feature.groups.location.ShareLocationScreen
 import com.aether.feature.groups.permissions.GroupPermissionsScreen
 import com.aether.feature.groups.testing.GroupSamples
 import com.aether.feature.groups.testing.GroupsUnderTest
@@ -28,6 +29,7 @@ import com.aether.feature.groups.testing.RecordingCommunityActions
 import com.aether.feature.groups.testing.RecordingCreateActions
 import com.aether.feature.groups.testing.RecordingInfoActions
 import com.aether.feature.groups.testing.RecordingInviteActions
+import com.aether.feature.groups.testing.RecordingLocationActions
 import com.aether.feature.groups.testing.RecordingPermissionsActions
 import com.aether.feature.groups.testing.recordingNavigation
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -52,6 +54,8 @@ enum class GroupsScenario {
     CreateCommunity,
     ChannelSubscriber,
     ChannelOwner,
+    ShareLocation,
+    LiveLocation,
 }
 
 /**
@@ -155,6 +159,20 @@ private fun Scenario(scenario: GroupsScenario) {
             onBack = {},
             snackbar = remember { SnackbarHostState() },
             onShare = {},
+        )
+        GroupsScenario.ShareLocation -> ShareLocationScreen(
+            GroupSamples.location(),
+            RecordingLocationActions(),
+            onBack = {},
+            snackbar = remember { SnackbarHostState() },
+            onRequestPermission = {},
+        )
+        GroupsScenario.LiveLocation -> ShareLocationScreen(
+            GroupSamples.location(live = true),
+            RecordingLocationActions(),
+            onBack = {},
+            snackbar = remember { SnackbarHostState() },
+            onRequestPermission = {},
         )
         GroupsScenario.CreateCommunity -> CreateCommunityScreen(
             GroupSamples.createCommunity(),

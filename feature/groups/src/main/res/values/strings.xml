@@ -166,4 +166,24 @@
     <string name="groups_channel_discussion">Discussion group for comments</string>
     <string name="groups_channel_discussion_hint">Each post becomes a comment thread subscribers can join.</string>
     <string name="groups_channel_privacy">Subscribers can\'t see each other. Posts are end-to-end encrypted.</string>
+
+    <!-- Phase 115: location sharing -->
+    <string name="groups_location_title">Share location</string>
+    <string name="groups_location_refresh">Refresh position</string>
+    <string name="groups_location_locating">Finding your position…</string>
+    <string name="groups_location_map">Map preview of the position to share</string>
+    <string name="groups_location_label">Name this place (optional)</string>
+    <string name="groups_location_send_pin">Send this location</string>
+    <string name="groups_location_live">Live location</string>
+    <string name="groups_location_start_live">Share live location</string>
+    <string name="groups_location_live_hint">End-to-end encrypted. Updates less often on slow networks and low battery.</string>
+    <string name="groups_location_live_until">Sharing live until %1$s · Stop</string>
+    <string name="groups_location_15m">15 min</string>
+    <string name="groups_location_1h">1 hour</string>
+    <string name="groups_location_8h">8 hours</string>
+    <string name="groups_location_allow">Allow location access</string>
+    <string name="groups_location_allow_hint">Only used while you share. No map server ever sees your position.</string>
+    <string name="groups_location_permission">Location permission was denied</string>
+    <string name="groups_location_unavailable">Your position is not available right now</string>
+    <string name="groups_location_failed">Could not share the location</string>
 </resources>

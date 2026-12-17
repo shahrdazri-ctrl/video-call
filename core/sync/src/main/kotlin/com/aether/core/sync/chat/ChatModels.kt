@@ -34,6 +34,10 @@ sealed interface OutgoingContent {
         val accuracyMeters: Float? = null,
         val label: String? = null,
         val address: String? = null,
+        /** Non-null starts a live share that the sender keeps updating until this instant (Phase 115). */
+        val liveUntil: Instant? = null,
+        /** Locally rendered map thumbnail for the sender's own bubble. */
+        val mapThumbnailPath: String? = null,
     ) : OutgoingContent
 
     data class Contact(

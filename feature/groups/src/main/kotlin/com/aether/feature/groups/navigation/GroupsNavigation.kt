@@ -15,6 +15,7 @@ import com.aether.feature.groups.info.GroupInfoNavigation
 import com.aether.feature.groups.info.GroupInfoRoute
 import com.aether.feature.groups.invite.GroupInviteRoute
 import com.aether.feature.groups.invite.JoinGroupRoute
+import com.aether.feature.groups.location.ShareLocationRoute
 import com.aether.feature.groups.permissions.GroupPermissionsRoute
 
 /**
@@ -47,6 +48,9 @@ fun NavGraphBuilder.groupsGraph(navigator: AetherNavigator) {
             onBack = navigator::back,
             onCreated = { id -> navigator.navigate(AetherDestination.Channel(id), popUpToHome = true) },
         )
+    }
+    composable<AetherDestination.ShareLocation> {
+        ShareLocationRoute(onBack = navigator::back)
     }
     composable<AetherDestination.Community> {
         CommunityRoute(onBack = navigator::back, onOpenChat = { chatId -> navigator.navigate(AetherDestination.Chat(chatId)) })

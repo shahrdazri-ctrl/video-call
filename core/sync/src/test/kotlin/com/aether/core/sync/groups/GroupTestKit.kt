@@ -20,6 +20,7 @@ import com.aether.core.database.model.OutboxKind
 import com.aether.core.network.codec.FrameHeader
 import com.aether.core.network.codec.ZstdDictionaryCompressor
 import com.aether.core.network.codec.ZstdDictionarySource
+import com.aether.core.network.nqe.NetworkProfile
 import com.aether.core.network.relay.DeviceCredentials
 import com.aether.core.proto.WireIds
 import com.aether.core.proto.WireIds.toByteString
@@ -46,6 +47,12 @@ import com.aether.core.sync.fanout.SenderKeyShareLedger
 import com.aether.core.sync.inbound.ContentApplier
 import com.aether.core.sync.inbound.Opened
 import com.aether.core.sync.inbound.SessionEnvelopeOpener
+import com.aether.core.sync.location.LiveLocationInterceptor
+import com.aether.core.sync.location.LiveLocationRepository
+import com.aether.core.sync.location.LocationCadence
+import com.aether.core.sync.location.LocationFix
+import com.aether.core.sync.location.LocationSource
+import com.aether.core.sync.location.MapThumbnails
 import com.aether.core.sync.outbox.OutboxProcessor
 import com.aether.core.sync.outbox.SessionEnvelopeSealer
 import com.aether.core.sync.selfsync.AccountStateSync
@@ -59,6 +66,9 @@ import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 
 /** The production chat_v1 dictionary codec, shared by every simulated device. */
@@ -296,6 +306,23 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
         scope,
         statsDebounceMillis = Long.MAX_VALUE,
     )
+    val locationSource = FakeLocationSource()
+    val networkProfile = MutableStateFlow(NetworkProfile.STANDARD_4G)
+    val keeperStates = mutableListOf<Boolean>()
+    val locations = LiveLocationRepository(
+        messages = messages,
+        messageDao = db.messageDao(),
+        meta = db.dbMetaDao(),
+        outbox = outbox,
+        addressing = addressing,
+        thumbnails = MapThumbnails(Files.createTempDirectory("maps").toFile(), dispatchers),
+        source = locationSource,
+        profile = networkProfile,
+        batteryLow = MutableStateFlow(false),
+        keeper = { keeperStates += it },
+        clock = clock,
+        scope = scope,
+    )
     var extraHandlers: Set<GroupEventHandler> = emptySet()
     val applier by lazy {
         GroupEventApplier(
@@ -321,7 +348,7 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
                 polls = db.pollDao(),
             ) { userId },
             applier,
-            listOf(ChannelEventInterceptor(channels), GroupPostingInterceptor(db.groupDao())),
+            listOf(ChannelEventInterceptor(channels), LiveLocationInterceptor(locations), GroupPostingInterceptor(db.groupDao())),
             listOf(EveryoneMentionFilter(db.groupDao())),
         )
     }
@@ -384,4 +411,23 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
     /** Reasons of envelopes that could not be used (an installed SKDM is a success, not a failure). */
     fun failures(): List<String> =
         opened.filterIsInstance<Opened.Failed>().map { it.reason }.filter { it != SenderKeyEnvelopeOpener.REASON_APPLIED }
+}
+
+/** Scripted positions: [current] answers one-shot requests, [emit] drives the continuous stream. */
+class FakeLocationSource : LocationSource {
+    var granted = true
+    var current: LocationFix? = null
+    val requested = mutableListOf<LocationCadence>()
+    private val stream = MutableSharedFlow<LocationFix>(replay = 1)
+
+    override fun hasPermission(): Boolean = granted
+
+    override suspend fun current(): LocationFix? = current.takeIf { granted }
+
+    override fun updates(cadence: LocationCadence): Flow<LocationFix> {
+        requested += cadence
+        return stream
+    }
+
+    suspend fun emit(fix: LocationFix) = stream.emit(fix)
 }

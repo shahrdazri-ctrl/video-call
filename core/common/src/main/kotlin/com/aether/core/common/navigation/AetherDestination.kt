@@ -48,6 +48,7 @@ sealed interface AetherDestination {
     @Serializable data object CreateCommunity : AetherDestination
     @Serializable data class Channel(val channelId: String) : AetherDestination
     @Serializable data object CreateChannel : AetherDestination
+    @Serializable data class ShareLocation(val chatId: String) : AetherDestination
 
     // --- :feature:calls ---
     @Serializable data object CallHistory : AetherDestination

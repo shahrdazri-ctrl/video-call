@@ -27,6 +27,8 @@ import com.aether.feature.groups.info.MemberUi
 import com.aether.feature.groups.invite.GroupInviteUiState
 import com.aether.feature.groups.invite.JoinRequestUi
 import com.aether.feature.groups.invite.QrMatrix
+import com.aether.feature.groups.location.PositionUi
+import com.aether.feature.groups.location.ShareLocationUiState
 import com.aether.feature.groups.permissions.AdminLogRowUi
 import com.aether.feature.groups.permissions.GroupPermissionsUiState
 import com.aether.feature.groups.permissions.LogPersonUi
@@ -174,6 +176,13 @@ object GroupSamples {
                 hasComments = true,
             ),
         ),
+    )
+
+    fun location(live: Boolean = false) = ShareLocationUiState(
+        permissionGranted = true,
+        position = PositionUi(38.71388, -9.13945, 18f),
+        label = if (live) "" else "Miradouro de Santa Luzia",
+        liveUntil = if (live) "11:41 AM" else null,
     )
 
     fun header(role: GroupRole = GroupRole.OWNER, pending: Int = 0) = GroupHeaderUi(

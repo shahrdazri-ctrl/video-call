@@ -253,9 +253,13 @@ class RoomMessageRepository @Inject constructor(
                 accuracyMeters = content.accuracyMeters,
                 label = content.label,
                 address = content.address,
+                mapThumbnailPath = content.mapThumbnailPath,
+                isLive = content.liveUntil != null,
+                liveUntil = content.liveUntil,
                 updatedAt = at,
             )
-            Composed(MessageBundle(base.copy(type = MessageType.LOCATION, body = null), location = location))
+            val type = if (content.liveUntil != null) MessageType.LIVE_LOCATION else MessageType.LOCATION
+            Composed(MessageBundle(base.copy(type = type, body = null), location = location))
         }
         is OutgoingContent.Contact -> {
             val card = ContactCardEntity(

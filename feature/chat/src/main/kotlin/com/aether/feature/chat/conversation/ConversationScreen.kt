@@ -783,6 +783,10 @@ private fun Overlays(
                 },
                 onPoll = { onSheet(ConversationSheet.Poll) },
                 onChecklist = { onSheet(ConversationSheet.Checklist) },
+                onLocation = {
+                    close()
+                    state.header?.chatId?.let { actions.onNavigate(AetherDestination.ShareLocation(it)) }
+                },
             )
             ConversationSheet.Poll -> PollComposerContent { poll ->
                 vm.sendContent(poll)

@@ -3,6 +3,7 @@ package com.aether.feature.groups.testing
 import com.aether.core.database.model.GroupRole
 import com.aether.core.sync.groups.GroupAction
 import com.aether.core.sync.groups.SlowMode
+import com.aether.core.sync.location.LiveDuration
 import com.aether.feature.groups.channel.ChannelActions
 import com.aether.feature.groups.community.CommunityActions
 import com.aether.feature.groups.community.CreateCommunityActions
@@ -12,6 +13,7 @@ import com.aether.feature.groups.info.GroupInfoActions
 import com.aether.feature.groups.info.GroupInfoNavigation
 import com.aether.feature.groups.info.MemberUi
 import com.aether.feature.groups.invite.GroupInviteActions
+import com.aether.feature.groups.location.ShareLocationActions
 import com.aether.feature.groups.permissions.GroupPermissionsActions
 
 /** Records every call as a readable string ("toggle:<id>") so tests can assert interaction order. */
@@ -159,5 +161,37 @@ class RecordingChannelActions : ChannelActions {
 
     override fun onComments(postId: String) {
         calls += "comments:$postId"
+    }
+}
+
+class RecordingLocationActions : ShareLocationActions {
+    val calls = mutableListOf<String>()
+
+    override fun onPermissionResult(granted: Boolean) {
+        calls += "permission:$granted"
+    }
+
+    override fun onRefresh() {
+        calls += "refresh"
+    }
+
+    override fun onLabel(value: String) {
+        calls += "label:$value"
+    }
+
+    override fun onDuration(duration: LiveDuration) {
+        calls += "duration:${duration.name}"
+    }
+
+    override fun onSendPin() {
+        calls += "pin"
+    }
+
+    override fun onStartLive() {
+        calls += "live"
+    }
+
+    override fun onStopLive() {
+        calls += "stop"
     }
 }

@@ -150,7 +150,7 @@ class ContentApplier(
     private fun Content.messageType(): MessageType = when {
         hasPoll() -> MessageType.POLL
         hasChecklist() -> MessageType.CHECKLIST
-        hasLocation() -> MessageType.LOCATION
+        hasLocation() -> if (location.live) MessageType.LIVE_LOCATION else MessageType.LOCATION
         hasContact() -> MessageType.CONTACT_CARD
         attachmentsCount > 0 -> when (getAttachments(0).kind) {
             MediaAttachment.Kind.IMAGE -> MessageType.IMAGE
