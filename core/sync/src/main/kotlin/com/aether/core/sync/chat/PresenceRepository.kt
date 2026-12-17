@@ -1,0 +1,225 @@
+package com.aether.core.sync.chat
+
+import com.aether.core.common.id.Ulid
+import com.aether.core.common.time.Clock
+import com.aether.core.database.dao.UserDao
+import com.aether.core.database.prefs.AudiencePolicy
+import com.aether.core.database.prefs.AudienceRule
+import com.aether.core.database.prefs.PrivacyPreferences
+import com.aether.core.database.prefs.PrivacyPreferencesRepository
+import com.aether.core.database.prefs.PrivacySetting
+import com.aether.core.network.nqe.NetworkPolicy
+import com.aether.core.network.nqe.NetworkProfile
+import com.aether.core.network.nqe.TypingIndicatorMode
+import com.aether.core.proto.WireIds.toByteString
+import com.aether.core.proto.WireIds.toUlidOrNull
+import com.aether.core.proto.wire.PresenceUpdate
+import com.aether.core.proto.wire.ServerFrame
+import com.aether.core.proto.wire.presenceUpdate
+import java.time.Instant
+import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/** What a participant is doing right now in a chat (Phase 095). */
+enum class ChatActivity { IDLE, TYPING, RECORDING_VOICE, RECORDING_VIDEO }
+
+/** Live presence of a chat for the header and the typing bubble. */
+data class ChatPresence(
+    val online: Boolean = false,
+    val lastSeenAt: Instant? = null,
+    /** userId → activity, only non-idle entries. */
+    val activities: Map<String, ChatActivity> = emptyMap(),
+)
+
+/**
+ * Chat-level view of the user's Privacy Control Center (`PrivacyPreferencesRepository`, Phase 167). Presence frames
+ * are fanned out by the relay without a per-viewer filter, so online status and last seen are only broadcast when the
+ * audience is "Everyone"; read receipts are decided per recipient (contacts, exceptions) with [allowsReadReceiptTo].
+ */
+class ResolvedChatPrivacy @Inject constructor(private val preferences: PrivacyPreferencesRepository) {
+    val settings: Flow<ChatPrivacySettings> = preferences.preferences.map(ChatPrivacyRules::settingsOf).distinctUntilChanged()
+
+    suspend fun allowsReadReceiptTo(userId: String, isContact: Boolean): Boolean =
+        AudiencePolicy.allows(preferences.preferences.first(), PrivacySetting.ReadReceipts, userId, isContact)
+}
+
+/** Pure mapping from the privacy dashboard to the chat sharing switches (unit-tested). */
+object ChatPrivacyRules {
+    fun settingsOf(preferences: PrivacyPreferences): ChatPrivacySettings {
+        val lastSeen = preferences.audience(PrivacySetting.LastSeen).rule
+        val online = preferences.audience(PrivacySetting.OnlineStatus).rule
+        return ChatPrivacySettings(
+            shareTyping = true,
+            shareOnlineStatus = online == AudienceRule.Everyone && lastSeen == AudienceRule.Everyone,
+            shareLastSeen = lastSeen == AudienceRule.Everyone,
+            sendReadReceipts = preferences.audience(PrivacySetting.ReadReceipts).rule != AudienceRule.Nobody,
+        )
+    }
+}
+
+/**
+ * Switches derived from the privacy settings. Last seen is reciprocal (like mainstream messengers): a user who hides
+ * theirs does not see other people's either.
+ */
+data class ChatPrivacySettings(
+    val shareTyping: Boolean = true,
+    val shareOnlineStatus: Boolean = true,
+    val shareLastSeen: Boolean = true,
+    val sendReadReceipts: Boolean = true,
+)
+
+/** Sends ephemeral presence frames (the relay's P2 lane); abstracted for tests. */
+fun interface PresenceSink {
+    fun offer(update: PresenceUpdate): Boolean
+}
+
+/**
+ * Phase 095 — ephemeral presence: incoming online/typing/recording states (typing expires after
+ * [TYPING_TTL_MILLIS] without a refresh) and outgoing typing indicators throttled by the current [NetworkProfile]
+ * (none on SURVIVAL_2G/OFFLINE, one per 4 s on CONSTRAINED_3G) and the user's privacy settings.
+ *
+ * Scope convention: 1:1 updates carry the *recipient's* user id as `chat_id`, groups carry the group id.
+ * The wire enum has a single recording state, so both voice and video-circle recording travel as RECORDING_VOICE.
+ */
+class PresenceRepository(
+    private val frames: SharedFlow<ServerFrame>,
+    private val sink: PresenceSink,
+    private val profile: StateFlow<NetworkProfile>,
+    private val privacy: Flow<ChatPrivacySettings>,
+    private val users: UserDao,
+    private val addressing: ChatAddressing,
+    private val clock: Clock,
+) {
+    private data class Entry(val activity: ChatActivity, val expiresAtMillis: Long)
+
+    private val activity = MutableStateFlow<Map<String, Map<String, Entry>>>(emptyMap())
+    private val online = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    private val lastSent = HashMap<String, Pair<ChatActivity, Long>>()
+
+    /** Collects incoming presence frames and expires stale typing states; run from the app's process scope. */
+    fun start(scope: CoroutineScope): Job = scope.launch {
+        launch { frames.collect { frame -> if (frame.hasPresence()) onIncoming(frame.presence) } }
+        while (isActive) {
+            delay(SWEEP_MILLIS)
+            val now = clock.nowMillis()
+            activity.update { all ->
+                all.mapValues { (_, users) -> users.filterValues { it.expiresAtMillis > now } }.filterValues { it.isNotEmpty() }
+            }
+        }
+    }
+
+    internal suspend fun onIncoming(update: PresenceUpdate) {
+        val user = runCatching { update.userId.toUlidOrNull() }.getOrNull()?.toString() ?: return
+        val scope = runCatching { update.chatId.toUlidOrNull() }.getOrNull()?.toString()
+        val self = addressing.selfUserId()
+        val key = if (scope == null || scope == self) user else scope
+        when (update.state) {
+            PresenceUpdate.State.ONLINE -> online.update { it + (user to true) }
+            PresenceUpdate.State.OFFLINE -> {
+                online.update { it + (user to false) }
+                if (update.lastSeen > 0) users.updateLastSeen(user, Instant.ofEpochMilli(update.lastSeen))
+                setActivity(key, user, ChatActivity.IDLE)
+            }
+            PresenceUpdate.State.TYPING -> setActivity(key, user, ChatActivity.TYPING)
+            PresenceUpdate.State.RECORDING_VOICE -> setActivity(key, user, ChatActivity.RECORDING_VOICE)
+            PresenceUpdate.State.PAUSED -> setActivity(key, user, ChatActivity.IDLE)
+            else -> Unit
+        }
+    }
+
+    private fun setActivity(scopeKey: String, user: String, value: ChatActivity) {
+        val expires = clock.nowMillis() + TYPING_TTL_MILLIS
+        activity.update { all ->
+            val current = all[scopeKey].orEmpty()
+            val next = if (value == ChatActivity.IDLE) current - user else current + (user to Entry(value, expires))
+            if (next.isEmpty()) all - scopeKey else all + (scopeKey to next)
+        }
+    }
+
+    /**
+     * Presence of a chat: for 1:1 pass the peer id as [scopeKey] and [peerUserId]; for groups the group id and null.
+     */
+    fun observe(scopeKey: String, peerUserId: String?): Flow<ChatPresence> = combine(
+        activity.map { it[scopeKey].orEmpty() }.distinctUntilChanged(),
+        online.map { peerUserId?.let { id -> it[id] } ?: false }.distinctUntilChanged(),
+        peerUserId?.let { users.observe(it).map { user -> user?.lastSeenAt } } ?: MutableStateFlow<Instant?>(null).asStateFlow(),
+    ) { entries, isOnline, lastSeen ->
+        ChatPresence(online = isOnline, lastSeenAt = lastSeen, activities = entries.mapValues { it.value.activity })
+    }
+
+    /**
+     * Offers the local user's activity in [chatScope] (peer id for 1:1, group id for groups). Returns whether a frame
+     * was emitted after privacy, profile throttling and de-duplication.
+     */
+    suspend fun setOwnActivity(chatScope: String, value: ChatActivity): Boolean {
+        if (!privacy.first().shareTyping) return false
+        val mode = NetworkPolicy.of(profile.value).messaging.typing
+        val now = clock.nowMillis()
+        val previous = lastSent[chatScope]
+        val admit = TypingThrottle.admit(mode, previous?.first, previous?.second, value, now)
+        if (!admit) return false
+        val scope = Ulid.parseOrNull(chatScope) ?: return false
+        val self = Ulid.parseOrNull(addressing.selfUserId()) ?: return false
+        val state = when (value) {
+            ChatActivity.IDLE -> PresenceUpdate.State.PAUSED
+            ChatActivity.TYPING -> PresenceUpdate.State.TYPING
+            ChatActivity.RECORDING_VOICE, ChatActivity.RECORDING_VIDEO -> PresenceUpdate.State.RECORDING_VOICE
+        }
+        val sent = sink.offer(
+            presenceUpdate {
+                userId = self.toByteString()
+                this.state = state
+                chatId = scope.toByteString()
+            },
+        )
+        if (sent) lastSent[chatScope] = value to now
+        return sent
+    }
+
+    /** Foreground/background transitions of the app; honours online and last-seen privacy. */
+    suspend fun setOnline(isOnline: Boolean): Boolean {
+        val settings = privacy.first()
+        if (!settings.shareOnlineStatus) return false
+        val self = Ulid.parseOrNull(addressing.selfUserId()) ?: return false
+        return sink.offer(
+            presenceUpdate {
+                userId = self.toByteString()
+                state = if (isOnline) PresenceUpdate.State.ONLINE else PresenceUpdate.State.OFFLINE
+                if (!isOnline && settings.shareLastSeen) lastSeen = clock.nowMillis()
+            },
+        )
+    }
+
+    companion object {
+        const val TYPING_TTL_MILLIS = 6_000L
+        const val REFRESH_MILLIS = 4_000L
+        private const val SWEEP_MILLIS = 1_000L
+    }
+}
+
+/** Pure admission rule for outgoing typing indicators (unit-tested). */
+object TypingThrottle {
+    fun admit(mode: TypingIndicatorMode, lastState: ChatActivity?, lastAtMillis: Long?, next: ChatActivity, nowMillis: Long): Boolean {
+        if (lastState == null && next == ChatActivity.IDLE) return false
+        val elapsed = lastAtMillis?.let { nowMillis - it } ?: Long.MAX_VALUE
+        return when (mode) {
+            TypingIndicatorMode.Suppressed -> false
+            is TypingIndicatorMode.Throttled -> elapsed >= mode.intervalMillis && (next != lastState || next != ChatActivity.IDLE)
+            TypingIndicatorMode.RealTime -> next != lastState || (next != ChatActivity.IDLE && elapsed >= PresenceRepository.REFRESH_MILLIS)
+        }
+    }
+}
