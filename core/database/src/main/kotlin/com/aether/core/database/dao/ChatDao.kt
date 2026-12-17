@@ -56,6 +56,21 @@ abstract class ChatDao {
     )
     abstract fun observeChatList(archived: Boolean, includeLocked: Boolean): Flow<List<ChatListItem>>
 
+    /**
+     * Vault chats owned by one vault profile (Phase 086): locked chats that are members of that profile's hidden
+     * folder, so a decoy PIN never reveals the real profile's chats.
+     */
+    @Transaction
+    @Query(
+        """
+        SELECT c.* FROM chats c
+        JOIN chat_folder_members fm ON fm.chat_id = c.id AND fm.folder_id = :folderId AND fm.is_excluded = 0
+        WHERE c.is_locked = 1
+        ORDER BY (c.pinned_at IS NULL), c.pinned_at DESC, COALESCE(c.last_message_at, c.created_at) DESC
+        """,
+    )
+    abstract fun observeVaultOf(folderId: Ulid): Flow<List<ChatListItem>>
+
     /** Hidden Vault contents (Phase 054). */
     @Transaction
     @Query("SELECT * FROM chats WHERE is_locked = 1 ORDER BY COALESCE(last_message_at, created_at) DESC")

@@ -16,6 +16,8 @@ import org.robolectric.annotation.GraphicsMode
 enum class HomeSample(val state: HomeUiState) {
     Populated(HomeSamples.populated),
     Empty(HomeSamples.empty),
+    GroupsTab(HomeSamples.groupsTab),
+    VaultLocked(HomeSamples.vaultLocked),
 }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)

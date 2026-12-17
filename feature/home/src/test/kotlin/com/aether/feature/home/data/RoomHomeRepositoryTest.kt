@@ -5,10 +5,12 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.aether.core.common.dispatchers.SingleAetherDispatchers
 import com.aether.core.common.id.Ulid
+import com.aether.core.common.id.UlidGenerator
 import com.aether.core.common.time.FakeClock
 import com.aether.core.database.AetherDatabase
 import com.aether.core.database.AetherDatabaseBuilder
 import com.aether.core.database.entity.ChatEntity
+import com.aether.core.database.entity.ChatFolderMemberEntity
 import com.aether.core.database.entity.DraftEntity
 import com.aether.core.database.entity.MessageEntity
 import com.aether.core.database.entity.StoryEntity
@@ -20,8 +22,12 @@ import com.aether.core.database.model.StoryAudience
 import com.aether.core.database.model.StoryMediaType
 import com.aether.core.designsystem.avatar.StoryRingState
 import com.aether.core.sync.chat.ChatActivity
+import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.feature.home.model.ActivityKind
 import com.aether.feature.home.model.ChatPreview
+import com.aether.feature.home.model.FolderRule
+import com.aether.feature.home.model.FolderUi
+import com.aether.feature.home.model.HomeTab
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +35,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +56,9 @@ class RoomHomeRepositoryTest {
         db.storyDao(),
         db.userDao(),
         { live },
+        db.folderDao(),
+        UlidGenerator(clock),
+        HybridLogicalClock(clock),
         clock,
         SingleAetherDispatchers(Dispatchers.Unconfined),
     )
@@ -123,6 +133,79 @@ class RoomHomeRepositoryTest {
         assertEquals(listOf("ada"), home.stories.map { it.authorId })
         assertEquals(StoryRingState.Unseen, home.stories.single().avatar.story)
         assertEquals("me", home.self?.id)
+    }
+
+    private val teamChat = Ulid.parse("01HZY3J5X0T3V9G6M2Q8R4C7KH")
+    private val newsChat = Ulid.parse("01HZY3J5X0T3V9G6M2Q8R4C7KJ")
+
+    private suspend fun seedGroupAndChannel() {
+        db.chatDao().insert(ChatEntity(id = teamChat, type = ChatType.GROUP, title = "Team", createdAt = now, updatedAt = now))
+        db.chatDao().insert(
+            ChatEntity(
+                id = newsChat,
+                type = ChatType.CHANNEL,
+                title = "News",
+                mutedUntil = now.plusSeconds(3_600),
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+    }
+
+    private suspend fun ids(tab: HomeTab, vault: String? = null) = repository.observeHome(tab, vault).first().rows.map { it.id }.toSet()
+
+    @Test
+    fun builtInTabsFilterTheMainList() = runBlocking {
+        seed()
+        seedGroupAndChannel()
+        assertEquals(setOf(adaChat, graceChat, teamChat, newsChat).map { it.toString() }.toSet(), ids(HomeTab.All))
+        assertEquals(setOf(graceChat.toString()), ids(HomeTab.Unread))
+        assertEquals(setOf(adaChat, graceChat).map { it.toString() }.toSet(), ids(HomeTab.Personal))
+        assertEquals(setOf(teamChat.toString()), ids(HomeTab.Groups))
+        assertEquals(setOf(newsChat.toString()), ids(HomeTab.Channels))
+    }
+
+    @Test
+    fun customFoldersAssignChatsByRule() = runBlocking {
+        seed()
+        seedGroupAndChannel()
+        val rules = FolderRule.mask(listOf(FolderRule.Groups, FolderRule.Channels))
+        repository.saveFolder(FolderUi("", "  Quiet ", "🌙", rules, FolderRule.Muted.bit))
+        val folder = repository.observeFolders().first().single()
+        assertEquals("Quiet", folder.name)
+        assertEquals(setOf(teamChat.toString()), ids(HomeTab.Folder(folder.id)))
+
+        repository.saveFolder(folder.copy(name = "Loud", exclude = 0))
+        val renamed = repository.observeFolders().first().single()
+        assertEquals(folder.id, renamed.id)
+        assertEquals("Loud", renamed.name)
+        assertEquals(setOf(teamChat, newsChat).map { it.toString() }.toSet(), ids(HomeTab.Folder(folder.id)))
+
+        repository.saveFolder(FolderUi("", "Second", null, FolderRule.Unread.bit, 0))
+        assertEquals(listOf("Loud", "Second"), repository.observeFolders().first().map { it.name })
+
+        repository.deleteFolder(folder.id)
+        assertEquals(listOf("Second"), repository.observeFolders().first().map { it.name })
+        assertTrue(ids(HomeTab.Folder(folder.id)).isEmpty())
+    }
+
+    @Test
+    fun eachVaultProfileSeesOnlyItsOwnHiddenChats() = runBlocking {
+        seed()
+        val real = repository.vaultFolderOf("profile-a")
+        assertEquals(real, repository.vaultFolderOf("profile-a"))
+        val decoy = repository.vaultFolderOf("profile-b")
+        assertNotEquals(real, decoy)
+        assertTrue("hidden folders are not tabs", repository.observeFolders().first().isEmpty())
+
+        db.chatDao().setLocked(adaChat, true, now, hlc = 1)
+        db.folderDao().setMembership(ChatFolderMemberEntity(Ulid.parse(real), adaChat))
+
+        assertEquals(setOf(adaChat.toString()), ids(HomeTab.Vault, real))
+        assertTrue(ids(HomeTab.Vault, decoy).isEmpty())
+        assertTrue("locked vault shows nothing", ids(HomeTab.Vault, null).isEmpty())
+        assertEquals(setOf(graceChat.toString()), ids(HomeTab.All))
+        assertEquals(setOf(graceChat.toString()), ids(HomeTab.Personal))
     }
 
     @Test

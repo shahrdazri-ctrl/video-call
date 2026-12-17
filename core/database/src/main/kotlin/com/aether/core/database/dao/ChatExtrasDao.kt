@@ -146,6 +146,12 @@ abstract class FolderDao {
     @Upsert
     abstract suspend fun upsert(folder: ChatFolderEntity)
 
+    @Query("SELECT * FROM chat_folders WHERE id = :id")
+    abstract suspend fun get(id: Ulid): ChatFolderEntity?
+
+    @Query("SELECT COALESCE(MAX(position), -1) FROM chat_folders")
+    abstract suspend fun maxPosition(): Int
+
     /** System tabs are permanent. */
     @Query("DELETE FROM chat_folders WHERE id = :id AND is_system = 0")
     abstract suspend fun delete(id: Ulid): Int

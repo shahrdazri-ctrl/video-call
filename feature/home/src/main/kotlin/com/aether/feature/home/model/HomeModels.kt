@@ -5,6 +5,7 @@ import com.aether.core.designsystem.avatar.AvatarUiModel
 import com.aether.core.designsystem.icon.MessageTickStatus
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 
 enum class ChatKind { Direct, Group, Channel, NoteToSelf }
 
@@ -65,6 +66,115 @@ data class HomeUiState(
     val archivedCount: Int = 0,
     val totalUnread: Int = 0,
     val self: AvatarUiModel? = null,
+    val tab: HomeTab = HomeTab.All,
+    val folders: ImmutableList<FolderUi> = persistentListOf(),
+    val vault: VaultUi = VaultUi.Locked(),
+    val editor: FolderEditorUi? = null,
 ) {
     val isEmpty: Boolean get() = !loading && pinned.isEmpty() && chats.isEmpty()
+
+    /** The Vault tab is gated: its rows are only shown once a profile is unlocked. */
+    val showsVaultGate: Boolean get() = tab == HomeTab.Vault && vault != VaultUi.Unlocked
+}
+
+/** A Home filter pill (Phase 086): five built-in smart tabs, the Vault and the user's custom folders. */
+@Immutable
+sealed interface HomeTab {
+    /** Stable key for saved state and test tags. */
+    val key: String
+
+    data object All : HomeTab {
+        override val key = "all"
+    }
+
+    data object Unread : HomeTab {
+        override val key = "unread"
+    }
+
+    data object Personal : HomeTab {
+        override val key = "personal"
+    }
+
+    data object Groups : HomeTab {
+        override val key = "groups"
+    }
+
+    data object Channels : HomeTab {
+        override val key = "channels"
+    }
+
+    data object Vault : HomeTab {
+        override val key = "vault"
+    }
+
+    data class Folder(val id: String) : HomeTab {
+        override val key = "folder:$id"
+    }
+
+    companion object {
+        val BUILT_IN: List<HomeTab> = listOf(All, Unread, Personal, Groups, Channels)
+
+        fun fromKey(key: String?): HomeTab = when {
+            key == null -> All
+            key.startsWith("folder:") -> Folder(key.removePrefix("folder:"))
+            else -> (BUILT_IN + Vault).firstOrNull { it.key == key } ?: All
+        }
+    }
+}
+
+/** Automatic assignment rules of a custom folder; [bit] mirrors `FolderRules` in the database. */
+enum class FolderRule(val bit: Int, val includeOnly: Boolean = false) {
+    Contacts(1 shl 0),
+    NonContacts(1 shl 1),
+    Groups(1 shl 2),
+    Channels(1 shl 3),
+    Muted(1 shl 4),
+    Unread(1 shl 5),
+    Archived(1 shl 6, includeOnly = true),
+    ;
+
+    companion object {
+        fun of(mask: Int): ImmutableList<FolderRule> = entries.filter { mask and it.bit != 0 }.toImmutableList()
+
+        fun mask(rules: Collection<FolderRule>): Int = rules.fold(0) { acc, rule -> acc or rule.bit }
+    }
+}
+
+/** A user-created folder tab. */
+@Immutable
+data class FolderUi(val id: String, val name: String, val emoji: String?, val include: Int, val exclude: Int)
+
+/** The folder being created ([id] null) or edited. */
+@Immutable
+data class FolderEditorUi(
+    val id: String?,
+    val name: String = "",
+    val emoji: String = "",
+    val include: ImmutableList<FolderRule> = persistentListOf(),
+    val exclude: ImmutableList<FolderRule> = persistentListOf(),
+) {
+    val canSave: Boolean get() = name.isNotBlank() && include.isNotEmpty()
+
+    /** A rule is either included or excluded, never both; Archived can only be included. */
+    fun toggleInclude(rule: FolderRule): FolderEditorUi = if (rule in include) {
+        copy(include = (include - rule).toImmutableList())
+    } else {
+        copy(include = (include + rule).sorted().toImmutableList(), exclude = (exclude - rule).toImmutableList())
+    }
+
+    fun toggleExclude(rule: FolderRule): FolderEditorUi = when {
+        rule.includeOnly -> this
+        rule in exclude -> copy(exclude = (exclude - rule).toImmutableList())
+        else -> copy(exclude = (exclude + rule).sorted().toImmutableList(), include = (include - rule).toImmutableList())
+    }
+}
+
+/** What the Vault tab shows: a PIN gate until a profile is unlocked, then that profile's chats. */
+@Immutable
+sealed interface VaultUi {
+    data object NotConfigured : VaultUi
+
+    data class Locked(val error: Boolean = false, val retryAfterSeconds: Long = 0, val busy: Boolean = false) : VaultUi
+
+    data object Unlocked : VaultUi
 }

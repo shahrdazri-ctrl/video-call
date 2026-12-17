@@ -2,13 +2,32 @@ package com.aether.feature.home
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aether.feature.home.ui.HomeActions
+import com.aether.feature.home.ui.HomeEvents
 import com.aether.feature.home.ui.HomeScreen
 
 @Composable
 fun HomeRoute(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    HomeScreen(state, actions)
+    // An open vault never outlives the app going to the background.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.lockVault() }
+    val events = remember(viewModel) {
+        HomeEvents(
+            onSelectTab = viewModel::selectTab,
+            onNewFolder = viewModel::newFolder,
+            onEditFolder = viewModel::editFolder,
+            onEditorChange = viewModel::updateEditor,
+            onSaveFolder = viewModel::saveFolder,
+            onDeleteFolder = viewModel::deleteFolder,
+            onDismissEditor = viewModel::dismissEditor,
+            onVaultPin = viewModel::submitVaultPin,
+            onLockVault = viewModel::lockVault,
+        )
+    }
+    HomeScreen(state, actions, events = events)
 }

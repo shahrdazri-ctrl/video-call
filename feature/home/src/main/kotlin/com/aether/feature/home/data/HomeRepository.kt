@@ -1,15 +1,25 @@
 package com.aether.feature.home.data
 
 import com.aether.core.common.dispatchers.AetherDispatchers
+import com.aether.core.common.id.Ulid
+import com.aether.core.common.id.UlidGenerator
 import com.aether.core.common.time.Clock
 import com.aether.core.database.dao.ChatDao
+import com.aether.core.database.dao.FolderDao
 import com.aether.core.database.dao.StoryDao
 import com.aether.core.database.dao.UserDao
+import com.aether.core.database.entity.ChatFolderEntity
+import com.aether.core.database.model.ChatType
+import com.aether.core.database.relation.ChatListItem
 import com.aether.core.designsystem.avatar.AvatarUiModel
 import com.aether.core.designsystem.avatar.StoryRingState
 import com.aether.core.sync.chat.ChatActivity
+import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.feature.home.model.ChatRowUi
+import com.aether.feature.home.model.FolderUi
+import com.aether.feature.home.model.HomeTab
 import com.aether.feature.home.model.StoryChipUi
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -21,7 +31,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /** Everything the Home hub shows, straight from the encrypted database (plus ephemeral activity). */
 data class HomeData(
@@ -33,7 +46,19 @@ data class HomeData(
 )
 
 interface HomeRepository {
-    fun observeHome(): Flow<HomeData>
+    /** Rows of [tab]; the Vault tab lists [vaultFolder]'s chats (empty while the vault is locked). */
+    fun observeHome(tab: HomeTab = HomeTab.All, vaultFolder: String? = null): Flow<HomeData>
+
+    /** The user's custom folder tabs, in their saved order. */
+    fun observeFolders(): Flow<List<FolderUi>>
+
+    /** Creates ([FolderUi.id] blank) or updates a custom folder. */
+    suspend fun saveFolder(folder: FolderUi)
+
+    suspend fun deleteFolder(id: String)
+
+    /** The hidden folder that holds an unlocked vault profile's chats, created on first use. */
+    suspend fun vaultFolderOf(profileId: String): String
 }
 
 /** Live, non-idle chat activity keyed by presence scope, then user id (backed by `PresenceRepository`). */
@@ -52,12 +77,74 @@ class RoomHomeRepository @Inject constructor(
     private val stories: StoryDao,
     private val users: UserDao,
     private val activity: ChatActivitySource,
+    private val folders: FolderDao,
+    private val ids: UlidGenerator,
+    private val hlc: HybridLogicalClock,
     private val clock: Clock,
     private val dispatchers: AetherDispatchers,
 ) : HomeRepository {
-    override fun observeHome(): Flow<HomeData> = minutes().flatMapLatest { now ->
+    private fun source(tab: HomeTab, vaultFolder: String?, now: Instant): Flow<List<ChatListItem>> {
+        val main = { chats.observeChatList(archived = false, includeLocked = false) }
+        return when (tab) {
+            HomeTab.All -> main()
+            HomeTab.Unread -> main().map { list -> list.filter { it.chat.unreadCount > 0 || it.chat.isMarkedUnread } }
+            HomeTab.Personal -> main().map { list -> list.filter { it.chat.type == ChatType.DIRECT } }
+            HomeTab.Groups -> main().map { list ->
+                list.filter { it.chat.type == ChatType.GROUP || it.chat.type == ChatType.COMMUNITY_ANNOUNCEMENTS }
+            }
+            HomeTab.Channels -> main().map { list -> list.filter { it.chat.type == ChatType.CHANNEL } }
+            HomeTab.Vault -> vaultFolder?.let { chats.observeVaultOf(Ulid.parse(it)) } ?: flowOf(emptyList())
+            is HomeTab.Folder -> Ulid.parseOrNull(tab.id)?.let { chats.observeFolder(it, now) } ?: flowOf(emptyList())
+        }
+    }
+
+    override fun observeFolders(): Flow<List<FolderUi>> = folders.observeFolders().map { all ->
+        all.filter { !it.isSystem && it.position >= 0 }
+            .map { FolderUi(it.id.toString(), it.name, it.emoji, it.includeRules, it.excludeRules) }
+    }.distinctUntilChanged()
+
+    override suspend fun saveFolder(folder: FolderUi) = withContext(dispatchers.io) {
+        val at = Instant.ofEpochMilli(clock.nowMillis())
+        val existing = Ulid.parseOrNull(folder.id)?.let { folders.get(it) }
+        val entity = existing?.copy(
+            name = folder.name.trim(),
+            emoji = folder.emoji?.takeIf { it.isNotBlank() },
+            includeRules = folder.include,
+            excludeRules = folder.exclude,
+            updatedAt = at,
+            hlc = hlc.now(),
+        ) ?: ChatFolderEntity(
+            id = ids.next(),
+            name = folder.name.trim(),
+            emoji = folder.emoji?.takeIf { it.isNotBlank() },
+            position = folders.maxPosition() + 1,
+            includeRules = folder.include,
+            excludeRules = folder.exclude,
+            createdAt = at,
+            updatedAt = at,
+            hlc = hlc.now(),
+        )
+        folders.upsert(entity)
+    }
+
+    override suspend fun deleteFolder(id: String) {
+        withContext(dispatchers.io) { Ulid.parseOrNull(id)?.let { folders.delete(it) } }
+    }
+
+    override suspend fun vaultFolderOf(profileId: String): String = withContext(dispatchers.io) {
+        val id = vaultFolderId(profileId)
+        if (folders.get(id) == null) {
+            val at = Instant.ofEpochMilli(clock.nowMillis())
+            folders.upsert(
+                ChatFolderEntity(id = id, name = "", position = HIDDEN_POSITION, isSystem = true, createdAt = at, updatedAt = at),
+            )
+        }
+        id.toString()
+    }
+
+    override fun observeHome(tab: HomeTab, vaultFolder: String?): Flow<HomeData> = minutes().flatMapLatest { now ->
         val rows = combine(
-            chats.observeChatList(archived = false, includeLocked = false),
+            source(tab, vaultFolder, now),
             activity.observe(),
             users.observeSelf(),
         ) { items, live, self ->
@@ -115,7 +202,15 @@ class RoomHomeRepository @Inject constructor(
         }
     }
 
-    private companion object {
-        const val MINUTE_MS = 60_000L
+    companion object {
+        private const val MINUTE_MS = 60_000L
+        private const val HIDDEN_POSITION = -1
+        private const val VAULT_FOLDER_DOMAIN = "Aether_Vault_Folder_v1:"
+
+        /** Deterministic per profile, so every unlock of the same profile reaches the same hidden folder. */
+        fun vaultFolderId(profileId: String): Ulid {
+            val digest = MessageDigest.getInstance("SHA-256").digest((VAULT_FOLDER_DOMAIN + profileId).toByteArray(Charsets.UTF_8))
+            return Ulid.fromBytes(digest.copyOf(Ulid.BYTES))
+        }
     }
 }

@@ -10,6 +10,7 @@ android {
 dependencies {
     implementation(projects.core.database)
     implementation(projects.core.sync)
+    implementation(projects.core.crypto)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.compose.material.iconsCore)
 

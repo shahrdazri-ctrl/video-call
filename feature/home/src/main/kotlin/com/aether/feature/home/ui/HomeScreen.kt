@@ -52,7 +52,11 @@ import com.aether.core.designsystem.glass.rememberAetherGlassState
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.feature.home.R
 import com.aether.feature.home.model.ChatRowUi
+import com.aether.feature.home.model.FolderEditorUi
+import com.aether.feature.home.model.FolderRule
+import com.aether.feature.home.model.HomeTab
 import com.aether.feature.home.model.HomeUiState
+import com.aether.feature.home.model.VaultUi
 
 object HomeTestTags {
     const val ROOT = "home"
@@ -67,6 +71,21 @@ object HomeTestTags {
     const val PINNED_HEADER = "home-pinned"
     const val ARCHIVED = "home-archived"
     const val EMPTY = "home-empty"
+    const val TABS = "home-tabs"
+    const val NEW_FOLDER = "home-new-folder"
+    const val FOLDER_EDITOR = "home-folder-editor"
+    const val FOLDER_NAME = "home-folder-name"
+    const val FOLDER_EMOJI = "home-folder-emoji"
+    const val FOLDER_SAVE = "home-folder-save"
+    const val FOLDER_DELETE = "home-folder-delete"
+    const val FOLDER_EMPTY = "home-folder-empty"
+    const val VAULT_GATE = "home-vault-gate"
+    const val VAULT_PIN = "home-vault-pin"
+    const val VAULT_UNLOCK = "home-vault-unlock"
+    const val VAULT_ERROR = "home-vault-error"
+    const val VAULT_LOCK = "home-vault-lock"
+    fun tab(key: String) = "home-tab-$key"
+    fun rule(kind: String, rule: FolderRule) = "home-rule-$kind-${rule.name}"
     fun row(id: String) = "home-row-$id"
     fun preview(id: String) = "home-preview-$id"
     fun badge(id: String) = "home-badge-$id"
@@ -83,6 +102,19 @@ class HomeActions(
     val onArchived: () -> Unit,
 )
 
+/** Tab, folder and vault callbacks (Phase 086); navigation stays in [HomeActions]. */
+class HomeEvents(
+    val onSelectTab: (HomeTab) -> Unit = {},
+    val onNewFolder: () -> Unit = {},
+    val onEditFolder: (String) -> Unit = {},
+    val onEditorChange: (FolderEditorUi) -> Unit = {},
+    val onSaveFolder: () -> Unit = {},
+    val onDeleteFolder: () -> Unit = {},
+    val onDismissEditor: () -> Unit = {},
+    val onVaultPin: (String) -> Unit = {},
+    val onLockVault: () -> Unit = {},
+)
+
 /**
  * The Home hub. The list scrolls under a frosted top bar whose large title collapses into a compact bar as the
  * list moves (driven by the scroll position, so it is exact at any refresh rate); rows are keyed by chat id so
@@ -93,6 +125,7 @@ fun HomeScreen(
     state: HomeUiState,
     actions: HomeActions,
     modifier: Modifier = Modifier,
+    events: HomeEvents = HomeEvents(),
     listState: LazyListState = rememberLazyListState(),
     header: @Composable () -> Unit = {},
 ) {
@@ -106,17 +139,21 @@ fun HomeScreen(
         }
     }
     val insets = WindowInsets.safeDrawing.asPaddingValues()
+    val pills = pillsHeight()
     CompositionLocalProvider(LocalAetherHazeState provides haze) {
         Box(modifier.fillMaxSize().background(colors.canvas).testTag(HomeTestTags.ROOT)) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().aetherGlassSource(haze).testTag(HomeTestTags.LIST),
                 contentPadding = PaddingValues(
-                    top = insets.calculateTopPadding() + EXPANDED,
+                    top = insets.calculateTopPadding() + EXPANDED + pills,
                     bottom = insets.calculateBottomPadding() + 24.dp,
                 ),
             ) {
                 item(key = "header") { header() }
+                if (state.tab == HomeTab.Vault && state.vault == VaultUi.Unlocked) {
+                    item(key = "vault-open") { VaultOpenBar(events.onLockVault) }
+                }
                 if (state.stories.isNotEmpty() || state.self != null) {
                     item(key = "stories") {
                         StoryStrip(state.self, state.stories, actions.onMyStory, actions.onOpenStory, Modifier.padding(vertical = 8.dp))
@@ -144,11 +181,18 @@ fun HomeScreen(
                         )
                     }
                 }
-                if (state.isEmpty) item(key = "empty") { EmptyState() }
+                when {
+                    state.showsVaultGate -> item(key = "vault-gate") { VaultGate(state.vault, events.onVaultPin) }
+                    state.isEmpty && state.tab == HomeTab.All -> item(key = "empty") { EmptyState() }
+                    state.isEmpty -> item(key = "empty-filter") { FilterEmpty(state.tab) }
+                }
             }
-            TopBar(collapse, insets.calculateTopPadding(), actions)
+            TopBar(collapse, insets.calculateTopPadding(), pills, actions) {
+                HomeTabs(state.tab, state.folders, events)
+            }
         }
     }
+    state.editor?.let { FolderEditor(it, events) }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.rows(rows: List<ChatRowUi>, actions: HomeActions) {
@@ -168,16 +212,16 @@ private fun SectionHeader(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TopBar(collapse: Float, topInset: Dp, actions: HomeActions) {
+private fun TopBar(collapse: Float, topInset: Dp, pills: Dp, actions: HomeActions, tabs: @Composable () -> Unit) {
     val type = AetherTheme.typography
     val colors = AetherTheme.colors
     val height = lerp(EXPANDED, COLLAPSED, collapse)
     AetherGlassSurface(
-        modifier = Modifier.fillMaxWidth().height(topInset + height).testTag(HomeTestTags.TOP_BAR),
+        modifier = Modifier.fillMaxWidth().height(topInset + height + pills).testTag(HomeTestTags.TOP_BAR),
         shape = RectangleShape,
         tint = colors.surfaceGlass.copy(alpha = colors.surfaceGlass.alpha * collapse.coerceAtLeast(MIN_TINT)),
     ) {
-        Box(Modifier.fillMaxSize().padding(top = topInset)) {
+        Box(Modifier.fillMaxSize().padding(top = topInset, bottom = pills)) {
             Row(
                 Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
@@ -202,7 +246,19 @@ private fun TopBar(collapse: Float, topInset: Dp, actions: HomeActions) {
                     .testTag(HomeTestTags.TITLE),
             )
         }
+        Box(Modifier.align(Alignment.BottomStart)) { tabs() }
     }
+}
+
+@Composable
+private fun FilterEmpty(tab: HomeTab) {
+    Text(
+        stringResource(if (tab == HomeTab.Vault) R.string.home_vault_empty else R.string.home_folder_empty),
+        style = AetherTheme.typography.body,
+        color = AetherTheme.colors.inkSecondary,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(32.dp).testTag(HomeTestTags.FOLDER_EMPTY),
+    )
 }
 
 @Composable

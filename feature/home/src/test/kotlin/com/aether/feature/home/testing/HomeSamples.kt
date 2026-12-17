@@ -7,11 +7,17 @@ import com.aether.feature.home.model.ActivityKind
 import com.aether.feature.home.model.ChatKind
 import com.aether.feature.home.model.ChatPreview
 import com.aether.feature.home.model.ChatRowUi
+import com.aether.feature.home.model.FolderEditorUi
+import com.aether.feature.home.model.FolderRule
+import com.aether.feature.home.model.FolderUi
+import com.aether.feature.home.model.HomeTab
 import com.aether.feature.home.model.HomeUiState
 import com.aether.feature.home.model.LiveActivity
 import com.aether.feature.home.model.PreviewKind
 import com.aether.feature.home.model.StoryChipUi
+import com.aether.feature.home.model.VaultUi
 import com.aether.feature.home.ui.HomeActions
+import com.aether.feature.home.ui.HomeEvents
 import kotlinx.collections.immutable.persistentListOf
 
 object HomeSamples {
@@ -98,6 +104,44 @@ object HomeSamples {
     )
 
     val empty = HomeUiState(loading = false, self = me)
+
+    val folders = persistentListOf(
+        FolderUi("f-work", "Work", "💼", FolderRule.Groups.bit, FolderRule.Muted.bit),
+        FolderUi("f-family", "Family", null, FolderRule.Contacts.bit, 0),
+    )
+
+    /** The Groups tab with two custom folders. */
+    val groupsTab = HomeUiState(
+        loading = false,
+        chats = persistentListOf(design.copy(pinned = false), radio.copy(kind = ChatKind.Group, title = "Book club")),
+        tab = HomeTab.Groups,
+        folders = folders,
+    )
+
+    val vaultLocked = HomeUiState(
+        loading = false,
+        tab = HomeTab.Vault,
+        folders = folders,
+        vault = VaultUi.Locked(error = true, retryAfterSeconds = 30),
+    )
+
+    val vaultNew = vaultLocked.copy(vault = VaultUi.NotConfigured)
+
+    val editing = groupsTab.copy(
+        editor = FolderEditorUi("f-work", "Work", "💼", persistentListOf(FolderRule.Groups), persistentListOf(FolderRule.Muted)),
+    )
+
+    fun events(log: MutableList<String>) = HomeEvents(
+        onSelectTab = { log += "tab:${it.key}" },
+        onNewFolder = { log += "new" },
+        onEditFolder = { log += "edit:$it" },
+        onEditorChange = { log += "editor:${it.name}:${it.include.joinToString("+")}:${it.exclude.joinToString("+")}" },
+        onSaveFolder = { log += "save" },
+        onDeleteFolder = { log += "delete" },
+        onDismissEditor = { log += "dismiss" },
+        onVaultPin = { log += "pin:$it" },
+        onLockVault = { log += "lock" },
+    )
 
     fun actions(log: MutableList<String> = mutableListOf()) = HomeActions(
         onOpenChat = { log += "chat:$it" },

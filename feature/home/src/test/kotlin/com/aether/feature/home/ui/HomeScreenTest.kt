@@ -1,6 +1,11 @@
 package com.aether.feature.home.ui
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -8,11 +13,17 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.feature.home.model.HomeTab
 import com.aether.feature.home.model.HomeUiState
+import com.aether.feature.home.model.VaultUi
 import com.aether.feature.home.testing.HomeSamples
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -84,5 +95,51 @@ class HomeScreenTest {
     fun emptyHomeInvitesToFindPeople() {
         show(HomeSamples.empty)
         rule.onNodeWithTag(HomeTestTags.EMPTY).assertIsDisplayed()
+    }
+
+    private fun showWithEvents(state: HomeUiState) = rule.setContent {
+        AetherTheme { HomeScreen(state, HomeSamples.actions(log), events = HomeSamples.events(log)) }
+    }
+
+    @Test
+    fun filterPillsAreSelectableTabsAndFoldersCanBeEdited() {
+        showWithEvents(HomeSamples.groupsTab)
+        rule.onNodeWithTag(HomeTestTags.tab("groups")).assertIsSelected()
+        rule.onNodeWithTag(HomeTestTags.tab("all")).assertIsNotSelected().performClick()
+        rule.onNodeWithTag(HomeTestTags.tab("folder:f-work"))
+            .assertTextEquals("💼 Work")
+            .performSemanticsAction(SemanticsActions.OnLongClick)
+        rule.onNodeWithTag(HomeTestTags.tab("vault")).performScrollTo().performClick()
+        rule.onNodeWithTag(HomeTestTags.NEW_FOLDER).performScrollTo().performClick()
+        assertEquals(listOf("tab:all", "edit:f-work", "tab:vault", "new"), log)
+        rule.onNodeWithTag(HomeTestTags.ARCHIVED).assertDoesNotExist()
+        rule.onNodeWithTag(HomeTestTags.STORIES).assertDoesNotExist()
+    }
+
+    @Test
+    fun anEmptyFolderSaysSo() {
+        showWithEvents(HomeSamples.groupsTab.copy(chats = persistentListOf()))
+        rule.onNodeWithTag(HomeTestTags.FOLDER_EMPTY).assertTextEquals("No chats match this folder yet.")
+        rule.onNodeWithTag(HomeTestTags.EMPTY).assertDoesNotExist()
+    }
+
+    @Test
+    fun theVaultGateTakesAPinAndExplainsRefusals() {
+        showWithEvents(HomeSamples.vaultLocked)
+        rule.onNodeWithTag(HomeTestTags.tab("vault")).assertIsSelected().assertIsDisplayed()
+        rule.onNodeWithTag(HomeTestTags.VAULT_ERROR).assertTextEquals("Too many attempts. Try again in 30 s.")
+        rule.onNodeWithTag(HomeTestTags.VAULT_UNLOCK).assertIsNotEnabled()
+        rule.onNodeWithTag(HomeTestTags.VAULT_PIN).performTextInput("24a68")
+        rule.onNodeWithTag(HomeTestTags.VAULT_UNLOCK).assertIsEnabled().performClick()
+        assertEquals(listOf("pin:2468"), log)
+        rule.onNodeWithTag(HomeTestTags.VAULT_UNLOCK).assertIsNotEnabled()
+    }
+
+    @Test
+    fun anOpenVaultCanBeLocked() {
+        showWithEvents(HomeSamples.groupsTab.copy(tab = HomeTab.Vault, vault = VaultUi.Unlocked))
+        rule.onNodeWithTag(HomeTestTags.VAULT_GATE).assertDoesNotExist()
+        rule.onNodeWithTag(HomeTestTags.VAULT_LOCK).performClick()
+        assertEquals(listOf("lock"), log)
     }
 }

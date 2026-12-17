@@ -1,13 +1,23 @@
 package com.aether.feature.home
 
+import androidx.lifecycle.SavedStateHandle
 import com.aether.feature.home.data.HomeData
 import com.aether.feature.home.data.HomeRepository
+import com.aether.feature.home.model.FolderEditorUi
+import com.aether.feature.home.model.FolderRule
+import com.aether.feature.home.model.FolderUi
+import com.aether.feature.home.model.HomeTab
+import com.aether.feature.home.model.VaultUi
 import com.aether.feature.home.testing.HomeSamples
+import com.aether.feature.home.vault.VaultAttempt
+import com.aether.feature.home.vault.VaultGateway
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -16,6 +26,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -24,8 +35,48 @@ import org.junit.jupiter.api.Test
 class HomeViewModelTest {
     private val dispatcher = UnconfinedTestDispatcher()
     private val data = MutableStateFlow<HomeData?>(null)
+    private val folders = MutableStateFlow(listOf(FolderUi("f-work", "Work", "💼", FolderRule.Groups.bit, FolderRule.Muted.bit)))
+    private val requests = mutableListOf<Pair<HomeTab, String?>>()
+    private val saved = mutableListOf<FolderUi>()
+    private val deleted = mutableListOf<String>()
     private val repository = object : HomeRepository {
-        override fun observeHome(): Flow<HomeData> = data.filterNotNull()
+        override fun observeHome(tab: HomeTab, vaultFolder: String?): Flow<HomeData> {
+            requests += tab to vaultFolder
+            return data.filterNotNull().map { d -> if (tab == HomeTab.Vault && vaultFolder == null) d.copy(rows = emptyList()) else d }
+        }
+
+        override fun observeFolders(): Flow<List<FolderUi>> = folders
+
+        override suspend fun saveFolder(folder: FolderUi) {
+            saved += folder
+        }
+
+        override suspend fun deleteFolder(id: String) {
+            deleted += id
+        }
+
+        override suspend fun vaultFolderOf(profileId: String): String = "vault-of-$profileId"
+    }
+
+    private class FakeVault(var configured: Boolean, private val realPin: String = "2468") : VaultGateway {
+        var locks = 0
+
+        override suspend fun isConfigured() = configured
+
+        override suspend fun create(pin: CharArray): VaultAttempt {
+            configured = true
+            return unlock(pin)
+        }
+
+        override suspend fun unlock(pin: CharArray): VaultAttempt {
+            val ok = String(pin) == realPin
+            pin.fill('0')
+            return if (ok) VaultAttempt.Opened("real") else VaultAttempt.Refused(retryAfterMillis = 1_500)
+        }
+
+        override fun lock() {
+            locks++
+        }
     }
 
     @BeforeEach
@@ -34,21 +85,124 @@ class HomeViewModelTest {
     @AfterEach
     fun tearDown() = Dispatchers.resetMain()
 
+    private fun rows() = HomeData(listOf(HomeSamples.ada, HomeSamples.grace, HomeSamples.design), emptyList(), 2, 15)
+
     @Test
     fun `pinned chats are split out and the list follows the repository`() = runTest(dispatcher) {
-        val vm = HomeViewModel(repository)
+        val vm = HomeViewModel(repository, FakeVault(true), SavedStateHandle())
         backgroundScope.launch { vm.state.collect {} }
         assertTrue(vm.state.value.loading)
         assertFalse(vm.state.value.isEmpty)
 
-        val rows = listOf(HomeSamples.ada, HomeSamples.grace, HomeSamples.design)
-        data.value = HomeData(rows, emptyList(), archivedCount = 2, totalUnread = 15)
+        data.value = rows()
         assertEquals(listOf("c-ada", "c-design"), vm.state.value.pinned.map { it.id })
         assertEquals(listOf("c-grace"), vm.state.value.chats.map { it.id })
         assertEquals(2, vm.state.value.archivedCount)
         assertEquals(15, vm.state.value.totalUnread)
+        assertEquals(listOf("Work"), vm.state.value.folders.map { it.name })
 
         data.value = HomeData(emptyList(), emptyList(), 0, 0)
         assertTrue(vm.state.value.isEmpty)
+    }
+
+    @Test
+    fun `the selected tab drives the query and survives process death`() = runTest(dispatcher) {
+        data.value = rows()
+        val handle = SavedStateHandle()
+        val vm = HomeViewModel(repository, FakeVault(true), handle)
+        backgroundScope.launch { vm.state.collect {} }
+        vm.selectTab(HomeTab.Folder("f-work"))
+        assertEquals(HomeTab.Folder("f-work"), vm.state.value.tab)
+        assertEquals(HomeTab.Folder("f-work") to null, requests.last())
+        assertEquals(0, vm.state.value.archivedCount, "archive link only on All")
+
+        val restored = HomeViewModel(repository, FakeVault(true), SavedStateHandle(mapOf("home.tab" to handle.get<String>("home.tab"))))
+        backgroundScope.launch { restored.state.collect {} }
+        assertEquals(HomeTab.Folder("f-work"), restored.state.value.tab)
+    }
+
+    @Test
+    fun `the vault is gated, opens only its profile's folder and locks when left`() = runTest(dispatcher) {
+        data.value = rows()
+        val vault = FakeVault(configured = true)
+        val vm = HomeViewModel(repository, vault, SavedStateHandle())
+        backgroundScope.launch { vm.state.collect {} }
+
+        vm.selectTab(HomeTab.Vault)
+        assertTrue(vm.state.value.showsVaultGate)
+        assertTrue(vm.state.value.pinned.isEmpty() && vm.state.value.chats.isEmpty())
+
+        vm.submitVaultPin("12")
+        assertEquals(VaultUi.Locked(), vm.state.value.vault, "too short, ignored")
+        vm.submitVaultPin("1111")
+        assertEquals(VaultUi.Locked(error = true, retryAfterSeconds = 2), vm.state.value.vault)
+
+        vm.submitVaultPin("2468")
+        assertEquals(VaultUi.Unlocked, vm.state.value.vault)
+        assertEquals(HomeTab.Vault to "vault-of-real", requests.last())
+        assertEquals(3, vm.state.value.pinned.size + vm.state.value.chats.size)
+
+        vm.selectTab(HomeTab.All)
+        assertEquals(1, vault.locks)
+        vm.selectTab(HomeTab.Vault)
+        assertTrue(vm.state.value.showsVaultGate)
+        assertEquals(HomeTab.Vault to null, requests.last())
+    }
+
+    @Test
+    fun `first use creates the vault`() = runTest(dispatcher) {
+        data.value = rows()
+        val vault = FakeVault(configured = false)
+        val vm = HomeViewModel(repository, vault, SavedStateHandle())
+        backgroundScope.launch { vm.state.collect {} }
+        vm.selectTab(HomeTab.Vault)
+        assertEquals(VaultUi.NotConfigured, vm.state.value.vault)
+        vm.submitVaultPin("2468")
+        assertTrue(vault.configured)
+        assertEquals(VaultUi.Unlocked, vm.state.value.vault)
+        vm.lockVault()
+        assertEquals(VaultUi.Locked(), vm.state.value.vault)
+    }
+
+    @Test
+    fun `folders are created, edited and deleted through the editor`() = runTest(dispatcher) {
+        data.value = rows()
+        val vm = HomeViewModel(repository, FakeVault(true), SavedStateHandle())
+        backgroundScope.launch { vm.state.collect {} }
+
+        vm.newFolder()
+        assertEquals(FolderEditorUi(id = null), vm.state.value.editor)
+        vm.saveFolder()
+        assertTrue(saved.isEmpty(), "a folder needs a name and a rule")
+        vm.updateEditor(FolderEditorUi(null, "Friends", "", persistentListOf(FolderRule.Contacts), persistentListOf(FolderRule.Muted)))
+        vm.saveFolder()
+        assertNull(vm.state.value.editor)
+        assertEquals(FolderUi("", "Friends", "", FolderRule.Contacts.bit, FolderRule.Muted.bit), saved.single())
+
+        vm.selectTab(HomeTab.Folder("f-work"))
+        vm.editFolder("f-work")
+        val editing = vm.state.value.editor!!
+        assertEquals(listOf(FolderRule.Groups), editing.include)
+        assertEquals(listOf(FolderRule.Muted), editing.exclude)
+        vm.deleteFolder()
+        assertEquals(listOf("f-work"), deleted)
+        assertEquals(HomeTab.All, vm.state.value.tab)
+    }
+
+    @Test
+    fun `a rule is included or excluded, never both`() {
+        val editor = FolderEditorUi(id = null, name = "x")
+            .toggleInclude(FolderRule.Groups)
+            .toggleExclude(FolderRule.Groups)
+            .toggleExclude(FolderRule.Archived)
+        assertEquals(emptyList<FolderRule>(), editor.include)
+        assertEquals(listOf(FolderRule.Groups), editor.exclude)
+        assertFalse(editor.canSave)
+        val back = editor.toggleInclude(FolderRule.Groups).toggleInclude(FolderRule.Contacts)
+        assertEquals(listOf(FolderRule.Contacts, FolderRule.Groups), back.include)
+        assertTrue(back.exclude.isEmpty())
+        assertTrue(back.canSave)
+        assertEquals(FolderRule.Contacts.bit or FolderRule.Groups.bit, FolderRule.mask(back.include))
+        assertEquals(back.include, FolderRule.of(FolderRule.mask(back.include)))
     }
 }

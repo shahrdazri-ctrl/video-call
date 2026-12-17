@@ -127,6 +127,34 @@ class ChatDaoTest {
     }
 
     @Test
+    fun vaultProfilesOnlySeeTheirOwnLockedChats() = runTest {
+        val real = direct("secret")
+        val decoy = direct("cover")
+        val unlocked = direct("open")
+        val folders = db.folderDao()
+        fun hidden(name: String) = ChatFolderEntity(
+            id = data.ulid(),
+            name = name,
+            position = -1,
+            isSystem = true,
+            createdAt = data.now(),
+            updatedAt = data.now(),
+        )
+        val realFolder = hidden("").also { folders.upsert(it) }
+        val decoyFolder = hidden("").also { folders.upsert(it) }
+        chats.setLocked(real.id, true, data.now(), hlc = 1)
+        chats.setLocked(decoy.id, true, data.now(), hlc = 1)
+        folders.setMembership(ChatFolderMemberEntity(realFolder.id, real.id))
+        folders.setMembership(ChatFolderMemberEntity(decoyFolder.id, decoy.id))
+        folders.setMembership(ChatFolderMemberEntity(realFolder.id, unlocked.id))
+
+        assertEquals(listOf(real.id), chats.observeVaultOf(realFolder.id).first().map { it.chat.id })
+        assertEquals(listOf(decoy.id), chats.observeVaultOf(decoyFolder.id).first().map { it.chat.id })
+        assertEquals(realFolder, folders.get(realFolder.id))
+        assertEquals(-1, folders.maxPosition())
+    }
+
+    @Test
     fun directChatIsCreatedOnce() = runTest {
         db.userDao().upsert(data.user("solo"))
         val first = chats.getOrCreateDirectChat("solo") { data.chat(peer = "solo") }
