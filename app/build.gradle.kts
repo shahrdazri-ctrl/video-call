@@ -5,8 +5,36 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+/*
+ * Phase 191/194 release signing. The keystore never lives in the repository: CI decodes it from repository secrets
+ * into a temporary file and exports AETHER_KEYSTORE_FILE, AETHER_KEYSTORE_PASSWORD, AETHER_KEY_ALIAS and
+ * AETHER_KEY_PASSWORD. Without them (local builds, forks, pull requests) release falls back to the debug key so the
+ * shrunk APK still installs for smoke tests; -Paether.requireReleaseSigning=true turns that fallback into an error.
+ */
+val releaseSigningEnv = listOf("AETHER_KEYSTORE_FILE", "AETHER_KEYSTORE_PASSWORD", "AETHER_KEY_ALIAS", "AETHER_KEY_PASSWORD")
+    .associateWith { providers.environmentVariable(it).orNull?.takeIf(String::isNotBlank) }
+val hasReleaseKeystore = releaseSigningEnv.values.all { it != null }
+val requireReleaseSigning = providers.gradleProperty("aether.requireReleaseSigning").map(String::toBoolean).getOrElse(false)
+if (requireReleaseSigning && !hasReleaseKeystore) {
+    val missing = releaseSigningEnv.filterValues { it == null }.keys
+    throw GradleException("aether.requireReleaseSigning=true but release signing variables are missing: $missing")
+}
+
 android {
     namespace = "com.aether.app"
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = file(releaseSigningEnv.getValue("AETHER_KEYSTORE_FILE")!!)
+                storePassword = releaseSigningEnv.getValue("AETHER_KEYSTORE_PASSWORD")
+                keyAlias = releaseSigningEnv.getValue("AETHER_KEY_ALIAS")
+                keyPassword = releaseSigningEnv.getValue("AETHER_KEY_PASSWORD")
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
     defaultConfig {
         applicationId = "com.aether.messenger"
         versionCode = 1
@@ -26,6 +54,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         create("benchmark") {
             initWith(getByName("release"))
