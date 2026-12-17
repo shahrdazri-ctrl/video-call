@@ -79,6 +79,12 @@ android {
     androidResources {
         localeFilters += listOf("en", "es", "ar", "hi", "fr")
     }
+    // Phase 194: the APK signing block would otherwise carry an encrypted (randomised) dependency report, which
+    // makes two builds of the same commit differ byte-for-byte. Play still receives it inside the App Bundle.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = true
+    }
     bundle {
         abi { enableSplit = true }
         density { enableSplit = true }
