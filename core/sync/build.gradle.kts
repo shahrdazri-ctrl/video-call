@@ -17,7 +17,12 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.work.runtime)
     implementation(libs.firebase.messaging)
-    implementation(libs.unifiedpush.connector)
+    // The UnifiedPush connector depends on JVM Tink, which pulls in full protobuf-java 4.x. That clashes with the
+    // protobuf-javalite 3.25.5 runtime pinned for LiveKit. Use Tink's Android artifact, which shades its protobuf.
+    implementation(libs.unifiedpush.connector) {
+        exclude(group = "com.google.crypto.tink", module = "tink")
+    }
+    implementation(libs.tink.android)
     implementation(libs.playServices.nearby)
     implementation(libs.kotlinx.coroutines.playServices)
     implementation(libs.androidx.hilt.work)

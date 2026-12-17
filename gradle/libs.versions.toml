@@ -76,6 +76,7 @@ playServicesAuthApiPhone = "18.2.0"
 mlkitSubjectSegmentation = "16.0.0-beta1"
 firebaseMessaging = "24.1.2"
 unifiedpush = "3.0.10"
+tinkAndroid = "1.17.0"
 
 # --- Quality ---
 junit4 = "4.13.2"
@@ -229,6 +230,7 @@ playServices-authApiPhone = { group = "com.google.android.gms", name = "play-ser
 mlkit-subjectSegmentation = { group = "com.google.android.gms", name = "play-services-mlkit-subject-segmentation", version.ref = "mlkitSubjectSegmentation" }
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging", version.ref = "firebaseMessaging" }
 unifiedpush-connector = { group = "org.unifiedpush.android", name = "connector", version.ref = "unifiedpush" }
+tink-android = { group = "com.google.crypto.tink", name = "tink-android", version.ref = "tinkAndroid" }
 
 # Quality / test
 junit4 = { group = "junit", name = "junit", version.ref = "junit4" }
