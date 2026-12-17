@@ -70,9 +70,13 @@ class DeviceMediaPipelineTest {
     fun transcodesToFastStartDataSaverAndCircle() = runBlocking {
         val source = generatedClip()
         val transcoder = VideoTranscoder(context, workspace, dispatchers)
-        val saver = transcoder.transcode(VideoTranscodeRequest(Uri.fromFile(source), VideoPreset.DATA_SAVER))
+        val saverRequest = VideoTranscodeRequest(Uri.fromFile(source), VideoPreset.DATA_SAVER)
+        val planned = transcoder.plannedSize(saverRequest)
+        val saver = transcoder.transcode(saverRequest)
         assertTrue("moov before mdat", saver.fastStart && IsoBmff.isFastStart(saver.file))
-        assertEquals(480, minOf(saver.width, saver.height))
+        // G10: the output is the encoder-legal plan (480p wherever the encoder takes 640x480), never a silent fallback.
+        assertEquals(planned.width to planned.height, saver.width to saver.height)
+        assertTrue("short edge ${planned.shortEdge}", planned.shortEdge <= VideoPreset.DATA_SAVER.shortEdge)
         val circle = transcoder.transcode(VideoCircleController.request(Uri.fromFile(source)))
         assertEquals(360, circle.width)
         assertEquals(360, circle.height)
