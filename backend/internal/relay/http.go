@@ -18,7 +18,7 @@ const StreamContentType = "application/vnd.aether.frames"
 // Routes registers the relay endpoints behind the auth middleware:
 //
 //	GET  /v1/relay/ws      WebSocket (TLS) fallback, one binary message per codec frame
-//	POST /v1/relay/stream  full-duplex request/response stream of uvarint-length-prefixed codec frames
+//	POST /v1/relay/stream  full-duplex request/response stream of 4-byte big-endian length-prefixed codec frames
 func (r *Relay) Routes(mux *http.ServeMux, authn func(http.Handler) http.Handler) {
 	mux.Handle("GET /v1/relay/ws", authn(http.HandlerFunc(r.serveWebSocket)))
 	mux.Handle("POST /v1/relay/stream", authn(http.HandlerFunc(r.serveStream)))

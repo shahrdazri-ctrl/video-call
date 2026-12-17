@@ -100,6 +100,16 @@ class WireFrameCodecTest {
     }
 
     @Test
+    fun `relay stream framing matches the gateway's relay_AppendFrame bytes`() {
+        // Golden from backend/internal/relay TestStreamFramingIsFourByteBigEndian: a 300-byte frame.
+        val framed = WireFrameCodec.lengthPrefix(ByteArray(300) { 0xAB.toByte() })
+        assertEquals(listOf(0x00, 0x00, 0x01, 0x2C), framed.take(4).map { it.toInt() and 0xFF })
+        assertEquals(304, framed.size)
+        assertEquals(300, LengthPrefixedReader().feed(framed).single().size)
+        assertThrows<TransportException> { LengthPrefixedReader().feed(byteArrayOf(0, 0, 0, 0)) }
+    }
+
+    @Test
     fun `corrupt frames surface as transport exceptions`() {
         assertThrows<TransportException> { codec.decodeClient(byteArrayOf(0x1F, 1, 2)) }
         assertThrows<TransportException> { codec.decodeClient(byteArrayOf(0x00, 0x0A, 0x7F)) }

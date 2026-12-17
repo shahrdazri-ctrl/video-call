@@ -25,18 +25,23 @@ type Conn interface {
 	Close(reason string) error
 }
 
-// AppendFrame appends a uvarint length prefix and frame (the HTTP/3 / HTTP/2 stream framing).
+// LengthPrefixBytes is the size of the stream framing's big-endian length prefix (spec phase 064).
+const LengthPrefixBytes = 4
+
+// AppendFrame appends `[4-byte big-endian length][frame]` (the HTTP/3 / HTTP/2 stream framing; WebSocket carries one
+// frame per message and needs no prefix).
 func AppendFrame(dst, frame []byte) []byte {
-	dst = binary.AppendUvarint(dst, uint64(len(frame)))
+	dst = binary.BigEndian.AppendUint32(dst, uint32(len(frame)))
 	return append(dst, frame...)
 }
 
-// ReadLengthPrefixed reads one uvarint-length-prefixed frame.
+// ReadLengthPrefixed reads one `[4-byte big-endian length][frame]` record.
 func ReadLengthPrefixed(r *bufio.Reader) ([]byte, error) {
-	n, err := binary.ReadUvarint(r)
-	if err != nil {
+	var prefix [LengthPrefixBytes]byte
+	if _, err := io.ReadFull(r, prefix[:]); err != nil {
 		return nil, err
 	}
+	n := binary.BigEndian.Uint32(prefix[:])
 	if n == 0 || n > MaxFrameSize {
 		return nil, ErrFrameTooLarge
 	}

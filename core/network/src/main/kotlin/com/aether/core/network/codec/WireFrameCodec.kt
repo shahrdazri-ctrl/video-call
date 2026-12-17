@@ -22,10 +22,9 @@ fun interface WireStatsListener {
  * ```
  * Payloads larger than 48 bytes are compressed whenever that makes them smaller.
  *
- * Length-prefixed byte streams the client owns end-to-end (Nearby mesh, the chaos socket harness) use the spec's
- * fixed 4-byte big-endian length prefix ([encodeLengthPrefixed] / [LengthPrefixedReader]). The relay transports
- * keep the gateway's own outer framing: one WebSocket message per codec frame, or a uvarint prefix on the HTTP/3
- * stream (see `UvarintFraming`).
+ * Every byte stream (the HTTP/3 / HTTP/2 relay stream, Nearby mesh, the chaos socket harness) uses the spec's fixed
+ * 4-byte big-endian length prefix ([encodeLengthPrefixed] / [LengthPrefixedReader]), bit-for-bit the gateway's
+ * `relay.AppendFrame`. WebSocket carries one codec frame per message and needs no prefix.
  */
 class WireFrameCodec(
     private val compressor: ZstdDictionaryCompressor,

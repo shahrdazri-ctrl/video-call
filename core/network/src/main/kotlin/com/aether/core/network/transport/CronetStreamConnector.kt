@@ -1,6 +1,8 @@
 package com.aether.core.network.transport
 
 import com.aether.core.common.log.SafeLogger
+import com.aether.core.network.codec.LengthPrefixedReader
+import com.aether.core.network.codec.WireFrameCodec
 import java.nio.ByteBuffer
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
@@ -54,7 +56,7 @@ internal class CronetStreamConnection(
 ) : FrameConnection {
     override val kind = TransportKind.HTTP3_STREAM
     private val frames = Channel<ByteArray>(Channel.UNLIMITED)
-    private val decoder = UvarintFraming.Decoder()
+    private val decoder = LengthPrefixedReader(RelayProtocol.MAX_FRAME_SIZE)
     private val open = AtomicBoolean(false)
     private val writeLock = Mutex()
 
@@ -70,7 +72,8 @@ internal class CronetStreamConnection(
         if (!open.get()) throw TransportException("stream is closed")
         val done = CompletableDeferred<Unit>()
         pendingWrite = done
-        val encoded = UvarintFraming.encode(frame)
+        require(frame.isNotEmpty() && frame.size <= RelayProtocol.MAX_FRAME_SIZE) { "frame size ${frame.size} out of range" }
+        val encoded = WireFrameCodec.lengthPrefix(frame)
         val buffer = ByteBuffer.allocateDirect(encoded.size).put(encoded)
         buffer.flip()
         stream.write(buffer, false)

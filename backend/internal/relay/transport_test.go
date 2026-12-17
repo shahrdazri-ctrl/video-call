@@ -292,3 +292,24 @@ func TestStaleTokenAfterDeviceRemoval(t *testing.T) {
 		t.Fatalf("removed device connected: %v", err)
 	}
 }
+
+// TestStreamFramingIsFourByteBigEndian pins the spec's wire format (phase 064): the Android client's
+// LengthPrefixedReader decodes exactly these bytes.
+func TestStreamFramingIsFourByteBigEndian(t *testing.T) {
+	frame := bytes.Repeat([]byte{0xAB}, 300)
+	got := relay.AppendFrame(nil, frame)
+	if want := []byte{0x00, 0x00, 0x01, 0x2C}; !bytes.Equal(got[:4], want) {
+		t.Fatalf("prefix % x, want % x", got[:4], want)
+	}
+	back, err := relay.ReadLengthPrefixed(bufio.NewReader(bytes.NewReader(got)))
+	if err != nil || !bytes.Equal(back, frame) {
+		t.Fatalf("round trip: %v", err)
+	}
+	if _, err := relay.ReadLengthPrefixed(bufio.NewReader(bytes.NewReader([]byte{0, 0, 0, 0}))); err == nil {
+		t.Fatal("zero-length frame accepted")
+	}
+	huge := []byte{0x7F, 0xFF, 0xFF, 0xFF}
+	if _, err := relay.ReadLengthPrefixed(bufio.NewReader(bytes.NewReader(huge))); err == nil {
+		t.Fatal("oversized frame accepted")
+	}
+}
