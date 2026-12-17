@@ -204,13 +204,18 @@ private fun BubbleTextWithMeta(model: MessageBubbleUiModel) {
     val textColor = if (model.isOutgoing) colors.onOutgoingBubble else colors.onIncomingBubble
     val metaColor = if (model.isOutgoing) colors.onOutgoingBubbleSecondary else colors.onIncomingBubbleSecondary
     val layoutHolder = remember { arrayOfNulls<TextLayoutResult>(1) }
+    val baseStyle = AetherTheme.typography.body
+    val scale = AetherTheme.chatTextScale
+    val bodyStyle = remember(baseStyle, scale) {
+        if (scale == 1f) baseStyle else baseStyle.copy(fontSize = baseStyle.fontSize * scale, lineHeight = baseStyle.lineHeight * scale)
+    }
     InlineMetaLayout(
         lastLayout = { layoutHolder[0] },
         modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
         text = {
             Text(
                 text = model.text,
-                style = AetherTheme.typography.body,
+                style = bodyStyle,
                 color = textColor,
                 onTextLayout = { layoutHolder[0] = it },
             )

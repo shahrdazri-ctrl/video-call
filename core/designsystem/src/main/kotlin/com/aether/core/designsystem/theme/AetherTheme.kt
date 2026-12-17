@@ -28,6 +28,9 @@ val LocalAetherColors = staticCompositionLocalOf { AetherColorSchemes.obsidianVe
 val LocalAetherTypography = staticCompositionLocalOf { AetherTypography.forFontScale(1f) }
 val LocalAetherWallpaper = staticCompositionLocalOf { WallpaperSettings() }
 
+/** User chat-text scale (Theme Studio slider), applied by chat bubbles on top of the system font scale. */
+val LocalAetherChatTextScale = staticCompositionLocalOf { ThemePreferences.DEFAULT_CHAT_TEXT_SCALE }
+
 /** Accessors for the current Aether design tokens, mirroring `MaterialTheme`. */
 object AetherTheme {
     val colors: AetherColorScheme
@@ -53,6 +56,10 @@ object AetherTheme {
     val wallpaper: WallpaperSettings
         @Composable @ReadOnlyComposable
         get() = LocalAetherWallpaper.current
+
+    val chatTextScale: Float
+        @Composable @ReadOnlyComposable
+        get() = LocalAetherChatTextScale.current
 }
 
 /** Picks the default palette for the system dark/light mode. */
@@ -76,7 +83,7 @@ fun AetherTheme(
         val seed = if (dynamicColor) DynamicColorBlending.systemSeed(context, palette.isDark) else null
         if (seed == null) base else DynamicColorBlending.blend(base, seed)
     }
-    ProvideAetherTheme(colors, BubbleGeometry(), WallpaperSettings(), hapticsEnabled, content)
+    ProvideAetherTheme(colors, BubbleGeometry(), WallpaperSettings(), hapticsEnabled, ThemePreferences.DEFAULT_CHAT_TEXT_SCALE, content)
 }
 
 /**
@@ -95,7 +102,14 @@ fun AetherTheme(
         val seed = if (preferences.useDynamicColor) DynamicColorBlending.systemSeed(context, dark) else null
         ThemeResolver.resolve(preferences, systemDark, seed)
     }
-    ProvideAetherTheme(resolved.colors, resolved.bubbleGeometry, resolved.wallpaper, resolved.hapticsEnabled, content)
+    ProvideAetherTheme(
+        resolved.colors,
+        resolved.bubbleGeometry,
+        resolved.wallpaper,
+        resolved.hapticsEnabled,
+        resolved.chatTextScale,
+        content,
+    )
 }
 
 /** Collects [repository] and themes [content] with it; [initial] renders until the first read completes. */
@@ -115,6 +129,7 @@ private fun ProvideAetherTheme(
     bubbleGeometry: BubbleGeometry,
     wallpaper: WallpaperSettings,
     hapticsEnabled: Boolean,
+    chatTextScale: Float,
     content: @Composable () -> Unit,
 ) {
     val fontScale = LocalDensity.current.fontScale
@@ -128,6 +143,7 @@ private fun ProvideAetherTheme(
         LocalAetherHaptics provides haptics,
         LocalAetherBubbleGeometry provides bubbleGeometry,
         LocalAetherWallpaper provides wallpaper,
+        LocalAetherChatTextScale provides chatTextScale,
     ) {
         MaterialTheme(
             colorScheme = remember(colors) { colors.toMaterialColorScheme() },
