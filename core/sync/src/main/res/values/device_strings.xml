@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="device_linked_channel">New linked devices</string>
+    <string name="device_linked_channel_description">Alerts when a device is added to your account</string>
+    <string name="device_linked_title">New device linked to your account</string>
+    <string name="device_linked_named">%1$s can now read and send your messages. If this was not you, remove it in Settings → Linked devices.</string>
+    <string name="device_linked_unnamed">A new device can now read and send your messages. If this was not you, remove it in Settings → Linked devices.</string>
+</resources>

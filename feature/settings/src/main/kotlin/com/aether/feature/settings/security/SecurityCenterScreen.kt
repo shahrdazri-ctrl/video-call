@@ -354,7 +354,7 @@ private fun SessionRow(session: SessionUi, context: Context) {
     SettingsInfoRow(title = name, value = detail.ifEmpty { platform })
 }
 
-private fun DevicePlatform.labelRes(): Int = when (this) {
+internal fun DevicePlatform.labelRes(): Int = when (this) {
     DevicePlatform.ANDROID -> R.string.settings_platform_android
     DevicePlatform.IOS -> R.string.settings_platform_ios
     DevicePlatform.DESKTOP -> R.string.settings_platform_desktop

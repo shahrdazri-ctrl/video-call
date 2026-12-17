@@ -31,6 +31,17 @@ class OnboardingScreenTest {
     }
 
     @Test
+    fun aNewCompanionCanChooseToLinkToAnExistingPhone() {
+        var linking = 0
+        rule.setContent {
+            AetherTheme { OnboardingScreen(onGetStarted = { started++ }, animateBackground = false, onLinkDevice = { linking++ }) }
+        }
+        rule.onNodeWithTag(OnboardingTestTags.LINK_DEVICE).assertIsDisplayed().performClick()
+        assertEquals(1, linking)
+        assertEquals(0, started)
+    }
+
+    @Test
     fun skipGoesStraightToSignUpFromTheFirstPage() {
         show()
         rule.onNodeWithTag(OnboardingTestTags.title(OnboardingPage.Privacy)).assertIsDisplayed()

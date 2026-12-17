@@ -12,6 +12,8 @@ import com.aether.feature.settings.backup.BackupCredentialVault
 import com.aether.feature.settings.backup.BackupScheduler
 import com.aether.feature.settings.backup.PasskeyPrfClient
 import com.aether.feature.settings.backup.WorkManagerBackupScheduler
+import com.aether.feature.settings.devices.LinkedDevicesGateway
+import com.aether.feature.settings.devices.ManagedLinkedDevices
 import com.aether.feature.settings.language.AppCompatLocaleController
 import com.aether.feature.settings.language.AppLocaleController
 import com.aether.feature.settings.security.PasskeyCreator
@@ -75,4 +77,7 @@ interface SettingsBindings {
 
     @Binds
     fun bindAppLocaleController(impl: AppCompatLocaleController): AppLocaleController
+
+    @Binds
+    fun bindLinkedDevicesGateway(impl: ManagedLinkedDevices): LinkedDevicesGateway
 }

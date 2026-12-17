@@ -397,3 +397,25 @@ func (s *Store) TouchDevice(ctx context.Context, id ulid.ID, dev uint8, at time.
 	}
 	return err
 }
+
+func (s *Store) PutProvisioning(ctx context.Context, id, envelope []byte, expiresAt time.Time) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM provisioning_envelopes WHERE expires_at <= now()`)
+	if err != nil {
+		return mapErr(err)
+	}
+	_, err = s.pool.Exec(ctx, `INSERT INTO provisioning_envelopes (id, envelope, expires_at) VALUES ($1, $2, $3)`, id, envelope, expiresAt)
+	return mapErr(err)
+}
+
+func (s *Store) TakeProvisioning(ctx context.Context, id []byte, now time.Time) ([]byte, error) {
+	var envelope []byte
+	var expires time.Time
+	err := s.pool.QueryRow(ctx, `DELETE FROM provisioning_envelopes WHERE id = $1 RETURNING envelope, expires_at`, id).Scan(&envelope, &expires)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	if !now.Before(expires) {
+		return nil, store.ErrNotFound
+	}
+	return envelope, nil
+}

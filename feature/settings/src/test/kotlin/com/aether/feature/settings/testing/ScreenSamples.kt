@@ -22,6 +22,8 @@ import com.aether.feature.settings.backup.BackupActions
 import com.aether.feature.settings.backup.BackupScreen
 import com.aether.feature.settings.backup.BackupUiState
 import com.aether.feature.settings.backup.RecoverySetupActions
+import com.aether.feature.settings.devices.LinkedDevicesSamples
+import com.aether.feature.settings.devices.LinkedDevicesScreen
 import com.aether.feature.settings.language.LanguageScreen
 import com.aether.feature.settings.language.LanguageUiState
 import com.aether.feature.settings.notifications.CustomChatUi
@@ -74,6 +76,7 @@ enum class SettingsScreenSample {
     Backup,
     Language,
     Accessibility,
+    LinkedDevices,
 }
 
 @Composable
@@ -103,6 +106,8 @@ fun SettingsScreenSample.Render() {
         SettingsScreenSample.Storage -> StorageDashboardScreen(state = storageState(), onBack = {}, actions = storageActions())
         SettingsScreenSample.Backup -> BackupScreen(state = backupState(), onBack = {}, actions = backupActions())
         SettingsScreenSample.Language -> LanguageScreen(state = LanguageUiState(selected = null, loaded = true), onBack = {}, onSelect = {})
+        SettingsScreenSample.LinkedDevices ->
+            LinkedDevicesScreen(LinkedDevicesSamples.primary, onBack = {}, onLinkDevice = {}, onLogOut = {})
         SettingsScreenSample.Accessibility -> AccessibilityScreen(
             state = AccessibilityUiState(AccessibilityPreferences(highContrastOutlines = true), systemReducedMotion = true),
             onBack = {},

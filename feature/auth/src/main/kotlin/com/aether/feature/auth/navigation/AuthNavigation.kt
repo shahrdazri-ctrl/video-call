@@ -2,9 +2,11 @@ package com.aether.feature.auth.navigation
 
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import androidx.navigation.toRoute
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherNavigator
 import com.aether.feature.auth.contacts.AddContactRoute
+import com.aether.feature.auth.link.LinkDeviceRoute
 import com.aether.feature.auth.onboarding.OnboardingScreen
 import com.aether.feature.auth.phone.AuthExit
 import com.aether.feature.auth.phone.PhoneAuthRoute
@@ -16,7 +18,10 @@ import com.aether.feature.auth.profile.ProfileSetupRoute
  */
 fun NavGraphBuilder.authGraph(navigator: AetherNavigator) {
     composable<AetherDestination.Onboarding> {
-        OnboardingScreen(onGetStarted = { navigator.navigate(AetherDestination.PhoneAuth) })
+        OnboardingScreen(
+            onGetStarted = { navigator.navigate(AetherDestination.PhoneAuth) },
+            onLinkDevice = { navigator.navigate(AetherDestination.LinkDeviceScanner(fromSettings = false)) },
+        )
     }
     composable<AetherDestination.PhoneAuth> {
         PhoneAuthRoute(onExit = { exit ->
@@ -27,6 +32,13 @@ fun NavGraphBuilder.authGraph(navigator: AetherNavigator) {
     }
     composable<AetherDestination.AddContact> {
         AddContactRoute()
+    }
+    composable<AetherDestination.LinkDeviceScanner> { entry ->
+        val fromSettings = entry.toRoute<AetherDestination.LinkDeviceScanner>().fromSettings
+        LinkDeviceRoute(
+            onBack = navigator::back,
+            onFinished = { if (fromSettings) navigator.back() else navigator.navigate(AetherDestination.Home, popUpToHome = true) },
+        )
     }
     composable<AetherDestination.ProfileSetup> {
         ProfileSetupRoute(onDone = { navigator.navigate(AetherDestination.Home, popUpToHome = true) })

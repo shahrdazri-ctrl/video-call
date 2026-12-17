@@ -93,6 +93,8 @@ const (
 	PurposePasskey ChallengePurpose = "passkey"
 	// PurposePasskeyAdd is a creation challenge for adding a passkey to the authenticated account (UserID).
 	PurposePasskeyAdd ChallengePurpose = "passkey-add"
+	// PurposeLink is a one-time device-link code minted by the primary (UserID) for one companion (Phase 164).
+	PurposeLink ChallengePurpose = "link"
 )
 
 type Challenge struct {
@@ -164,6 +166,12 @@ type AccountStore interface {
 	TouchDevice(ctx context.Context, userID ulid.ID, deviceID uint8, at time.Time) error
 	// SetPushEndpoint stores (or with nil clears) the device's push wake-up address.
 	SetPushEndpoint(ctx context.Context, userID ulid.ID, deviceID uint8, endpoint *PushEndpoint) error
+
+	// PutProvisioning parks the primary's sealed provisioning envelope for a linking companion (Phase 164);
+	// ErrConflict when one is already waiting under id.
+	PutProvisioning(ctx context.Context, id, envelope []byte, expiresAt time.Time) error
+	// TakeProvisioning atomically removes and returns an unexpired envelope (single use); ErrNotFound otherwise.
+	TakeProvisioning(ctx context.Context, id []byte, now time.Time) ([]byte, error)
 }
 
 type SignedPreKey struct {

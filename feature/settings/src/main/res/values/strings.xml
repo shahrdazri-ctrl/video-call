@@ -443,4 +443,21 @@
     <string name="settings_a11y_large_targets_summary">Grow buttons and rows from 48 dp to 56 dp</string>
     <string name="settings_a11y_system">Android accessibility settings</string>
     <string name="settings_a11y_system_summary">TalkBack, font size, color correction</string>
+    <string name="linked_devices_title">Linked devices</string>
+    <string name="linked_devices_section">Devices</string>
+    <string name="linked_devices_link">Link a device</string>
+    <string name="linked_devices_link_footer">Scan the QR code shown on the new phone, tablet or computer. Messages stay end-to-end encrypted on every device.</string>
+    <string name="linked_devices_companion_footer">New devices are linked from your primary phone.</string>
+    <string name="linked_devices_this_device">This device</string>
+    <string name="linked_devices_active_now">Active now</string>
+    <string name="linked_devices_never_active">Not active yet</string>
+    <string name="linked_devices_active_minutes">Active %1$d min ago</string>
+    <string name="linked_devices_active_hours">Active %1$d h ago</string>
+    <string name="linked_devices_active_on">Last active %1$s</string>
+    <string name="linked_devices_linked">Linked %1$s</string>
+    <string name="linked_devices_log_out">Log out</string>
+    <string name="linked_devices_log_out_description">Log out %1$s</string>
+    <string name="linked_devices_empty">No other devices are linked.</string>
+    <string name="linked_devices_loading">Checking your devices…</string>
+    <string name="linked_devices_offline">Couldn’t reach the server. Showing the last known list.</string>
 </resources>

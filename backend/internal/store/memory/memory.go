@@ -50,6 +50,12 @@ type Store struct {
 	usernames     map[ulid.ID]string
 	usernameOwner map[string]ulid.ID
 	discovery     map[ulid.ID]store.DiscoveryEntry
+	provisioning  map[string]provisioning
+}
+
+type provisioning struct {
+	envelope  []byte
+	expiresAt time.Time
 }
 
 var (
@@ -77,6 +83,7 @@ func New() *Store {
 		usernames:     map[ulid.ID]string{},
 		usernameOwner: map[string]ulid.ID{},
 		discovery:     map[ulid.ID]store.DiscoveryEntry{},
+		provisioning:  map[string]provisioning{},
 	}
 }
 
@@ -729,4 +736,28 @@ func (s *Store) DiscoveryEntries(_ context.Context, buckets []int) ([]store.Disc
 	}
 	sort.Slice(out, func(i, j int) bool { return bytes.Compare(out[i].UserID[:], out[j].UserID[:]) < 0 })
 	return out, nil
+}
+
+func (s *Store) PutProvisioning(_ context.Context, id, envelope []byte, expiresAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.provisioning[string(id)]; ok {
+		return store.ErrConflict
+	}
+	s.provisioning[string(id)] = provisioning{clone(envelope), expiresAt}
+	return nil
+}
+
+func (s *Store) TakeProvisioning(_ context.Context, id []byte, now time.Time) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.provisioning[string(id)]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	delete(s.provisioning, string(id))
+	if !now.Before(p.expiresAt) {
+		return nil, store.ErrNotFound
+	}
+	return p.envelope, nil
 }

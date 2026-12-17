@@ -417,4 +417,21 @@
     <string name="settings_a11y_large_targets_summary">बटन और पंक्तियों को 48 dp से 56 dp तक बड़ा करें</string>
     <string name="settings_a11y_system">Android सुलभता सेटिंग</string>
     <string name="settings_a11y_system_summary">TalkBack, फ़ॉन्ट आकार, रंग सुधार</string>
+    <string name="linked_devices_title">लिंक किए गए डिवाइस</string>
+    <string name="linked_devices_section">डिवाइस</string>
+    <string name="linked_devices_link">डिवाइस लिंक करें</string>
+    <string name="linked_devices_link_footer">नए फ़ोन, टैबलेट या कंप्यूटर पर दिखाया गया QR कोड स्कैन करें। हर डिवाइस पर संदेश एंड-टू-एंड एन्क्रिप्टेड रहते हैं।</string>
+    <string name="linked_devices_companion_footer">नए डिवाइस आपके मुख्य फ़ोन से लिंक किए जाते हैं।</string>
+    <string name="linked_devices_this_device">यह डिवाइस</string>
+    <string name="linked_devices_active_now">अभी सक्रिय</string>
+    <string name="linked_devices_never_active">अभी तक सक्रिय नहीं</string>
+    <string name="linked_devices_active_minutes">%1$d मिनट पहले सक्रिय</string>
+    <string name="linked_devices_active_hours">%1$d घंटे पहले सक्रिय</string>
+    <string name="linked_devices_active_on">अंतिम सक्रियता %1$s</string>
+    <string name="linked_devices_linked">%1$s को लिंक किया गया</string>
+    <string name="linked_devices_log_out">लॉग आउट</string>
+    <string name="linked_devices_log_out_description">%1$s से लॉग आउट करें</string>
+    <string name="linked_devices_empty">कोई अन्य डिवाइस लिंक नहीं है।</string>
+    <string name="linked_devices_loading">आपके डिवाइस जाँचे जा रहे हैं…</string>
+    <string name="linked_devices_offline">सर्वर से कनेक्ट नहीं हो सका। अंतिम ज्ञात सूची दिखाई जा रही है।</string>
 </resources>

@@ -58,13 +58,17 @@ class PasskeyAssertion(
 )
 
 /** A device of this account as listed by the server (`GET /v1/devices`). */
-data class LinkedDevice(
+class LinkedDevice(
     val deviceId: Int,
     val registrationId: Int,
     val createdAtIso: String,
     val lastSeenAtIso: String,
     val isThisDevice: Boolean,
-)
+    /** The device's label sealed under the account's device-label key (`DeviceLabel`); the gateway cannot read it. */
+    val encryptedName: ByteArray? = null,
+) {
+    override fun toString() = "LinkedDevice(id=$deviceId, lastSeen=$lastSeenAtIso)"
+}
 
 /** The requested account operation needs a registered device. */
 /** A passkey added to the account (`GET /v1/account/passkeys`); times are RFC 3339 strings from the gateway. */

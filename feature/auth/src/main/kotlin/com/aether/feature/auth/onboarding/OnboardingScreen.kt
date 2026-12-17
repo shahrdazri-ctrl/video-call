@@ -67,6 +67,7 @@ enum class OnboardingPage(@StringRes val eyebrow: Int, @StringRes val title: Int
 object OnboardingTestTags {
     const val ROOT = "onboarding"
     const val PAGER = "onboarding-pager"
+    const val LINK_DEVICE = "onboarding-link-device"
     const val SKIP = "onboarding-skip"
     const val PRIMARY = "onboarding-primary"
     const val INDICATOR = "onboarding-indicator"
@@ -108,7 +109,12 @@ object OnboardingMesh {
  * "Skip" is always one tap away and goes straight to sign-up, as does "Get started" on the last page.
  */
 @Composable
-fun OnboardingScreen(onGetStarted: () -> Unit, modifier: Modifier = Modifier, animateBackground: Boolean = true) {
+fun OnboardingScreen(
+    onGetStarted: () -> Unit,
+    modifier: Modifier = Modifier,
+    animateBackground: Boolean = true,
+    onLinkDevice: (() -> Unit)? = null,
+) {
     val pages = OnboardingPage.entries
     val pager = rememberPagerState { pages.size }
     val scope = rememberCoroutineScope()
@@ -149,6 +155,14 @@ fun OnboardingScreen(onGetStarted: () -> Unit, modifier: Modifier = Modifier, an
                     stringResource(if (page.isLast) R.string.onboarding_get_started else R.string.onboarding_next),
                     style = AetherTheme.typography.bodyEmphasis,
                 )
+            }
+            if (onLinkDevice != null) {
+                TextButton(
+                    onClick = onLinkDevice,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(OnboardingTestTags.LINK_DEVICE),
+                ) {
+                    Text(stringResource(R.string.onboarding_link_device), color = colors.ink, style = AetherTheme.typography.label)
+                }
             }
         }
     }

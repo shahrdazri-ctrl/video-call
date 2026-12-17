@@ -1,5 +1,6 @@
 package com.aether.core.sync.di
 
+import android.content.Context
 import com.aether.core.common.dispatchers.AetherDispatchers
 import com.aether.core.common.time.Clock
 import com.aether.core.crypto.di.CryptoStorage
@@ -18,6 +19,8 @@ import com.aether.core.network.relay.DeviceCredentials
 import com.aether.core.sync.account.AccountManager
 import com.aether.core.sync.account.AccountPushEndpointRegistry
 import com.aether.core.sync.account.AccountStore
+import com.aether.core.sync.account.DeviceLinkManager
+import com.aether.core.sync.account.DeviceLinkNotifications
 import com.aether.core.sync.account.HttpAccountApi
 import com.aether.core.sync.backup.BackupKeySource
 import com.aether.core.sync.backup.StoredBackupKeySource
@@ -33,6 +36,7 @@ import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.security.SecureRandom
 import javax.inject.Singleton
@@ -83,6 +87,31 @@ abstract class AccountModule {
             dispatchers: AetherDispatchers,
             random: SecureRandom,
         ): AccountManager = AccountManager(store, api, identityStore, preKeyStore, preKeyApi, users, clock, dispatchers, random)
+
+        @Provides
+        @Singleton
+        fun provideDeviceLinkManager(
+            @ApplicationContext context: Context,
+            store: AccountStore,
+            api: HttpAccountApi,
+            identityStore: IdentityStore,
+            accounts: AccountManager,
+            devices: DeviceDao,
+            clock: Clock,
+            dispatchers: AetherDispatchers,
+            random: SecureRandom,
+        ): DeviceLinkManager = DeviceLinkManager(
+            store,
+            api,
+            identityStore,
+            accounts::registerCompanion,
+            devices,
+            DeviceLinkNotifications(context),
+            DeviceLinkNotifications.selfLabel(),
+            clock,
+            dispatchers,
+            random,
+        )
 
         @Provides
         @Singleton

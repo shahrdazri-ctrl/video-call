@@ -5,9 +5,12 @@ import com.aether.core.common.id.Ulid
 import com.aether.core.common.log.SafeLogger
 import com.aether.core.common.time.Clock
 import com.aether.core.common.wipe
+import com.aether.core.crypto.device.DeviceLabel
+import com.aether.core.crypto.device.ProvisionMessage
 import com.aether.core.crypto.identity.IdentityKeyPair
 import com.aether.core.crypto.identity.IdentityStore
 import com.aether.core.crypto.identity.LocalKeyBootstrapper
+import com.aether.core.crypto.identity.PreKeyGenerator
 import com.aether.core.crypto.identity.PreKeyStore
 import com.aether.core.crypto.prekey.PreKeyServerApi
 import com.aether.core.crypto.prekey.PreKeyUpload
@@ -134,6 +137,22 @@ class AccountManager(
         val record = store.current() ?: throw NotRegisteredException()
         require(deviceId != record.deviceId) { "use signOut() to unlink this device" }
         api.removeDevice(deviceId)
+    }
+
+    /**
+     * Companion side of device linking (Phase 164): adopts the account identity from the primary's provisioning
+     * message and registers this device with the primary's single-use link code. [label] is sealed under the
+     * account's device-label key so the other devices (and only they) can name this one.
+     */
+    suspend fun registerCompanion(provision: ProvisionMessage, label: DeviceLabel): AccountState.Registered {
+        identityStore.importLocalIdentity(provision.identity, PreKeyGenerator(random).registrationId())
+        val sealedLabel = label.seal(provision.identity, random)
+        val state = register(displayName = null) { api.linkWithCode(provision.provisioningCode, it, sealedLabel) }
+        if (state.userId.toString() != provision.accountId) {
+            signOut()
+            throw IOException("the link code belongs to a different account")
+        }
+        return state
     }
 
     /** Changes the local profile name (also written to the self row of the encrypted database). */

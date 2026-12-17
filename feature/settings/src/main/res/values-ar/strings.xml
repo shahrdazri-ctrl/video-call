@@ -461,4 +461,21 @@
     <string name="settings_a11y_large_targets_summary">تكبير الأزرار والصفوف من 48 dp إلى 56 dp</string>
     <string name="settings_a11y_system">إعدادات تسهيل الاستخدام في Android</string>
     <string name="settings_a11y_system_summary">TalkBack، حجم الخط، تصحيح الألوان</string>
+    <string name="linked_devices_title">الأجهزة المرتبطة</string>
+    <string name="linked_devices_section">الأجهزة</string>
+    <string name="linked_devices_link">ربط جهاز</string>
+    <string name="linked_devices_link_footer">امسح رمز QR الظاهر على الهاتف أو الجهاز اللوحي أو الكمبيوتر الجديد. تبقى الرسائل مشفرة تمامًا على كل جهاز.</string>
+    <string name="linked_devices_companion_footer">تُربط الأجهزة الجديدة من هاتفك الأساسي.</string>
+    <string name="linked_devices_this_device">هذا الجهاز</string>
+    <string name="linked_devices_active_now">نشط الآن</string>
+    <string name="linked_devices_never_active">لم يكن نشطًا بعد</string>
+    <string name="linked_devices_active_minutes">نشط منذ %1$d دقيقة</string>
+    <string name="linked_devices_active_hours">نشط منذ %1$d ساعة</string>
+    <string name="linked_devices_active_on">آخر نشاط %1$s</string>
+    <string name="linked_devices_linked">تم الربط في %1$s</string>
+    <string name="linked_devices_log_out">تسجيل الخروج</string>
+    <string name="linked_devices_log_out_description">تسجيل خروج %1$s</string>
+    <string name="linked_devices_empty">لا توجد أجهزة أخرى مرتبطة.</string>
+    <string name="linked_devices_loading">جارٍ التحقق من أجهزتك…</string>
+    <string name="linked_devices_offline">تعذر الوصول إلى الخادم. تُعرض آخر قائمة معروفة.</string>
 </resources>

@@ -38,7 +38,7 @@ class HttpAccountApi(
     private val clientSource: suspend () -> AetherHttpClient,
     private val config: NetworkConfig,
     private val authed: AuthenticatedHttp,
-) {
+) : LinkGateway {
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
@@ -125,15 +125,22 @@ class HttpAccountApi(
     }
 
     /** `GET /v1/devices` (authenticated). */
-    suspend fun listDevices(selfDeviceId: Int): List<LinkedDevice> {
+    override suspend fun listDevices(selfDeviceId: Int): List<LinkedDevice> {
         val response = authed.execute(HttpRequest.get(authed.url("v1/devices"), category = TrafficCategory.SYNC))
         return decode(response, DeviceList.serializer()).devices.map {
-            LinkedDevice(it.deviceId, it.registrationId, it.createdAt, it.lastSeenAt, isThisDevice = it.deviceId == selfDeviceId)
+            LinkedDevice(
+                it.deviceId,
+                it.registrationId,
+                it.createdAt,
+                it.lastSeenAt,
+                isThisDevice = it.deviceId == selfDeviceId,
+                encryptedName = it.encryptedName?.let(::b64),
+            )
         }
     }
 
     /** `DELETE /v1/devices/{id}`: the primary removes a companion, a companion removes itself. */
-    suspend fun removeDevice(deviceId: Int) {
+    override suspend fun removeDevice(deviceId: Int) {
         authed.execute(HttpRequest("DELETE", authed.url("v1/devices/$deviceId"), category = TrafficCategory.SYNC))
     }
 
@@ -236,6 +243,60 @@ class HttpAccountApi(
         return response?.let { decode(it, UsernameOwner.serializer()).userId }
     }
 
+    /** `POST /v1/devices/link-code` (primary only): a single-use code that lets one companion join this account. */
+    override suspend fun mintLinkCode(): ByteArray {
+        val response = authed.execute(
+            HttpRequest(
+                "POST",
+                authed.url("v1/devices/link-code"),
+                body = EMPTY_JSON,
+                contentType = AuthenticatedHttp.JSON,
+                category = TrafficCategory.SYNC,
+            ),
+        )
+        return b64(decode(response, LinkCode.serializer()).code)
+    }
+
+    /** `PUT /v1/provisioning/{id}` (primary only): parks the sealed provisioning envelope for the companion. */
+    override suspend fun putProvisioning(provisioningId: ByteArray, envelope: ByteArray) {
+        val body = json.encodeToString(Envelope.serializer(), Envelope(enc(envelope))).toByteArray()
+        authed.execute(
+            HttpRequest(
+                "PUT",
+                authed.url(provisioningPath(provisioningId)),
+                body = body,
+                contentType = AuthenticatedHttp.JSON,
+                category = TrafficCategory.SYNC,
+            ),
+        )
+    }
+
+    /** `GET /v1/provisioning/{id}` (anonymous, single use): the envelope once the primary has parked it, else null. */
+    override suspend fun takeProvisioning(provisioningId: ByteArray): ByteArray? {
+        val request = HttpRequest.get(config.url(provisioningPath(provisioningId)), category = TrafficCategory.SYNC)
+        val response = clientSource().execute(request)
+        if (response.code == HTTP_NOT_FOUND) return null
+        if (!response.isSuccessful) throw ApiException(response.code, errorCode(response), null)
+        return b64(decode(response, Envelope.serializer()).envelope)
+    }
+
+    /** `POST /v1/devices/link` (anonymous): registers this device as a companion with the primary's link code. */
+    suspend fun linkWithCode(code: ByteArray, registration: DeviceRegistrationRequest, encryptedName: ByteArray?): RegisteredDevice {
+        val r = registration.wire()
+        val body = LinkDevice(
+            enc(code),
+            r.identityKey,
+            r.agreementKey,
+            r.agreementSignature,
+            r.authKey,
+            r.registrationId,
+            encryptedName?.let(::enc),
+        )
+        return anonymous("v1/devices/link", body, LinkDevice.serializer(), Registered.serializer()).toDevice()
+    }
+
+    private fun provisioningPath(id: ByteArray) = "v1/provisioning/" + Base64.getUrlEncoder().withoutPadding().encodeToString(id)
+
     private suspend fun <B, R> anonymous(path: String, body: B, bodySerializer: KSerializer<B>, replySerializer: KSerializer<R>): R {
         val request = HttpRequest(
             method = "POST",
@@ -284,6 +345,23 @@ class HttpAccountApi(
     )
 
     private fun Registered.toDevice() = RegisteredDevice(userId, deviceId)
+
+    @Serializable
+    private class LinkCode(val code: String)
+
+    @Serializable
+    private class Envelope(val envelope: String)
+
+    @Serializable
+    private class LinkDevice(
+        val code: String,
+        @SerialName("identity_key") val identityKey: String,
+        @SerialName("identity_agreement_key") val identityAgreementKey: String,
+        @SerialName("identity_agreement_signature") val identityAgreementSignature: String,
+        @SerialName("auth_key") val authKey: String,
+        @SerialName("registration_id") val registrationId: Int,
+        @SerialName("encrypted_name") val encryptedName: String? = null,
+    )
 
     @Serializable
     private class Empty
@@ -359,6 +437,7 @@ class HttpAccountApi(
         @SerialName("registration_id") val registrationId: Int,
         @SerialName("created_at") val createdAt: String = "",
         @SerialName("last_seen_at") val lastSeenAt: String = "",
+        @SerialName("encrypted_name") val encryptedName: String? = null,
     )
 
     @Serializable
@@ -398,6 +477,7 @@ class HttpAccountApi(
         private const val USERNAME_PATH = "v1/account/username"
         private val EMPTY_JSON = "{}".toByteArray()
         private const val MILLIS = 1_000L
+        private const val HTTP_NOT_FOUND = 404
 
         /** The gateway accepts standard or URL-safe base64, padded or not, and answers with standard base64. */
         private fun enc(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)

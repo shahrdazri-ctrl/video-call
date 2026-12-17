@@ -428,4 +428,21 @@
     <string name="settings_a11y_large_targets_summary">Amplía botones y filas de 48 dp a 56 dp</string>
     <string name="settings_a11y_system">Ajustes de accesibilidad de Android</string>
     <string name="settings_a11y_system_summary">TalkBack, tamaño de fuente, corrección de color</string>
+    <string name="linked_devices_title">Dispositivos vinculados</string>
+    <string name="linked_devices_section">Dispositivos</string>
+    <string name="linked_devices_link">Vincular un dispositivo</string>
+    <string name="linked_devices_link_footer">Escanea el código QR que muestra el nuevo teléfono, tableta u ordenador. Los mensajes siguen cifrados de extremo a extremo en todos los dispositivos.</string>
+    <string name="linked_devices_companion_footer">Los dispositivos nuevos se vinculan desde tu teléfono principal.</string>
+    <string name="linked_devices_this_device">Este dispositivo</string>
+    <string name="linked_devices_active_now">Activo ahora</string>
+    <string name="linked_devices_never_active">Aún sin actividad</string>
+    <string name="linked_devices_active_minutes">Activo hace %1$d min</string>
+    <string name="linked_devices_active_hours">Activo hace %1$d h</string>
+    <string name="linked_devices_active_on">Última actividad: %1$s</string>
+    <string name="linked_devices_linked">Vinculado el %1$s</string>
+    <string name="linked_devices_log_out">Cerrar sesión</string>
+    <string name="linked_devices_log_out_description">Cerrar sesión en %1$s</string>
+    <string name="linked_devices_empty">No hay otros dispositivos vinculados.</string>
+    <string name="linked_devices_loading">Comprobando tus dispositivos…</string>
+    <string name="linked_devices_offline">No se pudo conectar con el servidor. Se muestra la última lista conocida.</string>
 </resources>
