@@ -18,6 +18,7 @@ enum class HomeSample(val state: HomeUiState) {
     Empty(HomeSamples.empty),
     GroupsTab(HomeSamples.groupsTab),
     VaultLocked(HomeSamples.vaultLocked),
+    QuickPeek(HomeSamples.peeking),
 }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)

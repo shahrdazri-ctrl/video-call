@@ -1,7 +1,8 @@
 package com.aether.feature.home.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,9 +19,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,8 +42,15 @@ import com.aether.feature.home.model.LiveActivity
 import com.aether.feature.home.model.PreviewKind
 
 /** One chat row: avatar, title + time (with delivery tick), live activity / draft / preview, and unread badge. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ChatRow(row: ChatRowUi, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ChatRow(
+    row: ChatRowUi,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    customActions: List<CustomAccessibilityAction> = emptyList(),
+) {
     val colors = AetherTheme.colors
     val type = AetherTheme.typography
     val secondLine = secondLine(row)
@@ -51,15 +62,18 @@ fun ChatRow(row: ChatRowUi, onClick: () -> Unit, modifier: Modifier = Modifier) 
         if (row.mentions > 0) stringResource(R.string.home_mention) else null,
         if (row.muted) stringResource(R.string.home_muted) else null,
     ).joinToString(", ")
+    val peekLabel = stringResource(R.string.home_peek)
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = ROW_HEIGHT)
             .testTag(HomeTestTags.row(row.id))
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = peekLabel)
             .clearAndSetSemantics {
                 contentDescription = description
                 onClick { onClick(); true }
+                if (onLongClick != null) onLongClick(peekLabel) { onLongClick(); true }
+                if (customActions.isNotEmpty()) this.customActions = customActions
             }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -173,7 +187,7 @@ private fun activityText(activity: LiveActivity): String {
 }
 
 @Composable
-private fun kindLabel(kind: PreviewKind): String = stringResource(
+internal fun kindLabel(kind: PreviewKind): String = stringResource(
     when (kind) {
         PreviewKind.Text, PreviewKind.Other -> R.string.home_preview_other
         PreviewKind.Photo -> R.string.home_preview_photo

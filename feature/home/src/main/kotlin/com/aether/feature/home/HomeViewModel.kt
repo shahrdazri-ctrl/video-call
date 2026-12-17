@@ -3,13 +3,17 @@ package com.aether.feature.home
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aether.feature.home.data.ChatListActions
 import com.aether.feature.home.data.HomeData
 import com.aether.feature.home.data.HomeRepository
+import com.aether.feature.home.model.ChatSwipeAction
 import com.aether.feature.home.model.FolderEditorUi
 import com.aether.feature.home.model.FolderRule
 import com.aether.feature.home.model.FolderUi
 import com.aether.feature.home.model.HomeTab
 import com.aether.feature.home.model.HomeUiState
+import com.aether.feature.home.model.PeekMessageUi
+import com.aether.feature.home.model.PeekUi
 import com.aether.feature.home.model.VaultUi
 import com.aether.feature.home.vault.VaultAttempt
 import com.aether.feature.home.vault.VaultGateway
@@ -24,12 +28,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * Phase 085/086 — the Home hub: pinned section, chat list and story strip observed from Room, filtered by the
+ * Phase 085–087 — the Home hub: pinned section, chat list and story strip observed from Room, filtered by the
  * selected smart tab, custom folder or the PIN-gated Vault. The selected tab survives process death; an open vault
  * never does (it is locked when the tab is left, the app stops, or this ViewModel is cleared).
  */
@@ -37,6 +42,7 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val repository: HomeRepository,
+    private val chatActions: ChatListActions,
     private val vault: VaultGateway,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
@@ -46,12 +52,22 @@ class HomeViewModel @Inject constructor(
     private val vaultUi = MutableStateFlow<VaultUi>(VaultUi.Locked())
     private val vaultFolder = MutableStateFlow<String?>(null)
     private val editor = MutableStateFlow<FolderEditorUi?>(null)
+    private val peekId = MutableStateFlow<String?>(null)
+    private val peekMessages = peekId.flatMapLatest { id ->
+        id?.let { chatActions.peek(it).map { list -> id to list } } ?: flowOf(null)
+    }
 
     private val content = combine(tab, vaultFolder) { t, folder -> t to folder.takeIf { t == HomeTab.Vault } }
         .flatMapLatest { (t, folder) -> repository.observeHome(t, folder).map { t to it } }
 
-    val state: StateFlow<HomeUiState> = combine(content, repository.observeFolders(), vaultUi, editor) { (t, data), folders, v, e ->
-        data.toUi(t, folders, v, e)
+    val state: StateFlow<HomeUiState> = combine(
+        content,
+        repository.observeFolders(),
+        vaultUi,
+        editor,
+        peekMessages,
+    ) { (t, data), folders, v, e, peek ->
+        data.toUi(t, folders, v, e).withPeek(peek)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), HomeUiState())
 
     init {
@@ -145,6 +161,20 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { repository.deleteFolder(id) }
     }
 
+    /** Swipe detent or accessibility action on a row. */
+    fun swipe(chatId: String, action: ChatSwipeAction) {
+        viewModelScope.launch { chatActions.apply(chatId, action) }
+    }
+
+    /** Long-press Quick-Peek. Nothing here marks the chat read, so no read receipt can leave the device. */
+    fun peek(chatId: String) {
+        peekId.value = chatId
+    }
+
+    fun closePeek() {
+        peekId.value = null
+    }
+
     override fun onCleared() {
         vault.lock()
     }
@@ -166,6 +196,12 @@ class HomeViewModel @Inject constructor(
             vault = v,
             editor = e,
         )
+    }
+
+    private fun HomeUiState.withPeek(peek: Pair<String, List<PeekMessageUi>>?): HomeUiState {
+        val (id, messages) = peek ?: return this
+        val row = (pinned + chats).firstOrNull { it.id == id } ?: return this
+        return copy(peek = PeekUi(id, row.title, row.avatar, messages.toImmutableList()))
     }
 
     private companion object {

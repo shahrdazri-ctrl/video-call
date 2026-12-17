@@ -74,4 +74,16 @@
     <string name="home_vault_wrong_pin">That PIN did not open the vault.</string>
     <string name="home_vault_retry">Too many attempts. Try again in %1$d s.</string>
     <string name="home_vault_empty">The vault is empty.</string>
+    <string name="home_action_mark_read">Mark as read</string>
+    <string name="home_action_mark_unread">Mark as unread</string>
+    <string name="home_action_pin">Pin</string>
+    <string name="home_action_unpin">Unpin</string>
+    <string name="home_action_mute">Mute</string>
+    <string name="home_action_unmute">Unmute</string>
+    <string name="home_action_archive">Archive</string>
+    <string name="home_action_unarchive">Unarchive</string>
+    <string name="home_peek">Quick peek</string>
+    <string name="home_peek_open">Open chat</string>
+    <string name="home_peek_close">Close preview</string>
+    <string name="home_peek_private">Peeking does not send read receipts.</string>
 </resources>

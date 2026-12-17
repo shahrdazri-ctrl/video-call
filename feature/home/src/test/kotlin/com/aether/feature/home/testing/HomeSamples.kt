@@ -13,6 +13,8 @@ import com.aether.feature.home.model.FolderUi
 import com.aether.feature.home.model.HomeTab
 import com.aether.feature.home.model.HomeUiState
 import com.aether.feature.home.model.LiveActivity
+import com.aether.feature.home.model.PeekMessageUi
+import com.aether.feature.home.model.PeekUi
 import com.aether.feature.home.model.PreviewKind
 import com.aether.feature.home.model.StoryChipUi
 import com.aether.feature.home.model.VaultUi
@@ -131,6 +133,20 @@ object HomeSamples {
         editor = FolderEditorUi("f-work", "Work", "💼", persistentListOf(FolderRule.Groups), persistentListOf(FolderRule.Muted)),
     )
 
+    val peeking = populated.copy(
+        peek = PeekUi(
+            "c-ada",
+            "Ada Lovelace",
+            ada.avatar,
+            persistentListOf(
+                PeekMessageUi("p1", "Ada", "Are you around later?", PreviewKind.Text, "18:30", outgoing = false),
+                PeekMessageUi("p2", null, "After six", PreviewKind.Text, "18:31", outgoing = true),
+                PeekMessageUi("p3", "Ada", null, PreviewKind.Photo, "18:40", outgoing = false),
+                PeekMessageUi("p4", "Ada", "Tea at five tomorrow then?", PreviewKind.Text, "18:42", outgoing = false),
+            ),
+        ),
+    )
+
     fun events(log: MutableList<String>) = HomeEvents(
         onSelectTab = { log += "tab:${it.key}" },
         onNewFolder = { log += "new" },
@@ -141,6 +157,9 @@ object HomeSamples {
         onDismissEditor = { log += "dismiss" },
         onVaultPin = { log += "pin:$it" },
         onLockVault = { log += "lock" },
+        onSwipe = { id, action -> log += "swipe:$id:$action" },
+        onPeek = { log += "peek:$it" },
+        onClosePeek = { log += "close-peek" },
     )
 
     fun actions(log: MutableList<String> = mutableListOf()) = HomeActions(

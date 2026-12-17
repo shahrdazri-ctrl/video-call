@@ -49,9 +49,13 @@ import com.aether.core.designsystem.glass.AetherGlassSurface
 import com.aether.core.designsystem.glass.LocalAetherHazeState
 import com.aether.core.designsystem.glass.aetherGlassSource
 import com.aether.core.designsystem.glass.rememberAetherGlassState
+import com.aether.core.designsystem.haptics.AetherHaptics
+import com.aether.core.designsystem.haptics.HapticEvent
+import com.aether.core.designsystem.haptics.rememberAetherHaptics
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.feature.home.R
 import com.aether.feature.home.model.ChatRowUi
+import com.aether.feature.home.model.ChatSwipeAction
 import com.aether.feature.home.model.FolderEditorUi
 import com.aether.feature.home.model.FolderRule
 import com.aether.feature.home.model.HomeTab
@@ -72,6 +76,12 @@ object HomeTestTags {
     const val ARCHIVED = "home-archived"
     const val EMPTY = "home-empty"
     const val TABS = "home-tabs"
+    const val PEEK = "home-peek"
+    const val PEEK_SCRIM = "home-peek-scrim"
+    const val PEEK_OPEN = "home-peek-open"
+    const val PEEK_CLOSE = "home-peek-close"
+    fun peekMessage(id: String) = "home-peek-message-$id"
+    fun swipe(id: String) = "home-swipe-$id"
     const val NEW_FOLDER = "home-new-folder"
     const val FOLDER_EDITOR = "home-folder-editor"
     const val FOLDER_NAME = "home-folder-name"
@@ -113,6 +123,9 @@ class HomeEvents(
     val onDismissEditor: () -> Unit = {},
     val onVaultPin: (String) -> Unit = {},
     val onLockVault: () -> Unit = {},
+    val onSwipe: (String, ChatSwipeAction) -> Unit = { _, _ -> },
+    val onPeek: (String) -> Unit = {},
+    val onClosePeek: () -> Unit = {},
 )
 
 /**
@@ -140,6 +153,7 @@ fun HomeScreen(
     }
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     val pills = pillsHeight()
+    val haptics = rememberAetherHaptics()
     CompositionLocalProvider(LocalAetherHazeState provides haze) {
         Box(modifier.fillMaxSize().background(colors.canvas).testTag(HomeTestTags.ROOT)) {
             LazyColumn(
@@ -163,10 +177,10 @@ fun HomeScreen(
                     item(key = "pinned-header") {
                         SectionHeader(stringResource(R.string.home_pinned), Modifier.testTag(HomeTestTags.PINNED_HEADER))
                     }
-                    rows(state.pinned, actions)
+                    rows(state.pinned, actions, events, haptics)
                     item(key = "all-header") { SectionHeader(stringResource(R.string.home_all_chats)) }
                 }
-                rows(state.chats, actions)
+                rows(state.chats, actions, events, haptics)
                 if (state.archivedCount > 0) {
                     item(key = "archived") {
                         Text(
@@ -193,11 +207,36 @@ fun HomeScreen(
         }
     }
     state.editor?.let { FolderEditor(it, events) }
+    state.peek?.let { peek ->
+        QuickPeek(
+            peek,
+            onOpen = {
+                events.onClosePeek()
+                actions.onOpenChat(peek.chatId)
+            },
+            onDismiss = events.onClosePeek,
+        )
+    }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.rows(rows: List<ChatRowUi>, actions: HomeActions) {
+private fun androidx.compose.foundation.lazy.LazyListScope.rows(
+    rows: List<ChatRowUi>,
+    actions: HomeActions,
+    events: HomeEvents,
+    haptics: AetherHaptics,
+) {
     items(rows, key = { it.id }, contentType = { "chat" }) { row ->
-        ChatRow(row, onClick = { actions.onOpenChat(row.id) }, modifier = Modifier.animateItem())
+        SwipeableChatRow(
+            row,
+            onClick = { actions.onOpenChat(row.id) },
+            onLongClick = {
+                haptics.perform(HapticEvent.SwipeReplyThreshold)
+                events.onPeek(row.id)
+            },
+            onAction = { events.onSwipe(row.id, it) },
+            haptics = haptics,
+            modifier = Modifier.animateItem(),
+        )
     }
 }
 

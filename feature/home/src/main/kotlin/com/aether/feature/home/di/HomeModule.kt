@@ -1,8 +1,12 @@
 package com.aether.feature.home.di
 
+import com.aether.core.sync.chat.ChatRepository
 import com.aether.core.sync.chat.PresenceRepository
 import com.aether.feature.home.data.ChatActivitySource
+import com.aether.feature.home.data.ChatListActions
 import com.aether.feature.home.data.HomeRepository
+import com.aether.feature.home.data.ReadMarker
+import com.aether.feature.home.data.RoomChatListActions
 import com.aether.feature.home.data.RoomHomeRepository
 import com.aether.feature.home.vault.ManagedVaultGateway
 import com.aether.feature.home.vault.VaultGateway
@@ -19,6 +23,9 @@ abstract class HomeModule {
     abstract fun bindHomeRepository(impl: RoomHomeRepository): HomeRepository
 
     @Binds
+    abstract fun bindChatListActions(impl: RoomChatListActions): ChatListActions
+
+    @Binds
     abstract fun bindVaultGateway(impl: ManagedVaultGateway): VaultGateway
 }
 
@@ -27,4 +34,7 @@ abstract class HomeModule {
 object HomeActivityModule {
     @Provides
     fun provideChatActivitySource(presence: PresenceRepository): ChatActivitySource = ChatActivitySource(presence::observeActivities)
+
+    @Provides
+    fun provideReadMarker(chats: ChatRepository): ReadMarker = ReadMarker(chats::markRead)
 }

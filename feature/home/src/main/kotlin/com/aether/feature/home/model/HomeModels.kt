@@ -70,6 +70,7 @@ data class HomeUiState(
     val folders: ImmutableList<FolderUi> = persistentListOf(),
     val vault: VaultUi = VaultUi.Locked(),
     val editor: FolderEditorUi? = null,
+    val peek: PeekUi? = null,
 ) {
     val isEmpty: Boolean get() = !loading && pinned.isEmpty() && chats.isEmpty()
 
@@ -178,3 +179,44 @@ sealed interface VaultUi {
 
     data object Unlocked : VaultUi
 }
+
+/** Row swipe actions (Phase 087); each toggles, so the same detent undoes itself. */
+enum class ChatSwipeAction { ToggleRead, TogglePin, ToggleMute, ToggleArchive }
+
+/**
+ * Swipe detents: towards the end edge the first detent toggles read state and the second pins; towards the start
+ * edge the first mutes and the second archives. [offset] is positive towards the end edge.
+ */
+object SwipeDetents {
+    const val COUNT = 2
+
+    /** How many detents the drag has crossed, signed by direction (−2…2). */
+    fun level(offset: Float, detent: Float): Int {
+        if (detent <= 0f) return 0
+        val crossed = (kotlin.math.abs(offset) / detent).toInt().coerceAtMost(COUNT)
+        return if (offset < 0) -crossed else crossed
+    }
+
+    fun actionAt(level: Int): ChatSwipeAction? = when (level) {
+        1 -> ChatSwipeAction.ToggleRead
+        2 -> ChatSwipeAction.TogglePin
+        -1 -> ChatSwipeAction.ToggleMute
+        -2 -> ChatSwipeAction.ToggleArchive
+        else -> null
+    }
+}
+
+/** One message in the Quick-Peek preview. */
+@Immutable
+data class PeekMessageUi(
+    val id: String,
+    val sender: String?,
+    val text: String?,
+    val kind: PreviewKind,
+    val time: String,
+    val outgoing: Boolean,
+)
+
+/** Long-press Quick-Peek: the last messages of a chat, read without sending read receipts. */
+@Immutable
+data class PeekUi(val chatId: String, val title: String, val avatar: AvatarUiModel, val messages: ImmutableList<PeekMessageUi>)
