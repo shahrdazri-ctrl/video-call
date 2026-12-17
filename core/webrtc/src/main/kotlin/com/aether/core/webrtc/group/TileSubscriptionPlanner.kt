@@ -1,0 +1,70 @@
+package com.aether.core.webrtc.group
+
+import com.aether.core.webrtc.net.CallNetworkProfile
+
+/** A remote video publication in the room. */
+data class VideoPublicationRef(val participantId: String, val trackSid: String, val screenShare: Boolean)
+
+/** A tile currently on screen, in UI priority order (spotlight/pinned first). Size in physical pixels. */
+data class TileViewport(val participantId: String, val widthPx: Int, val heightPx: Int, val screenShare: Boolean = false)
+
+enum class TileQuality { LOW, MEDIUM, HIGH }
+
+data class TileSubscription(val subscribed: Boolean, val quality: TileQuality, val widthPx: Int, val heightPx: Int)
+
+/**
+ * Selective subscription for large rooms (Phase 153): only tiles that are on screen are subscribed, at the simulcast
+ * layer that matches their size, within a per-network budget; everything else is unsubscribed so the SFU stops
+ * forwarding it (and, with dynacast, publishers stop encoding layers nobody watches). Audio is always subscribed.
+ */
+object TileSubscriptionPlanner {
+    private const val LOW_MAX_HEIGHT = 240
+    private const val MEDIUM_MAX_HEIGHT = 540
+
+    fun videoBudget(profile: CallNetworkProfile, audioOnlySaver: Boolean): Int = when {
+        audioOnlySaver -> 0
+        else -> when (profile) {
+            CallNetworkProfile.OFFLINE, CallNetworkProfile.SURVIVAL_2G -> 0
+            CallNetworkProfile.CONSTRAINED_3G -> 4
+            CallNetworkProfile.STANDARD_4G -> 9
+            CallNetworkProfile.UNLIMITED_WIFI -> 16
+        }
+    }
+
+    fun qualityFor(heightPx: Int, screenShare: Boolean, profile: CallNetworkProfile): TileQuality {
+        val bySize = when {
+            screenShare -> TileQuality.HIGH
+            heightPx <= LOW_MAX_HEIGHT -> TileQuality.LOW
+            heightPx <= MEDIUM_MAX_HEIGHT -> TileQuality.MEDIUM
+            else -> TileQuality.HIGH
+        }
+        val cap = if (profile == CallNetworkProfile.CONSTRAINED_3G) TileQuality.LOW else TileQuality.HIGH
+        return minOf(bySize, cap)
+    }
+
+    /** Plan keyed by track sid; publications without an entry in the result do not exist any more. */
+    fun plan(
+        publications: List<VideoPublicationRef>,
+        visible: List<TileViewport>,
+        profile: CallNetworkProfile,
+        audioOnlySaver: Boolean = false,
+    ): Map<String, TileSubscription> {
+        var budget = videoBudget(profile, audioOnlySaver)
+        val result = LinkedHashMap<String, TileSubscription>()
+        // Screen shares outrank camera tiles: they are what everybody is looking at.
+        val ordered = visible.sortedByDescending { it.screenShare }
+        for (tile in ordered) {
+            val pub = publications.firstOrNull {
+                it.participantId == tile.participantId && it.screenShare == tile.screenShare && it.trackSid !in result
+            } ?: continue
+            if (budget <= 0) break
+            budget--
+            val quality = qualityFor(tile.heightPx, tile.screenShare, profile)
+            result[pub.trackSid] = TileSubscription(true, quality, tile.widthPx, tile.heightPx)
+        }
+        publications.forEach { pub ->
+            if (pub.trackSid !in result) result[pub.trackSid] = TileSubscription(false, TileQuality.LOW, 0, 0)
+        }
+        return result
+    }
+}

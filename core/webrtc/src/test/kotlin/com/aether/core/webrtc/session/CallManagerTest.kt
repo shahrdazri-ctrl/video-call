@@ -1,0 +1,255 @@
+package com.aether.core.webrtc.session
+
+import android.content.Intent
+import com.aether.core.common.id.UlidGenerator
+import com.aether.core.common.time.FakeClock
+import com.aether.core.proto.wire.CallSignal
+import com.aether.core.proto.wire.callSignal
+import com.aether.core.proto.wire.turnCredentials
+import com.aether.core.webrtc.audio.AudioRoute
+import com.aether.core.webrtc.ice.IceLinkState
+import com.aether.core.webrtc.ice.TurnCredentialProvider
+import com.aether.core.webrtc.notification.CallNotificationKind
+import com.aether.core.webrtc.notification.CallNotificationModel
+import com.aether.core.webrtc.screenshare.ScreenShareRequest
+import com.aether.core.webrtc.telecom.TelecomAudioEndpoint
+import com.aether.core.webrtc.telecom.TelecomCallInfo
+import com.aether.core.webrtc.testing.FakeAudioRouting
+import com.aether.core.webrtc.testing.FakeIdentity
+import com.aether.core.webrtc.testing.FakeKeyDistributor
+import com.aether.core.webrtc.testing.FakeNetworkSignals
+import com.aether.core.webrtc.testing.FakePeerSessionFactory
+import com.aether.core.webrtc.testing.FakeSignalingTransport
+import com.google.protobuf.ByteString
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestResult
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CallManagerTest {
+    private val peerId = ByteArray(16) { 2 }
+    private val clock = FakeClock()
+    private val transport = FakeSignalingTransport { signal ->
+        if (signal.hasTurnRequest()) {
+            deliver(
+                callSignal {
+                    callId = signal.callId
+                    turnCredentials = turnCredentials {
+                        username = "1700003600:me"
+                        password = "pw"
+                        ttlS = 3600
+                        uris += "turn:t.example:3478"
+                    }
+                },
+            )
+        }
+    }
+    private val factory = FakePeerSessionFactory()
+    private val system = FakeSystem()
+    private val ended = mutableListOf<EndedCall>()
+
+    class FakeSystem : CallSystemIntegration {
+        val log = mutableListOf<String>()
+        val notifications = mutableListOf<CallNotificationModel>()
+        var telecomAvailable = true
+        override fun reportIncoming(info: TelecomCallInfo): Boolean = telecomAvailable.also { log += "reportIncoming" }
+        override fun placeOutgoing(info: TelecomCallInfo): Boolean = telecomAvailable.also { log += "placeOutgoing" }
+        override fun markActive(callId: String) {
+            log += "active"
+        }
+        override fun markVideo(callId: String, video: Boolean) {
+            log += "video=$video"
+        }
+        override fun markDisconnected(callId: String, reason: CallEndReason) {
+            log += "disconnected:$reason"
+        }
+        override fun showNotification(model: CallNotificationModel) {
+            notifications += model
+        }
+        override fun clearNotification() {
+            log += "clearNotification"
+        }
+        override fun startRinging() {
+            log += "ring"
+        }
+        override fun stopRinging() {
+            log += "stopRing"
+        }
+        var projectionReady = true
+        override suspend fun awaitScreenCaptureForeground(): Boolean = projectionReady.also { log += "awaitProjection" }
+    }
+
+    private fun TestScope.manager(): CallManager = CallManager(
+        CallManagerDeps(
+            transport = transport,
+            peerSessionFactory = factory,
+            turn = TurnCredentialProvider(transport, clock),
+            network = FakeNetworkSignals(),
+            keyDistributor = FakeKeyDistributor(),
+            audioRouting = FakeAudioRouting(),
+            identity = FakeIdentity(),
+            peerResolver = { "Alex" },
+            system = system,
+            clock = clock,
+            ids = UlidGenerator(clock),
+            dispatcher = StandardTestDispatcher(testScheduler),
+            listeners = setOf(CallLifecycleListener { ended += it }),
+        ),
+        registry = null,
+    ).also { it.start() }
+
+    private fun managerTest(body: suspend TestScope.(CallManager) -> Unit): TestResult = runTest {
+        val m = manager()
+        runCurrent()
+        try {
+            body(m)
+        } finally {
+            m.activeCall.value?.fail()
+            runCurrent()
+        }
+    }
+
+    private fun incoming(callId: ByteArray, build: CallSignal.Builder.() -> Unit): CallSignal = CallSignal.newBuilder()
+        .setCallId(ByteString.copyFrom(callId))
+        .setFromUser(ByteString.copyFrom(peerId))
+        .setFromDevice(4)
+        .apply(build)
+        .build()
+
+    private fun offer(callId: ByteArray, video: Boolean = false) =
+        incoming(callId) { setOffer(CallSignal.SdpOffer.newBuilder().setSdp("remote-offer").setVideo(video)) }
+
+    @Test
+    fun `incoming offer rings, answers, connects and is logged when hung up`() = managerTest { m ->
+        val callId = ByteArray(16) { 7 }
+        transport.deliver(offer(callId))
+        runCurrent()
+        val call = requireNotNull(m.activeCall.value)
+        assertEquals(CallPhase.RINGING_LOCAL, m.callState.value?.phase)
+        assertTrue("reportIncoming" in system.log)
+        assertFalse("ring" in system.log, "Telecom drives the incoming UI via onShowIncomingCallUi")
+
+        m.onShowIncomingCallUi(call.callIdHex)
+        assertTrue("ring" in system.log)
+        assertEquals(CallNotificationKind.INCOMING, system.notifications.last().kind)
+
+        m.onAnswer(call.callIdHex, withVideo = false)
+        runCurrent()
+        assertTrue("stopRing" in system.log)
+        assertTrue(factory.last.config.iceServers.isNotEmpty(), "TURN credentials fetched over signaling")
+        factory.last.events.tryEmit(PeerEvent.IceState(IceLinkState.CONNECTED))
+        runCurrent()
+        assertTrue("active" in system.log)
+        assertEquals(CallNotificationKind.ONGOING, system.notifications.last().kind)
+
+        m.onMuteRequested(call.callIdHex, true)
+        runCurrent()
+        assertEquals(true, m.callState.value?.micMuted)
+
+        transport.deliver(incoming(callId) { setHangup(CallSignal.HangupDetail.newBuilder()) })
+        runCurrent()
+        assertNull(m.activeCall.value)
+        assertNull(m.callState.value)
+        assertTrue("disconnected:HANGUP_REMOTE" in system.log)
+        assertTrue("clearNotification" in system.log)
+        val log = ended.single()
+        assertEquals(CallDirectionKind.INCOMING, log.direction)
+        assertEquals(CallEndReason.HANGUP_REMOTE, log.reason)
+        assertNotNull(log.connectedAtMillis)
+    }
+
+    @Test
+    fun `without telecom the manager rings itself`() = managerTest { _ ->
+        system.telecomAvailable = false
+        transport.deliver(offer(ByteArray(16) { 8 }))
+        runCurrent()
+        assertTrue("ring" in system.log)
+    }
+
+    @Test
+    fun `second caller gets BUSY and a missed-call log entry`() = managerTest { m ->
+        val first = ByteArray(16) { 7 }
+        val second = ByteArray(16) { 9 }
+        transport.deliver(offer(first))
+        runCurrent()
+        transport.deliver(offer(second))
+        runCurrent()
+        val busy = transport.sent.last()
+        assertEquals(CallSignal.HangupDetail.Reason.BUSY, busy.hangup.reason)
+        assertTrue(busy.callId.toByteArray().contentEquals(second))
+        assertEquals(4, busy.toDevice)
+        assertEquals(CallEndReason.MISSED, ended.single().reason)
+        assertTrue(m.activeCall.value!!.callId.contentEquals(first), "the first call keeps ringing")
+    }
+
+    @Test
+    fun `outgoing call places through telecom and notification actions hang up`() = managerTest { m ->
+        m.startCall(peerId, video = true)
+        runCurrent()
+        val call = requireNotNull(m.activeCall.value)
+        assertTrue("placeOutgoing" in system.log)
+        assertEquals(CallNotificationKind.OUTGOING, system.notifications.first().kind)
+        val sentOffer = transport.sent.last { it.hasOffer() }
+        assertTrue(sentOffer.offer.video)
+
+        m.startCall(peerId, video = false)
+        runCurrent()
+        assertTrue(m.activeCall.value === call, "only one call at a time")
+
+        m.hangUp(call.callIdHex)
+        runCurrent()
+        assertEquals(CallEndReason.CANCELLED, ended.single().reason)
+        assertNull(m.activeCall.value)
+    }
+
+    @Test
+    fun `telecom routes audio endpoints and ignores unknown call ids`() = managerTest { m ->
+        transport.deliver(offer(ByteArray(16) { 7 }))
+        runCurrent()
+        val call = m.activeCall.value!!
+        m.onAnswer(call.callIdHex, withVideo = false)
+        runCurrent()
+        m.onAudioEndpoint(call.callIdHex, TelecomAudioEndpoint.SPEAKER)
+        runCurrent()
+        assertEquals(AudioRoute.SPEAKER, m.callState.value?.audioRoute)
+        m.onDisconnect("ffff")
+        runCurrent()
+        assertNotNull(m.activeCall.value)
+        assertTrue(ended.isEmpty())
+    }
+
+    @Test
+    fun `screen share waits for the mediaProjection service type`() = managerTest { m ->
+        m.startCall(peerId, video = true)
+        runCurrent()
+        val call = m.activeCall.value!!
+        transport.deliver(incoming(call.callId) { setAnswer(CallSignal.SdpAnswer.newBuilder().setSdp("a")) })
+        runCurrent()
+        factory.last.events.tryEmit(PeerEvent.IceState(IceLinkState.CONNECTED))
+        runCurrent()
+
+        system.projectionReady = false
+        m.startScreenShare(ScreenShareRequest(Intent(), withSystemAudio = false))
+        runCurrent()
+        assertFalse(factory.last.sharing)
+        assertFalse(system.notifications.last().screenSharing, "service reverted to call types")
+
+        system.projectionReady = true
+        m.startScreenShare(ScreenShareRequest(Intent(), withSystemAudio = false))
+        runCurrent()
+        assertTrue(factory.last.sharing)
+        assertTrue(system.notifications.last().screenSharing)
+        m.stopScreenShare()
+        runCurrent()
+        assertFalse(system.notifications.last().screenSharing)
+    }
+}

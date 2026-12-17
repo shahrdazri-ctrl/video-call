@@ -1,0 +1,94 @@
+package com.aether.core.webrtc.session
+
+import android.telecom.DisconnectCause
+import com.aether.core.webrtc.notification.CallForegroundController
+import com.aether.core.webrtc.notification.CallNotificationModel
+import com.aether.core.webrtc.notification.CallRinger
+import com.aether.core.webrtc.telecom.PhoneAccountRegistrar
+import com.aether.core.webrtc.telecom.TelecomCallInfo
+import com.aether.core.webrtc.telecom.TelecomCallPlacer
+import com.aether.core.webrtc.telecom.TelecomCallRegistry
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** OS-facing side effects of the call manager (Telecom, notification/FGS, ringer); faked in tests. */
+interface CallSystemIntegration {
+    fun reportIncoming(info: TelecomCallInfo): Boolean
+    fun placeOutgoing(info: TelecomCallInfo): Boolean
+    fun markActive(callId: String)
+    fun markVideo(callId: String, video: Boolean)
+    fun markDisconnected(callId: String, reason: CallEndReason)
+    fun showNotification(model: CallNotificationModel)
+    fun clearNotification()
+    fun startRinging()
+    fun stopRinging()
+
+    /** Phase 155: waits until the call service may hold a MediaProjection (foreground type mediaProjection). */
+    suspend fun awaitScreenCaptureForeground(): Boolean
+}
+
+/** Ending a call ends everything else that represents it on the device; called when a call log entry is due. */
+fun interface CallLifecycleListener {
+    fun onCallEnded(call: EndedCall)
+}
+
+/** Snapshot of a finished call handed to [CallLifecycleListener]s (history, analytics). */
+data class EndedCall(
+    val callId: String,
+    val peer: CallPeer,
+    val direction: CallDirectionKind,
+    val video: Boolean,
+    val reason: CallEndReason,
+    val startedAtMillis: Long,
+    val connectedAtMillis: Long?,
+    val endedAtMillis: Long,
+    val quality: CallQualitySummary,
+)
+
+@Singleton
+class AndroidCallSystemIntegration @Inject constructor(
+    private val placer: TelecomCallPlacer,
+    private val registry: TelecomCallRegistry,
+    private val registrar: PhoneAccountRegistrar,
+    private val foreground: CallForegroundController,
+    private val ringer: CallRinger,
+) : CallSystemIntegration {
+    override fun reportIncoming(info: TelecomCallInfo): Boolean = registrar.ensureRegistered(LABEL) && placer.reportIncoming(info)
+
+    override fun placeOutgoing(info: TelecomCallInfo): Boolean = registrar.ensureRegistered(LABEL) && placer.placeOutgoing(info)
+
+    override fun markActive(callId: String) {
+        registry.connection(callId)?.markActive()
+    }
+
+    override fun markVideo(callId: String, video: Boolean) {
+        registry.connection(callId)?.setVideo(video)
+    }
+
+    override fun markDisconnected(callId: String, reason: CallEndReason) {
+        val cause = when (reason) {
+            CallEndReason.HANGUP_LOCAL, CallEndReason.CANCELLED -> DisconnectCause.LOCAL
+            CallEndReason.HANGUP_REMOTE -> DisconnectCause.REMOTE
+            CallEndReason.DECLINED -> DisconnectCause.REJECTED
+            CallEndReason.BUSY -> DisconnectCause.BUSY
+            CallEndReason.MISSED, CallEndReason.NO_ANSWER -> DisconnectCause.MISSED
+            CallEndReason.ANSWERED_ELSEWHERE -> DisconnectCause.ANSWERED_ELSEWHERE
+            CallEndReason.FAILED -> DisconnectCause.ERROR
+        }
+        registry.connection(callId)?.markDisconnected(cause)
+    }
+
+    override fun showNotification(model: CallNotificationModel) = foreground.show(model)
+
+    override fun clearNotification() = foreground.stop()
+
+    override fun startRinging() = ringer.start()
+
+    override fun stopRinging() = ringer.stop()
+
+    override suspend fun awaitScreenCaptureForeground(): Boolean = foreground.awaitMediaProjectionType()
+
+    private companion object {
+        const val LABEL = "Aether"
+    }
+}

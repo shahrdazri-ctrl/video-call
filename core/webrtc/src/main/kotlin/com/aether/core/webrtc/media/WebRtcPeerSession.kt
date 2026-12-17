@@ -1,0 +1,453 @@
+package com.aether.core.webrtc.media
+
+import android.content.Context
+import android.media.projection.MediaProjection
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.webrtc.audio.ns.NoiseSuppressionController
+import com.aether.core.webrtc.e2ee.AetherFrameKeyProvider
+import com.aether.core.webrtc.e2ee.PeerFrameCryptors
+import com.aether.core.webrtc.engine.AudioProcessingConfig
+import com.aether.core.webrtc.engine.PeerConnectionFactoryProvider
+import com.aether.core.webrtc.ice.IceCandidateSpec
+import com.aether.core.webrtc.ice.IceLinkState
+import com.aether.core.webrtc.ice.RtcConfigurationFactory
+import com.aether.core.webrtc.net.CallNetworkProfile
+import com.aether.core.webrtc.screenshare.ScreenCaptureGeometry
+import com.aether.core.webrtc.screenshare.ScreenShareRequest
+import com.aether.core.webrtc.sdp.AudioEncodingPlan
+import com.aether.core.webrtc.sdp.OpusParameters
+import com.aether.core.webrtc.sdp.OpusProfiles
+import com.aether.core.webrtc.sdp.SdpInspector
+import com.aether.core.webrtc.sdp.SdpMunger
+import com.aether.core.webrtc.sdp.applyAudioPlan
+import com.aether.core.webrtc.session.CallVideoTracks
+import com.aether.core.webrtc.session.PeerEvent
+import com.aether.core.webrtc.session.PeerSession
+import com.aether.core.webrtc.session.PeerSessionConfig
+import com.aether.core.webrtc.session.PeerSessionFactory
+import com.aether.core.webrtc.stats.CallStatsSample
+import com.aether.core.webrtc.stats.RtcStatsParser
+import com.aether.core.webrtc.stats.toEntries
+import com.aether.core.webrtc.video.VideoCodecKind
+import com.aether.core.webrtc.video.VideoContentKind
+import com.aether.core.webrtc.video.VideoLayerPlanner
+import com.aether.core.webrtc.video.applyVideoPlan
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.nio.ByteBuffer
+import javax.inject.Inject
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import livekit.org.webrtc.AudioSource
+import livekit.org.webrtc.AudioTrack
+import livekit.org.webrtc.Camera2Enumerator
+import livekit.org.webrtc.CameraVideoCapturer
+import livekit.org.webrtc.DataChannel
+import livekit.org.webrtc.IceCandidate
+import livekit.org.webrtc.MediaConstraints
+import livekit.org.webrtc.MediaStream
+import livekit.org.webrtc.MediaStreamTrack
+import livekit.org.webrtc.PeerConnection
+import livekit.org.webrtc.RtpReceiver
+import livekit.org.webrtc.RtpTransceiver
+import livekit.org.webrtc.ScreenCapturerAndroid
+import livekit.org.webrtc.SdpObserver
+import livekit.org.webrtc.SessionDescription
+import livekit.org.webrtc.SurfaceTextureHelper
+import livekit.org.webrtc.VideoSource
+import livekit.org.webrtc.VideoTrack
+
+/** Native [PeerSession] on the LiveKit-bundled libwebrtc (Phases 141–150). */
+class WebRtcPeerSession(
+    private val context: Context,
+    private val provider: PeerConnectionFactoryProvider,
+    private val config: PeerSessionConfig,
+    apm: AudioProcessingConfig,
+    private val munger: SdpMunger = SdpMunger(),
+) : PeerSession {
+    private val _events = MutableSharedFlow<PeerEvent>(extraBufferCapacity = EVENT_BUFFER)
+    override val events: Flow<PeerEvent> = _events.asSharedFlow()
+    private val _videoTracks = MutableStateFlow(CallVideoTracks())
+    override val videoTracks: StateFlow<CallVideoTracks> = _videoTracks.asStateFlow()
+
+    private val factory = provider.factory
+    private var profile = config.profile
+    private var opus: OpusParameters = OpusProfiles.forProfile(profile)
+    private val pendingCandidates = ArrayList<IceCandidate>()
+    private var remoteDescriptionSet = false
+
+    private val keyProvider = AetherFrameKeyProvider(config.keyRing)
+    private val cryptors = PeerFrameCryptors(factory, keyProvider)
+
+    private val pc: PeerConnection = factory.createPeerConnection(
+        RtcConfigurationFactory.create(config.iceServers, profile, config.relayOnly),
+        Observer(),
+    ) ?: error("PeerConnection creation failed")
+
+    private val audioSource: AudioSource = provider.createAudioSource(apm)
+    private val audioTrack: AudioTrack = factory.createAudioTrack(AUDIO_TRACK_ID, audioSource)
+    private val audioTransceiver: RtpTransceiver = pc.addTransceiver(
+        audioTrack,
+        RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV, listOf(STREAM_ID)),
+    )
+    private var videoTransceiver: RtpTransceiver? = null
+    private var camera: CameraVideoCapturer? = null
+    private var surfaceHelper: SurfaceTextureHelper? = null
+    private var videoSource: VideoSource? = null
+    private var localVideo: VideoTrack? = null
+    private var videoSendAllowed = true
+    private var screen: ScreenCapturerAndroid? = null
+    private var screenHelper: SurfaceTextureHelper? = null
+    private var screenSource: VideoSource? = null
+    private var screenTrack: VideoTrack? = null
+
+    private val dataChannel: DataChannel = pc.createDataChannel(
+        DATA_LABEL,
+        DataChannel.Init().apply {
+            negotiated = true
+            id = DATA_CHANNEL_ID
+            ordered = true
+        },
+    )
+
+    init {
+        cryptors.encryptSender(audioTransceiver.sender, config.localParticipantId, localKeyIndex())
+        config.keyRing.addListener { key -> if (key.participantId == config.localParticipantId) cryptors.useSenderKeyIndex(key.keyIndex) }
+        dataChannel.registerObserver(object : DataChannel.Observer {
+            override fun onBufferedAmountChange(previousAmount: Long) = Unit
+
+            override fun onStateChange() {
+                if (dataChannel.state() == DataChannel.State.OPEN) _events.tryEmit(PeerEvent.DataChannelOpen)
+            }
+
+            override fun onMessage(buffer: DataChannel.Buffer) {
+                val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
+                _events.tryEmit(PeerEvent.DataReceived(bytes))
+            }
+        })
+        applyAudio(opus, profile)
+    }
+
+    override suspend fun createOffer(withVideo: Boolean, iceRestart: Boolean): String {
+        ensureVideo(withVideo)
+        val constraints = MediaConstraints().apply {
+            if (iceRestart) mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
+        }
+        val offer = awaitCreate { pc.createOffer(it, constraints) }
+        val munged = munger.munge(offer.description, opus, SdpMunger.Role.OFFER, videoBandwidthKbps = videoCapKbps())
+        awaitSet { pc.setLocalDescription(it, SessionDescription(SessionDescription.Type.OFFER, munged)) }
+        return munged
+    }
+
+    override suspend fun createAnswer(withVideo: Boolean): String {
+        ensureVideo(withVideo)
+        val answer = awaitCreate { pc.createAnswer(it, MediaConstraints()) }
+        val munged = munger.munge(answer.description, opus, SdpMunger.Role.ANSWER, videoBandwidthKbps = videoCapKbps())
+        awaitSet { pc.setLocalDescription(it, SessionDescription(SessionDescription.Type.ANSWER, munged)) }
+        return munged
+    }
+
+    override suspend fun setRemoteOffer(sdp: String) = setRemote(SessionDescription.Type.OFFER, sdp)
+
+    override suspend fun setRemoteAnswer(sdp: String) = setRemote(SessionDescription.Type.ANSWER, sdp)
+
+    private suspend fun setRemote(type: SessionDescription.Type, sdp: String) {
+        awaitSet { pc.setRemoteDescription(it, SessionDescription(type, sdp)) }
+        remoteDescriptionSet = true
+        pendingCandidates.forEach { pc.addIceCandidate(it) }
+        pendingCandidates.clear()
+    }
+
+    override fun addRemoteCandidate(candidate: IceCandidateSpec) {
+        val ice = IceCandidate(candidate.sdpMid, candidate.sdpMLineIndex, candidate.candidate)
+        if (remoteDescriptionSet) pc.addIceCandidate(ice) else pendingCandidates += ice
+    }
+
+    override fun setMicrophoneEnabled(enabled: Boolean) {
+        audioTrack.setEnabled(enabled)
+    }
+
+    override suspend fun setCameraEnabled(enabled: Boolean): Boolean {
+        if (!enabled) {
+            stopCamera()
+            return true
+        }
+        if (localVideo != null) return true
+        val enumerator = Camera2Enumerator(context)
+        val name = enumerator.deviceNames.firstOrNull(enumerator::isFrontFacing)
+            ?: enumerator.deviceNames.firstOrNull()
+            ?: return false
+        val capturer = enumerator.createCapturer(name, null) ?: return false
+        val helper = SurfaceTextureHelper.create(CAPTURE_THREAD, provider.eglBase.eglBaseContext)
+        val source = factory.createVideoSource(false)
+        capturer.initialize(helper, context, source.capturerObserver)
+        val plan = VideoLayerPlanner.plan(VideoCodecKind.H264, VideoContentKind.CAMERA, profile)
+        capturer.startCapture(
+            plan.captureWidth.coerceAtLeast(MIN_W),
+            plan.captureHeight.coerceAtLeast(MIN_H),
+            plan.captureFps.coerceAtLeast(MIN_FPS),
+        )
+        val track = factory.createVideoTrack(VIDEO_TRACK_ID, source)
+        camera = capturer
+        surfaceHelper = helper
+        videoSource = source
+        localVideo = track
+        ensureVideo(true)
+        videoTransceiver?.sender?.setTrack(track, false)
+        applyVideoPlan()
+        _videoTracks.value = _videoTracks.value.copy(local = track)
+        return true
+    }
+
+    override suspend fun switchCamera(): Boolean {
+        val capturer = camera ?: return false
+        return suspendCancellableCoroutine { cont ->
+            capturer.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
+                override fun onCameraSwitchDone(isFrontCamera: Boolean) = cont.resume(true)
+                override fun onCameraSwitchError(errorDescription: String?) = cont.resume(false)
+            })
+        }
+    }
+
+    override fun setVideoSendAllowed(allowed: Boolean) {
+        videoSendAllowed = allowed
+        applyVideoPlan()
+    }
+
+    override fun applyAudio(opus: OpusParameters, profile: CallNetworkProfile) {
+        this.opus = opus
+        audioTransceiver.sender.applyAudioPlan(AudioEncodingPlan.of(opus, profile, redEnabled = true))
+    }
+
+    override fun applyNetworkProfile(profile: CallNetworkProfile) {
+        this.profile = profile
+        applyAudio(OpusProfiles.forProfile(profile), profile)
+        applyVideoPlan()
+    }
+
+    override fun remoteOffersVideo(sdp: String): Boolean = SdpInspector.authorSends(sdp, "video")
+
+    override suspend fun startScreenShare(request: ScreenShareRequest, onStopped: () -> Unit): Boolean {
+        stopScreenShare()
+        stopCamera()
+        val metrics = context.resources.displayMetrics
+        val (width, height) = ScreenCaptureGeometry.fit(metrics.widthPixels, metrics.heightPixels)
+        val capturer = ScreenCapturerAndroid(
+            request.projectionData,
+            object : MediaProjection.Callback() {
+                override fun onStop() = onStopped()
+            },
+        )
+        val helper = SurfaceTextureHelper.create(SCREEN_THREAD, provider.eglBase.eglBaseContext)
+        val source = factory.createVideoSource(true)
+        try {
+            capturer.initialize(helper, context, source.capturerObserver)
+            capturer.startCapture(width, height, ScreenCaptureGeometry.FPS)
+        } catch (e: RuntimeException) {
+            // SecurityException (consent reused/revoked) or IllegalStateException (no mediaProjection FGS).
+            SafeLogger.w(TAG, e) { "screen capture refused" }
+            capturer.dispose()
+            source.dispose()
+            helper.dispose()
+            return false
+        }
+        val track = factory.createVideoTrack(SCREEN_TRACK_ID, source)
+        screen = capturer
+        screenHelper = helper
+        screenSource = source
+        screenTrack = track
+        ensureVideo(true)
+        videoTransceiver?.sender?.setTrack(track, false)
+        applyVideoPlan()
+        _videoTracks.value = _videoTracks.value.copy(local = track)
+        if (request.systemAudioSupported) capturer.mediaProjection?.let(provider.screenAudioMixer::attach)
+        return true
+    }
+
+    override fun stopScreenShare() {
+        val capturer = screen ?: return
+        provider.screenAudioMixer.detach()
+        try {
+            capturer.stopCapture()
+        } catch (e: InterruptedException) {
+            SafeLogger.w(TAG, e) { "screen capture stop interrupted" }
+            Thread.currentThread().interrupt()
+        }
+        videoTransceiver?.sender?.setTrack(null, false)
+        capturer.dispose()
+        screenTrack?.dispose()
+        screenSource?.dispose()
+        screenHelper?.dispose()
+        screen = null
+        screenTrack = null
+        screenSource = null
+        screenHelper = null
+        applyVideoPlan()
+        _videoTracks.value = _videoTracks.value.copy(local = null)
+    }
+
+    override suspend fun stats(): CallStatsSample? = suspendCancellableCoroutine { cont ->
+        pc.getStats { report -> cont.resume(RtcStatsParser.parse((report.timestampUs / MICROS).toLong(), report.toEntries())) }
+    }
+
+    override fun sendData(bytes: ByteArray): Boolean =
+        dataChannel.state() == DataChannel.State.OPEN && dataChannel.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), true))
+
+    override fun close() {
+        stopScreenShare()
+        stopCamera()
+        cryptors.dispose()
+        dataChannel.unregisterObserver()
+        dataChannel.dispose()
+        pc.close()
+        pc.dispose()
+        audioSource.dispose()
+        keyProvider.dispose()
+        _videoTracks.value = CallVideoTracks()
+    }
+
+    private fun ensureVideo(withVideo: Boolean) {
+        val transceiver = videoTransceiver
+        if (transceiver == null) {
+            if (!withVideo && !remoteDescriptionHasVideo()) return
+            val init = RtpTransceiver.RtpTransceiverInit(direction(withVideo), listOf(STREAM_ID))
+            videoTransceiver = pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, init).also { created ->
+                cryptors.encryptSender(created.sender, config.localParticipantId, localKeyIndex())
+            }
+        } else {
+            transceiver.setDirection(direction(withVideo))
+        }
+    }
+
+    private fun localKeyIndex(): Int = config.keyRing.current(config.localParticipantId)?.keyIndex ?: 0
+
+    private fun remoteDescriptionHasVideo(): Boolean =
+        pc.remoteDescription?.description?.let { SdpInspector.direction(it, "video") != null } ?: false
+
+    private fun direction(send: Boolean) =
+        if (send) RtpTransceiver.RtpTransceiverDirection.SEND_RECV else RtpTransceiver.RtpTransceiverDirection.RECV_ONLY
+
+    private fun applyVideoPlan() {
+        val sender = videoTransceiver?.sender ?: return
+        val content = if (screenTrack != null) VideoContentKind.SCREEN_SHARE else VideoContentKind.CAMERA
+        val plan = VideoLayerPlanner.plan(VideoCodecKind.H264, content, profile)
+        val sending = videoSendAllowed && (localVideo != null || screenTrack != null)
+        val effective = if (sending) plan else plan.copy(layers = plan.layers.map { it.copy(active = false) })
+        sender.applyVideoPlan(effective)
+    }
+
+    private fun videoCapKbps(): Int? = when (profile) {
+        CallNetworkProfile.CONSTRAINED_3G -> CAP_3G_KBPS
+        CallNetworkProfile.SURVIVAL_2G, CallNetworkProfile.OFFLINE -> CAP_2G_KBPS
+        else -> null
+    }
+
+    private fun stopCamera() {
+        val capturer = camera ?: return
+        try {
+            capturer.stopCapture()
+        } catch (e: InterruptedException) {
+            SafeLogger.w(TAG, e) { "camera stop interrupted" }
+            Thread.currentThread().interrupt()
+        }
+        videoTransceiver?.sender?.setTrack(null, false)
+        capturer.dispose()
+        localVideo?.dispose()
+        videoSource?.dispose()
+        surfaceHelper?.dispose()
+        camera = null
+        localVideo = null
+        videoSource = null
+        surfaceHelper = null
+        _videoTracks.value = _videoTracks.value.copy(local = null)
+    }
+
+    private inner class Observer : PeerConnection.Observer {
+        override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
+        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
+            val mapped = when (state) {
+                PeerConnection.IceConnectionState.CHECKING -> IceLinkState.CHECKING
+                PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> IceLinkState.CONNECTED
+                PeerConnection.IceConnectionState.DISCONNECTED -> IceLinkState.DISCONNECTED
+                PeerConnection.IceConnectionState.FAILED -> IceLinkState.FAILED
+                PeerConnection.IceConnectionState.CLOSED -> IceLinkState.CLOSED
+                else -> IceLinkState.NEW
+            }
+            _events.tryEmit(PeerEvent.IceState(mapped))
+        }
+
+        override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) = Unit
+        override fun onIceCandidate(candidate: IceCandidate) {
+            _events.tryEmit(PeerEvent.LocalCandidate(IceCandidateSpec(candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex)))
+        }
+
+        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) = Unit
+        override fun onAddStream(stream: MediaStream?) = Unit
+        override fun onRemoveStream(stream: MediaStream?) = Unit
+        override fun onDataChannel(channel: DataChannel?) = Unit
+        override fun onRenegotiationNeeded() = Unit
+
+        override fun onTrack(transceiver: RtpTransceiver) {
+            val receiver: RtpReceiver = transceiver.receiver
+            cryptors.decryptReceiver(receiver, config.remoteParticipantId)
+            val track = receiver.track()
+            if (track is VideoTrack) _videoTracks.value = _videoTracks.value.copy(remote = track)
+        }
+    }
+
+    private suspend fun awaitCreate(start: (SdpObserver) -> Unit): SessionDescription = suspendCancellableCoroutine { cont ->
+        start(object : SdpObserver {
+            override fun onCreateSuccess(sdp: SessionDescription) = cont.resume(sdp)
+            override fun onSetSuccess() = Unit
+            override fun onCreateFailure(error: String?) = cont.resumeWithException(IllegalStateException("createSdp: $error"))
+            override fun onSetFailure(error: String?) = Unit
+        })
+    }
+
+    private suspend fun awaitSet(start: (SdpObserver) -> Unit): Unit = suspendCancellableCoroutine { cont ->
+        start(object : SdpObserver {
+            override fun onCreateSuccess(sdp: SessionDescription?) = Unit
+            override fun onSetSuccess() = cont.resume(Unit)
+            override fun onCreateFailure(error: String?) = Unit
+            override fun onSetFailure(error: String?) = cont.resumeWithException(IllegalStateException("setSdp: $error"))
+        })
+    }
+
+    private companion object {
+        const val TAG = "PeerSession"
+        const val EVENT_BUFFER = 128
+        const val AUDIO_TRACK_ID = "aether-audio"
+        const val VIDEO_TRACK_ID = "aether-video"
+        const val STREAM_ID = "aether"
+        const val DATA_LABEL = "aether-ctl"
+        const val DATA_CHANNEL_ID = 0
+        const val CAPTURE_THREAD = "AetherCapture"
+        const val SCREEN_THREAD = "AetherScreen"
+        const val SCREEN_TRACK_ID = "aether-screen"
+        const val MICROS = 1_000.0
+        const val CAP_3G_KBPS = 250
+        const val CAP_2G_KBPS = 30
+        const val MIN_W = 640
+        const val MIN_H = 360
+        const val MIN_FPS = 15
+    }
+}
+
+/** Hilt-provided factory for native peer sessions. */
+class WebRtcPeerSessionFactory @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val provider: PeerConnectionFactoryProvider,
+    private val noiseSuppression: NoiseSuppressionController,
+) : PeerSessionFactory {
+    override fun create(config: PeerSessionConfig): PeerSession {
+        noiseSuppression.attachTo(provider.audioProcessing)
+        return WebRtcPeerSession(context, provider, config, noiseSuppression.sourceConfig())
+    }
+}

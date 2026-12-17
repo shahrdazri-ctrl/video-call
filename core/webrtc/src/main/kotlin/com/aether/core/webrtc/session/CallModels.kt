@@ -1,0 +1,110 @@
+package com.aether.core.webrtc.session
+
+import com.aether.core.webrtc.audio.AudioRoute
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+
+enum class CallDirectionKind { INCOMING, OUTGOING }
+
+enum class CallPhase {
+    /** Outgoing: offer sent, waiting for the callee's device to ring. */
+    CALLING,
+
+    /** Outgoing: the callee's device is ringing. */
+    RINGING_REMOTE,
+
+    /** Incoming: our device is ringing. */
+    RINGING_LOCAL,
+
+    /** Answered; ICE/DTLS connecting. */
+    CONNECTING,
+    CONNECTED,
+
+    /** Media interrupted (handover / ICE restart in progress). */
+    RECONNECTING,
+    ON_HOLD,
+    ENDED,
+}
+
+enum class CallEndReason { HANGUP_LOCAL, HANGUP_REMOTE, DECLINED, BUSY, NO_ANSWER, FAILED, ANSWERED_ELSEWHERE, MISSED, CANCELLED }
+
+enum class CameraFacing {
+    FRONT,
+    BACK,
+    ;
+
+    fun flipped(): CameraFacing = if (this == FRONT) BACK else FRONT
+}
+
+/** Remote party of a 1:1 call. [userId] is the 16-byte ULID of the account. */
+data class CallPeer(val userId: ByteArray, val displayName: String) {
+    override fun equals(other: Any?): Boolean =
+        other is CallPeer && userId.contentEquals(other.userId) && displayName == other.displayName
+    override fun hashCode(): Int = userId.contentHashCode() * 31 + displayName.hashCode()
+}
+
+/** Signal health badge data (tap to inspect codec, RTT, loss %, kbps). */
+data class CallTelemetry(
+    val audioCodec: String?,
+    val videoCodec: String?,
+    val roundTripTimeMs: Int?,
+    val packetLossPercent: Float,
+    val sendKbps: Int,
+    val receiveKbps: Int,
+    val relayed: Boolean,
+    /** 0–4 signal bars. */
+    val signalBars: Int,
+)
+
+/** Mid-call video escalation consent (Phase 150). */
+data class VideoUpgradeRequest(val fromName: String) {
+    val prompt: String get() = "$fromName wants to turn on video"
+}
+
+/**
+ * Everything the 1:1 call screen renders. Immutable; collections are `kotlinx.collections.immutable`.
+ * (`:feature:calls` should list `com.aether.core.webrtc.session.*` in the Compose stability configuration.)
+ */
+data class CallUiState(
+    val callId: String,
+    val peer: CallPeer,
+    val direction: CallDirectionKind,
+    val phase: CallPhase,
+    /** Video is negotiated on this call (either side may still have its camera off). */
+    val videoCall: Boolean,
+    val localVideoEnabled: Boolean,
+    val remoteVideoActive: Boolean,
+    val micMuted: Boolean = false,
+    val remoteMuted: Boolean = false,
+    val audioRoute: AudioRoute? = null,
+    val availableAudioRoutes: ImmutableList<AudioRoute> = persistentListOf(),
+    val audioRouteName: String? = null,
+    val cameraFacing: CameraFacing = CameraFacing.FRONT,
+    val audioOnlySaver: Boolean = false,
+    /** Calm network pill, e.g. "Weak signal · Voice prioritized". */
+    val networkPill: String? = null,
+    val videoPausedByNetwork: Boolean = false,
+    val telemetry: CallTelemetry? = null,
+    val connectedAtMillis: Long? = null,
+    val incomingVideoRequest: VideoUpgradeRequest? = null,
+    val outgoingVideoRequestPending: Boolean = false,
+    val videoRequestDeclined: Boolean = false,
+    val lastHandoverBlipMs: Long? = null,
+    /** We are presenting our screen (drives the floating red "Stop sharing" pill). */
+    val screenSharing: Boolean = false,
+    val endReason: CallEndReason? = null,
+) {
+    val isActive: Boolean get() = phase != CallPhase.ENDED
+    val isRinging: Boolean get() = phase == CallPhase.RINGING_LOCAL
+}
+
+/** Identity of this device in call signaling (bound in `:app`). */
+interface LocalCallIdentity {
+    val userId: ByteArray
+    val deviceId: Int
+}
+
+/** Resolves a peer's display name for notifications / Telecom (bound in `:app`, reads Room). */
+fun interface CallPeerResolver {
+    suspend fun displayName(userId: ByteArray): String
+}

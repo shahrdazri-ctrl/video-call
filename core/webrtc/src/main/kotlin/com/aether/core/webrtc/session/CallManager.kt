@@ -1,0 +1,342 @@
+package com.aether.core.webrtc.session
+
+import com.aether.core.common.dispatchers.AetherDispatchers
+import com.aether.core.common.hexToBytes
+import com.aether.core.common.id.UlidGenerator
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.common.time.Clock
+import com.aether.core.common.toHex
+import com.aether.core.proto.wire.CallSignal
+import com.aether.core.webrtc.audio.AudioRoute
+import com.aether.core.webrtc.audio.AudioRouting
+import com.aether.core.webrtc.e2ee.CallKeyDistributor
+import com.aether.core.webrtc.ice.IceServerPlanner
+import com.aether.core.webrtc.ice.TurnCredentialProvider
+import com.aether.core.webrtc.net.CallNetworkSignals
+import com.aether.core.webrtc.notification.CallActionHandler
+import com.aether.core.webrtc.notification.CallNotificationKind
+import com.aether.core.webrtc.notification.CallNotificationModel
+import com.aether.core.webrtc.screenshare.ScreenShareRequest
+import com.aether.core.webrtc.signaling.CallSignalingTransport
+import com.aether.core.webrtc.telecom.TelecomAudioEndpoint
+import com.aether.core.webrtc.telecom.TelecomCallEvents
+import com.aether.core.webrtc.telecom.TelecomCallInfo
+import com.aether.core.webrtc.telecom.TelecomCallRegistry
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/** Construction inputs of [CallManager] that tests replace wholesale. */
+class CallManagerDeps(
+    val transport: CallSignalingTransport,
+    val peerSessionFactory: PeerSessionFactory,
+    val turn: TurnCredentialProvider,
+    val network: CallNetworkSignals,
+    val keyDistributor: CallKeyDistributor,
+    val audioRouting: AudioRouting,
+    val identity: LocalCallIdentity,
+    val peerResolver: CallPeerResolver,
+    val system: CallSystemIntegration,
+    val clock: Clock,
+    val ids: UlidGenerator,
+    val dispatcher: CoroutineDispatcher,
+    val listeners: Set<CallLifecycleListener>,
+    val timeouts: CallTimeouts = CallTimeouts(),
+)
+
+/**
+ * Process-wide owner of 1:1 calls (Phase 149): routes incoming [CallSignal]s, creates [CallSessionController]s,
+ * mirrors their state into Telecom, the CallStyle notification/foreground service and the ringer, and handles
+ * actions from Telecom (headset, car, watch), notifications and PiP. `:feature:calls` observes [activeCall] /
+ * [callState] and calls the control methods.
+ */
+@Singleton
+class CallManager internal constructor(
+    private val deps: CallManagerDeps,
+    registry: TelecomCallRegistry?,
+) : TelecomCallEvents, CallActionHandler {
+
+    @Inject
+    constructor(
+        transport: CallSignalingTransport,
+        peerSessionFactory: PeerSessionFactory,
+        turn: TurnCredentialProvider,
+        network: CallNetworkSignals,
+        keyDistributor: CallKeyDistributor,
+        audioRouting: AudioRouting,
+        identity: LocalCallIdentity,
+        peerResolver: CallPeerResolver,
+        system: CallSystemIntegration,
+        clock: Clock,
+        ids: UlidGenerator,
+        dispatchers: AetherDispatchers,
+        listeners: Set<@JvmSuppressWildcards CallLifecycleListener>,
+        registry: TelecomCallRegistry,
+    ) : this(
+        CallManagerDeps(
+            transport, peerSessionFactory, turn, network, keyDistributor, audioRouting, identity, peerResolver, system, clock, ids,
+            dispatchers.default.limitedParallelism(1), listeners,
+        ),
+        registry,
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + deps.dispatcher)
+    private val _activeCall = MutableStateFlow<CallSessionController?>(null)
+    val activeCall: StateFlow<CallSessionController?> = _activeCall.asStateFlow()
+    private val _callState = MutableStateFlow<CallUiState?>(null)
+
+    /** State of the current call, `null` when idle (drives the in-app ongoing-call banner too). */
+    val callState: StateFlow<CallUiState?> = _callState.asStateFlow()
+    private var listenJob: Job? = null
+    private var startedAt = 0L
+
+    init {
+        registry?.events = this
+    }
+
+    /** Starts listening for call signals; call once from `Application.onCreate` after login. */
+    fun start() {
+        if (listenJob?.isActive == true) return
+        listenJob = scope.launch { deps.transport.incoming.collect(::route) }
+    }
+
+    fun startCall(peerUserId: ByteArray, video: Boolean): Job = scope.launch {
+        if (_activeCall.value?.state?.value?.isActive == true) return@launch
+        val peer = CallPeer(peerUserId, deps.peerResolver.displayName(peerUserId))
+        val controller = newController(deps.ids.next().toBytes(), CallDirectionKind.OUTGOING, peer, video, remoteDevice = 0)
+        if (!deps.system.placeOutgoing(TelecomCallInfo(controller.callIdHex, peerUserId.hex(), peer.displayName, video, false))) {
+            SafeLogger.w(TAG) { "telecom unavailable; continuing without system integration" }
+        }
+        deps.system.showNotification(model(controller, CallNotificationKind.OUTGOING))
+        controller.start()
+    }
+
+    // ------------------------------------------------------------------------------------- signal routing
+
+    private fun route(signal: CallSignal) {
+        if (signal.payloadCase == CallSignal.PayloadCase.TURN_CREDENTIALS) return
+        val callId = signal.callId.toByteArray()
+        val active = _activeCall.value
+        if (active != null && active.callId.contentEquals(callId)) {
+            active.onSignal(signal)
+            return
+        }
+        if (signal.payloadCase != CallSignal.PayloadCase.OFFER) return
+        scope.launch { onIncomingOffer(signal, callId) }
+    }
+
+    private suspend fun onIncomingOffer(offer: CallSignal, callId: ByteArray) {
+        val fromUser = offer.fromUser.toByteArray()
+        val peer = CallPeer(fromUser, deps.peerResolver.displayName(fromUser))
+        val busy = _activeCall.value?.state?.value?.isActive == true
+        if (busy) {
+            val video = offer.offer.video
+            val rejecter = CallSessionController(callId, CallDirectionKind.INCOMING, peer, video, sessionDeps(), offer.fromDevice)
+            rejecter.rejectBusy(offer)
+            notifyEnded(rejecter, CallEndReason.MISSED, deps.clock.nowMillis())
+            return
+        }
+        val controller = newController(callId, CallDirectionKind.INCOMING, peer, offer.offer.video, offer.fromDevice)
+        controller.ring(offer)
+        val info = TelecomCallInfo(controller.callIdHex, fromUser.hex(), peer.displayName, offer.offer.video, true)
+        if (!deps.system.reportIncoming(info)) {
+            // Without Telecom (or when it refused) show our own incoming UI right away.
+            onShowIncomingCallUi(controller.callIdHex)
+        }
+    }
+
+    private fun newController(
+        callId: ByteArray,
+        direction: CallDirectionKind,
+        peer: CallPeer,
+        video: Boolean,
+        remoteDevice: Int,
+    ): CallSessionController {
+        val controller = CallSessionController(callId, direction, peer, video, sessionDeps(), remoteDevice)
+        startedAt = deps.clock.nowMillis()
+        _activeCall.value = controller
+        observe(controller)
+        return controller
+    }
+
+    private fun sessionDeps() = CallSessionDeps(
+        transport = deps.transport,
+        peerSessionFactory = deps.peerSessionFactory,
+        iceServers = { id -> IceServerPlanner.plan(deps.turn.get(id)) },
+        network = deps.network,
+        keyDistributor = deps.keyDistributor,
+        audioRouting = deps.audioRouting,
+        identity = deps.identity,
+        clock = deps.clock,
+        dispatcher = deps.dispatcher,
+        timeouts = deps.timeouts,
+    )
+
+    private fun observe(controller: CallSessionController) {
+        val started = startedAt
+        scope.launch {
+            var previous: CallUiState? = null
+            controller.state.collect { state ->
+                _callState.value = state
+                onTransition(controller, previous, state, started)
+                previous = state
+            }
+        }
+        scope.launch {
+            controller.state.map { Triple(it.micMuted, it.phase, it.screenSharing) }.distinctUntilChanged().collect { (_, phase, _) ->
+                if (phase == CallPhase.CONNECTED || phase == CallPhase.RECONNECTING || phase == CallPhase.ON_HOLD) {
+                    deps.system.showNotification(model(controller, CallNotificationKind.ONGOING))
+                }
+            }
+        }
+    }
+
+    private fun onTransition(controller: CallSessionController, before: CallUiState?, after: CallUiState, startedAt: Long) {
+        if (before?.phase == CallPhase.RINGING_LOCAL && after.phase != CallPhase.RINGING_LOCAL) deps.system.stopRinging()
+        if (after.phase == CallPhase.CONNECTED && before?.phase != CallPhase.CONNECTED) deps.system.markActive(controller.callIdHex)
+        if (before != null && before.videoCall != after.videoCall) deps.system.markVideo(controller.callIdHex, after.videoCall)
+        if (after.phase == CallPhase.ENDED && before?.phase != CallPhase.ENDED) {
+            val reason = after.endReason ?: CallEndReason.FAILED
+            deps.system.stopRinging()
+            deps.system.markDisconnected(controller.callIdHex, reason)
+            deps.system.clearNotification()
+            notifyEnded(controller, reason, startedAt)
+            if (_activeCall.value === controller) _activeCall.value = null
+            _callState.value = null
+        }
+    }
+
+    private fun notifyEnded(controller: CallSessionController, reason: CallEndReason, startedAt: Long) {
+        val state = controller.state.value
+        val ended = EndedCall(
+            callId = controller.callIdHex,
+            peer = controller.peer,
+            direction = controller.direction,
+            video = state.videoCall,
+            reason = reason,
+            startedAtMillis = startedAt,
+            connectedAtMillis = state.connectedAtMillis,
+            endedAtMillis = deps.clock.nowMillis(),
+            quality = controller.quality.summary(),
+        )
+        deps.listeners.forEach { listener ->
+            scope.launch { listener.onCallEnded(ended) }
+        }
+    }
+
+    private fun model(controller: CallSessionController, kind: CallNotificationKind): CallNotificationModel {
+        val state = controller.state.value
+        return CallNotificationModel(
+            callId = controller.callIdHex,
+            peerName = controller.peer.displayName,
+            kind = kind,
+            video = state.videoCall,
+            connectedAtMillis = state.connectedAtMillis,
+            muted = state.micMuted,
+            screenSharing = state.screenSharing,
+        )
+    }
+
+    private fun controller(callId: String): CallSessionController? = _activeCall.value?.takeIf { it.callIdHex == callId }
+
+    // ------------------------------------------------------------------------------------- UI / actions
+
+    fun answer(callId: String, withVideo: Boolean) {
+        controller(callId)?.answer(withVideo)
+    }
+
+    override fun decline(callId: String) {
+        controller(callId)?.decline()
+    }
+
+    override fun hangUp(callId: String) {
+        controller(callId)?.hangUp()
+    }
+
+    override fun toggleMute(callId: String) {
+        controller(callId)?.toggleMute()
+    }
+
+    /** Phase 155: promotes the call service to mediaProjection, then starts presenting. */
+    fun startScreenShare(request: ScreenShareRequest): Job = scope.launch {
+        val c = _activeCall.value ?: return@launch
+        deps.system.showNotification(model(c, CallNotificationKind.ONGOING).copy(screenSharing = true))
+        if (!deps.system.awaitScreenCaptureForeground()) {
+            SafeLogger.w(TAG) { "mediaProjection foreground service unavailable; not sharing" }
+            deps.system.showNotification(model(c, CallNotificationKind.ONGOING))
+            return@launch
+        }
+        c.startScreenShare(request)
+    }
+
+    fun stopScreenShare() {
+        _activeCall.value?.stopScreenShare()
+    }
+
+    fun selectAudioRoute(route: AudioRoute) {
+        _activeCall.value?.selectAudioRoute(route)
+    }
+
+    // ------------------------------------------------------------------------------------- Telecom
+
+    override fun onAnswer(callId: String, withVideo: Boolean) = answer(callId, withVideo)
+
+    override fun onReject(callId: String) = decline(callId)
+
+    override fun onDisconnect(callId: String) = hangUp(callId)
+
+    override fun onHold(callId: String, held: Boolean) {
+        controller(callId)?.setHeld(held)
+    }
+
+    override fun onMuteRequested(callId: String, muted: Boolean) {
+        val c = controller(callId) ?: return
+        if (c.state.value.micMuted != muted) c.setMuted(muted)
+    }
+
+    override fun onAudioEndpoint(callId: String, endpoint: TelecomAudioEndpoint) {
+        val route = when (endpoint) {
+            TelecomAudioEndpoint.EARPIECE -> AudioRoute.EARPIECE
+            TelecomAudioEndpoint.SPEAKER -> AudioRoute.SPEAKER
+            TelecomAudioEndpoint.WIRED_HEADSET -> AudioRoute.WIRED_HEADSET
+            TelecomAudioEndpoint.BLUETOOTH -> AudioRoute.BLUETOOTH
+            TelecomAudioEndpoint.STREAMING, TelecomAudioEndpoint.UNKNOWN -> return
+        }
+        val c = controller(callId) ?: return
+        if (c.state.value.audioRoute != route) c.selectAudioRoute(route)
+    }
+
+    override fun onShowIncomingCallUi(callId: String) {
+        val c = controller(callId) ?: return
+        if (c.state.value.phase != CallPhase.RINGING_LOCAL) return
+        deps.system.showNotification(model(c, CallNotificationKind.INCOMING))
+        deps.system.startRinging()
+    }
+
+    override fun onSilence(callId: String) {
+        if (controller(callId) != null) deps.system.stopRinging()
+    }
+
+    override fun onTelecomFailure(callId: String, incoming: Boolean) {
+        if (controller(callId) == null) return
+        if (incoming) onShowIncomingCallUi(callId) else SafeLogger.w(TAG) { "telecom refused outgoing call; media continues" }
+    }
+
+    private fun ByteArray.hex(): String = toHex()
+
+    companion object {
+        private const val TAG = "CallManager"
+
+        /** Parses a hex call id from intents / notifications. */
+        fun callIdBytes(callIdHex: String): ByteArray = callIdHex.hexToBytes()
+    }
+}

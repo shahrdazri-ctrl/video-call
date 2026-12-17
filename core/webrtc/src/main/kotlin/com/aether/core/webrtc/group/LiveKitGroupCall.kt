@@ -1,0 +1,444 @@
+package com.aether.core.webrtc.group
+
+import android.content.Context
+import android.os.Build
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.common.time.Clock
+import com.aether.core.webrtc.audio.ns.NoiseSuppressionController
+import com.aether.core.webrtc.audio.spatial.SpatialAudioOutput
+import com.aether.core.webrtc.audio.spatial.SpatialMixer
+import com.aether.core.webrtc.e2ee.AetherFrameKeyProvider
+import com.aether.core.webrtc.e2ee.CallKeyDistributor
+import com.aether.core.webrtc.e2ee.CallKeyEnvelope
+import com.aether.core.webrtc.e2ee.CallMediaKeyRing
+import com.aether.core.webrtc.engine.CallAudioTaps
+import com.aether.core.webrtc.net.CallNetworkSignals
+import com.aether.core.webrtc.screenshare.ScreenCaptureGeometry
+import com.aether.core.webrtc.screenshare.ScreenShareRequest
+import com.aether.core.webrtc.video.VideoCodecKind
+import com.aether.core.webrtc.video.VideoContentKind
+import com.aether.core.webrtc.video.VideoLayerPlanner
+import com.aether.core.webrtc.video.toLiveKitDefaults
+import io.livekit.android.AudioOptions
+import io.livekit.android.ConnectOptions
+import io.livekit.android.LiveKit
+import io.livekit.android.LiveKitOverrides
+import io.livekit.android.RoomOptions
+import io.livekit.android.audio.AudioProcessorOptions
+import io.livekit.android.audio.ScreenAudioCapturer
+import io.livekit.android.e2ee.E2EEOptions
+import io.livekit.android.events.RoomEvent
+import io.livekit.android.room.Room
+import io.livekit.android.room.participant.AudioTrackPublishDefaults
+import io.livekit.android.room.participant.Participant
+import io.livekit.android.room.track.DataPublishReliability
+import io.livekit.android.room.track.LocalAudioTrack
+import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.LocalVideoTrackOptions
+import io.livekit.android.room.track.RemoteAudioTrack
+import io.livekit.android.room.track.RemoteTrackPublication
+import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.VideoCaptureParameter
+import io.livekit.android.room.track.VideoQuality
+import io.livekit.android.room.track.VideoTrack
+import io.livekit.android.room.track.screencapture.ScreenCaptureParams
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import livekit.LivekitModels
+import livekit.org.webrtc.AudioTrackSink
+import livekit.org.webrtc.ScreenCapturerAndroid
+
+/** A decrypted data message from another member. */
+class GroupDataMessage(val fromParticipantId: String, val topic: String, val payload: ByteArray)
+
+/**
+ * One E2EE LiveKit group call (Phase 153). Media frames are encrypted by libwebrtc's frame cryptor with per-sender
+ * keys from [CallMediaKeyRing] (via [AetherFrameKeyProvider]); the SFU never sees keys, which travel over the Signal
+ * channel ([CallKeyDistributor]). Membership changes draw a fresh local key. Video is subscribed selectively for the
+ * tiles on screen ([setVisibleTiles] → [TileSubscriptionPlanner]); dynacast lets publishers pause unwatched layers.
+ * All room calls run on [dispatcher] (single-threaded).
+ */
+class LiveKitGroupCall(
+    private val context: Context,
+    val groupIdHex: String,
+    private val grant: GroupCallGrant,
+    private val localParticipantId: String,
+    private val localName: String,
+    private val keyDistributor: CallKeyDistributor,
+    private val network: CallNetworkSignals,
+    private val noiseSuppression: NoiseSuppressionController,
+    clock: Clock,
+    audioTaps: CallAudioTaps,
+    dispatcher: CoroutineDispatcher,
+    /** Opus bitrate cap for the microphone (8 kbps for push-to-talk, Phase 158); `null` = LiveKit default. */
+    audioBitrateBps: Int? = null,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val keyRing = CallMediaKeyRing(localParticipantId)
+    private val keyProvider = AetherFrameKeyProvider(keyRing)
+    private val sealer = GroupDataSealer(keyRing)
+    private val _state = MutableStateFlow(GroupCallState(groupIdHex, GroupCallPhase.CONNECTING))
+    val state: StateFlow<GroupCallState> = _state.asStateFlow()
+    private val _data = MutableSharedFlow<GroupDataMessage>(extraBufferCapacity = DATA_BUFFER)
+    val dataMessages: SharedFlow<GroupDataMessage> = _data.asSharedFlow()
+    private var visibleTiles: List<TileViewport> = emptyList()
+
+    /** Raise-hand and reactions (Phase 154). */
+    val interactions = GroupCallInteractions(
+        scope = scope,
+        clock = clock,
+        localParticipantId = localParticipantId,
+        incoming = dataMessages,
+        publish = { topic, payload -> send(topic, payload) },
+        onHand = { id, raised -> setHandRaised(id, raised) },
+    )
+    private var audioOnlySaver = false
+    private val joinOrder = HashMap<String, Int>()
+
+    /** The LiveKit room, for `room.initVideoRenderer(...)` in the call UI. */
+    val room: Room = LiveKit.create(
+        context,
+        RoomOptions(
+            adaptiveStream = false,
+            dynacast = true,
+            e2eeOptions = E2EEOptions(keyProvider, LivekitModels.Encryption.Type.GCM),
+            audioTrackPublishDefaults = AudioTrackPublishDefaults(audioBitrateBps, true, audioBitrateBps == null),
+        ),
+        LiveKitOverrides(
+            audioOptions = AudioOptions(
+                // Decoded room audio also feeds live captions (Phase 157).
+                javaAudioDeviceModuleCustomizer = { builder ->
+                    builder.setPlaybackSamplesReadyCallback { s -> audioTaps.onPlayback(s.sampleRate, s.channelCount, s.data) }
+                },
+                audioProcessorOptions = AudioProcessorOptions(capturePostProcessor = noiseSuppression.processor),
+            ),
+        ),
+    )
+
+    fun connect(video: Boolean, micEnabled: Boolean = true) = scope.launch {
+        scope.launch { room.events.events.collect(::onRoomEvent) }
+        scope.launch {
+            keyDistributor.incoming.collect { incoming ->
+                if (!incoming.envelope.callId.contentEquals(grant.callId)) return@collect
+                keyRing.installRemote(incoming.fromParticipant, incoming.envelope.keyIndex, incoming.envelope.material)
+            }
+        }
+        try {
+            room.connect(grant.url, grant.token, ConnectOptions(autoSubscribe = false))
+            room.localParticipant.setMicrophoneEnabled(micEnabled)
+            if (video && network.profile.value.allowsVideo) room.localParticipant.setCameraEnabled(true)
+            rekey()
+            applySubscriptions()
+            refresh()
+            scope.launch { network.profile.collect { applySubscriptions() } }
+            scope.launch {
+                while (true) {
+                    delay(LEVEL_REFRESH_MS)
+                    refresh()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SafeLogger.e(TAG, e) { "group call connect failed" }
+            _state.update { it.copy(phase = GroupCallPhase.ENDED, error = "Couldn't join the call") }
+            release()
+        }
+    }
+
+    fun setMicEnabled(enabled: Boolean) = scope.launch {
+        room.localParticipant.setMicrophoneEnabled(enabled)
+        refresh()
+    }
+
+    fun setCameraEnabled(enabled: Boolean) = scope.launch {
+        room.localParticipant.setCameraEnabled(enabled && network.profile.value.allowsVideo)
+        refresh()
+    }
+
+    fun setAudioOnlySaver(enabled: Boolean) = scope.launch {
+        audioOnlySaver = enabled
+        applySubscriptions()
+    }
+
+    /** Reports the tiles on screen (in priority order) so off-screen video is unsubscribed. */
+    fun setVisibleTiles(tiles: List<TileViewport>) = scope.launch {
+        visibleTiles = tiles
+        applySubscriptions()
+    }
+
+    /** Sends an E2EE data message to everyone ([reliable]: ordered/retransmitted, else lossy). */
+    fun send(topic: String, payload: ByteArray, reliable: Boolean = true) = scope.launch {
+        val sealed = sealer.seal(topic, payload) ?: return@launch
+        val reliability = if (reliable) DataPublishReliability.RELIABLE else DataPublishReliability.LOSSY
+        room.localParticipant.publishData(sealed, reliability, topic)
+    }
+
+    /**
+     * Phase 155: presents the screen at 1080p @ 10 fps (resolution-preserving, no simulcast) through LiveKit's own
+     * mediaProjection foreground service, optionally mixing system audio into the microphone track (Android 10+).
+     */
+    fun startScreenShare(request: ScreenShareRequest) = scope.launch {
+        val local = room.localParticipant
+        val metrics = context.resources.displayMetrics
+        val (width, height) = ScreenCaptureGeometry.fit(metrics.widthPixels, metrics.heightPixels)
+        val plan = VideoLayerPlanner.plan(VideoCodecKind.H264, VideoContentKind.SCREEN_SHARE, network.profile.value)
+        if (plan.topLayer() == null) return@launch
+        local.screenShareTrackPublishDefaults = plan.toLiveKitDefaults()
+        local.screenShareTrackCaptureDefaults = LocalVideoTrackOptions(
+            isScreencast = true,
+            captureParams = VideoCaptureParameter(width, height, ScreenCaptureGeometry.FPS),
+        )
+        val started = try {
+            local.setScreenShareEnabled(true, ScreenCaptureParams(request.projectionData, null, null) { stopScreenShare() })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SafeLogger.w(TAG, e) { "screen share failed" }
+            false
+        }
+        if (started && request.systemAudioSupported) attachSystemAudio()
+        refresh()
+    }
+
+    fun stopScreenShare() = scope.launch {
+        screenAudio?.releaseAudioResources()
+        screenAudio = null
+        micTrack()?.setAudioBufferCallback(null)
+        room.localParticipant.setScreenShareEnabled(false)
+        refresh()
+    }
+
+    private var screenAudio: ScreenAudioCapturer? = null
+
+    // ------------------------------------------------------------------------------------------ Phase 156
+
+    private val spatialMixer = SpatialMixer()
+    private val spatialOutput = SpatialAudioOutput(spatialMixer)
+    private val spatialSinks = HashMap<String, Pair<RemoteAudioTrack, AudioTrackSink>>()
+
+    /**
+     * Binaural mode: each member's decoded audio is diverted from the normal mixer (track volume 0, sink tapped) into
+     * the [SpatialMixer] and played on a stereo track with its own semicircle position. Offer it only on headphones
+     * ([SpatialAudioOutput.availableOn]).
+     */
+    fun setSpatialAudio(enabled: Boolean) = scope.launch {
+        _state.update { it.copy(spatialAudio = enabled) }
+        syncSpatial()
+    }
+
+    private fun syncSpatial() {
+        if (!_state.value.spatialAudio) {
+            if (spatialSinks.isEmpty()) return
+            spatialSinks.values.forEach { (track, sink) ->
+                track.removeSink(sink)
+                track.setVolume(1.0)
+            }
+            spatialSinks.clear()
+            spatialOutput.stop()
+            return
+        }
+        val tracks = room.remoteParticipants.values.mapNotNull { p ->
+            val id = p.identity?.value ?: return@mapNotNull null
+            val track = p.getTrackPublication(Track.Source.MICROPHONE)?.track as? RemoteAudioTrack ?: return@mapNotNull null
+            id to track
+        }.sortedBy { (id, _) -> joinOrder[id] ?: Int.MAX_VALUE }
+        spatialMixer.setSources(tracks.map { it.first })
+        val current = tracks.toMap()
+        spatialSinks.entries.removeAll { (id, attached) ->
+            val stale = current[id] !== attached.first
+            if (stale) {
+                attached.first.removeSink(attached.second)
+                attached.first.setVolume(1.0)
+            }
+            stale
+        }
+        tracks.forEach { (id, track) ->
+            if (id in spatialSinks) return@forEach
+            val sink = spatialOutput.sinkFor(id)
+            track.addSink(sink)
+            track.setVolume(0.0)
+            spatialSinks[id] = track to sink
+        }
+        spatialOutput.start()
+    }
+
+    private fun attachSystemAudio() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val screenTrack = room.localParticipant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? LocalVideoTrack
+        val projection = (screenTrack?.capturer as? ScreenCapturerAndroid)?.mediaProjection ?: return
+        val capturer = ScreenAudioCapturer(projection)
+        screenAudio = capturer
+        micTrack()?.setAudioBufferCallback(capturer)
+    }
+
+    private fun micTrack(): LocalAudioTrack? =
+        room.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
+
+    /** Video track of a member for the renderer (`null` while unsubscribed). */
+    fun videoTrack(participantId: String, screenShare: Boolean = false): VideoTrack? {
+        val source = if (screenShare) Track.Source.SCREEN_SHARE else Track.Source.CAMERA
+        val participant: Participant = if (participantId == localParticipantId) {
+            room.localParticipant
+        } else {
+            room.remoteParticipants.values.firstOrNull { it.identity?.value == participantId } ?: return null
+        }
+        return participant.trackPublications.values.firstOrNull { it.source == source }?.track as? VideoTrack
+    }
+
+    fun leave() = scope.launch {
+        room.disconnect()
+        _state.update { it.copy(phase = GroupCallPhase.ENDED) }
+        release()
+    }
+
+    private fun release() {
+        spatialOutput.stop()
+        room.release()
+        sealer.close()
+        keyProvider.dispose()
+        keyRing.clear()
+        scope.cancel()
+    }
+
+    private suspend fun onRoomEvent(event: RoomEvent) {
+        when (event) {
+            is RoomEvent.Reconnecting -> _state.update { it.copy(phase = GroupCallPhase.RECONNECTING) }
+            is RoomEvent.Reconnected -> _state.update { it.copy(phase = GroupCallPhase.CONNECTED) }
+            is RoomEvent.Disconnected -> {
+                _state.update { it.copy(phase = GroupCallPhase.ENDED) }
+                release()
+                return
+            }
+            is RoomEvent.ParticipantConnected, is RoomEvent.ParticipantDisconnected -> rekey()
+            is RoomEvent.TrackPublished, is RoomEvent.TrackUnpublished -> applySubscriptions()
+            is RoomEvent.ActiveSpeakersChanged ->
+                _state.update { s -> s.copy(activeSpeakers = event.speakers.mapNotNull { it.identity?.value }.toImmutableList()) }
+            is RoomEvent.DataReceived -> onData(event)
+            else -> Unit
+        }
+        refresh()
+        syncSpatial()
+    }
+
+    private fun onData(event: RoomEvent.DataReceived) {
+        val from = event.participant?.identity?.value ?: return
+        val topic = event.topic ?: return
+        val plain = sealer.open(from, topic, event.data) ?: return
+        _data.tryEmit(GroupDataMessage(from, topic, plain))
+    }
+
+    /** Fresh local key for the current membership, sent to every remote member over Signal. */
+    private suspend fun rekey() {
+        val key = keyRing.rotateLocal()
+        val recipients = room.remoteParticipants.values.mapNotNull { it.identity?.value }
+        if (recipients.isEmpty()) return
+        try {
+            keyDistributor.send(grant.callId, recipients, CallKeyEnvelope(grant.callId, key.keyIndex, key.material))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SafeLogger.e(TAG, e) { "group key distribution failed" }
+        }
+    }
+
+    private fun applySubscriptions() {
+        val remotes = room.remoteParticipants.values
+        val videoPubs = ArrayList<Pair<VideoPublicationRef, RemoteTrackPublication>>()
+        remotes.forEach { p ->
+            val id = p.identity?.value ?: return@forEach
+            p.trackPublications.values.filterIsInstance<RemoteTrackPublication>().forEach { pub ->
+                if (pub.kind == Track.Kind.VIDEO) {
+                    videoPubs += VideoPublicationRef(id, pub.sid, pub.source == Track.Source.SCREEN_SHARE) to pub
+                } else if (!pub.subscribed) {
+                    pub.setSubscribed(true)
+                }
+            }
+        }
+        val plan = TileSubscriptionPlanner.plan(videoPubs.map { it.first }, visibleTiles, network.profile.value, audioOnlySaver)
+        videoPubs.forEach { (ref, pub) ->
+            val sub = plan[ref.trackSid] ?: return@forEach
+            if (pub.subscribed != sub.subscribed) pub.setSubscribed(sub.subscribed)
+            if (sub.subscribed) {
+                pub.setVideoQuality(sub.quality.toLiveKit())
+                pub.setVideoDimensions(Track.Dimensions(sub.widthPx, sub.heightPx))
+            }
+        }
+    }
+
+    private fun refresh() {
+        val local = room.localParticipant
+        val members = buildList {
+            add(local.snapshot(localParticipantId, localName, isLocal = true))
+            room.remoteParticipants.values.take(GroupCallState.MAX_PARTICIPANTS - 1).forEach { p ->
+                val id = p.identity?.value ?: return@forEach
+                add(p.snapshot(id, p.name ?: "", isLocal = false))
+            }
+        }
+        _state.update {
+            it.copy(
+                phase = if (it.phase == GroupCallPhase.CONNECTING && room.state == Room.State.CONNECTED) {
+                    GroupCallPhase.CONNECTED
+                } else {
+                    it.phase
+                },
+                participants = members.toImmutableList(),
+                micMuted = !local.isMicrophoneEnabled,
+                cameraOn = local.isCameraEnabled,
+                screenSharing = local.isScreenShareActive(),
+            )
+        }
+    }
+
+    private fun Participant.snapshot(id: String, name: String, isLocal: Boolean): GroupParticipant {
+        val order = joinOrder.getOrPut(id) { joinOrder.size }
+        val previous = _state.value.participants.firstOrNull { it.id == id }
+        return GroupParticipant(
+            id = id,
+            displayName = name,
+            isLocal = isLocal,
+            audioLevel = audioLevel,
+            speaking = isSpeaking,
+            micOn = isMicrophoneEnabled,
+            cameraOn = isCameraEnabled,
+            screenSharing = isScreenShareActive(),
+            handRaised = previous?.handRaised ?: false,
+            joinOrder = order,
+        )
+    }
+
+    /** Applies a raise-hand change received over data messages (Phase 154). */
+    fun setHandRaised(participantId: String, raised: Boolean) = scope.launch {
+        _state.update { s ->
+            s.copy(participants = s.participants.map { if (it.id == participantId) it.copy(handRaised = raised) else it }.toImmutableList())
+        }
+    }
+
+    private fun Participant.isScreenShareActive(): Boolean =
+        trackPublications.values.any { it.source == Track.Source.SCREEN_SHARE && !it.muted }
+
+    private fun TileQuality.toLiveKit(): VideoQuality = when (this) {
+        TileQuality.LOW -> VideoQuality.LOW
+        TileQuality.MEDIUM -> VideoQuality.MEDIUM
+        TileQuality.HIGH -> VideoQuality.HIGH
+    }
+
+    private companion object {
+        const val TAG = "GroupCall"
+        const val DATA_BUFFER = 64
+        const val LEVEL_REFRESH_MS = 250L
+    }
+}
