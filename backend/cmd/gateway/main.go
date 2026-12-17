@@ -14,6 +14,8 @@ import (
 
 	"github.com/aether/backend/internal/config"
 	"github.com/aether/backend/internal/server"
+	"github.com/aether/backend/internal/store/postgres"
+	"github.com/aether/backend/migrations"
 )
 
 func main() {
@@ -32,13 +34,35 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	var checks []server.Check
+	if cfg.DatabaseURL != "" {
+		pool, err := postgres.Open(ctx, cfg.DatabaseURL)
+		if err != nil {
+			return err
+		}
+		defer pool.Close()
+		ms, err := postgres.LoadMigrations(migrations.FS)
+		if err != nil {
+			return err
+		}
+		applied, err := postgres.Migrate(ctx, pool, ms)
+		if err != nil {
+			return err
+		}
+		logger.Info("database migrated", "applied", applied)
+		if len(os.Args) > 1 && os.Args[1] == "migrate" {
+			return nil
+		}
+		checks = append(checks, server.Check{Name: "postgres", Ping: pool.Ping})
+	}
+
 	tlsCfg, err := server.LoadTLS(cfg.TLSCertFile, cfg.TLSKeyFile)
 	if err != nil {
 		return err
 	}
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           server.HealthHandler(nil),
+		Handler:           server.HealthHandler(checks),
 		TLSConfig:         tlsCfg,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
