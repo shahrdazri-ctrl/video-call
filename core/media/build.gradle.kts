@@ -21,6 +21,8 @@ dependencies {
     implementation(libs.media3.common)
     implementation(libs.media3.transformer)
     implementation(libs.media3.effect)
+    implementation(libs.media3.datasource)
+    implementation(libs.media3.exoplayer)
 
     api(libs.okhttp)
     implementation(libs.androidx.work.runtime)
