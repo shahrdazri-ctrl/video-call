@@ -1,0 +1,67 @@
+package com.aether.core.sync.backup
+
+import com.aether.core.crypto.backup.BackupBlobStore
+import com.aether.core.network.http.AuthenticatedHttp
+import com.aether.core.network.http.HttpRequest
+import com.aether.core.network.http.TrafficCategory
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.net.URLEncoder
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+/**
+ * [BackupBlobStore] over the gateway's `/v1/backup/objects` and `/v1/backup/list` endpoints: an opaque
+ * per-account object namespace holding the BackupEngine's encrypted chunks, sealed manifests and `latest` pointer
+ * (the server only ever sees ciphertext).
+ */
+class HttpBackupBlobStore(private val http: AuthenticatedHttp) : BackupBlobStore {
+    @Serializable
+    private data class Listing(val names: List<String> = emptyList())
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    override suspend fun exists(name: String): Boolean =
+        http.executeOrNull(HttpRequest("HEAD", objectUrl(name), category = TrafficCategory.MEDIA)) != null
+
+    override suspend fun put(name: String, data: ByteArray) {
+        http.execute(
+            HttpRequest(
+                method = "PUT",
+                url = objectUrl(name),
+                body = data,
+                contentType = OCTET_STREAM,
+                category = TrafficCategory.MEDIA,
+            ),
+        )
+    }
+
+    override suspend fun get(name: String): ByteArray {
+        val request = HttpRequest("GET", objectUrl(name), category = TrafficCategory.MEDIA, maxResponseBytes = MAX_OBJECT)
+        return http.executeOrNull(request)?.body ?: throw FileNotFoundException("backup object not found")
+    }
+
+    override suspend fun list(prefix: String): List<String> {
+        val url = http.url("$LIST_PATH?prefix=${URLEncoder.encode(prefix, Charsets.UTF_8.name())}")
+        val body = http.execute(HttpRequest.get(url, category = TrafficCategory.MEDIA)).body
+        return try {
+            json.decodeFromString(Listing.serializer(), body.decodeToString()).names
+        } catch (e: SerializationException) {
+            throw IOException("malformed backup listing", e)
+        }
+    }
+
+    private fun objectUrl(name: String): String {
+        require(NAME.matches(name)) { "invalid backup object name" }
+        return http.url("$OBJECTS_PATH/$name")
+    }
+
+    companion object {
+        const val OBJECTS_PATH = "/v1/backup/objects"
+        const val LIST_PATH = "/v1/backup/list"
+        private const val OCTET_STREAM = "application/octet-stream"
+        private const val MAX_OBJECT = 5 shl 20
+        private val NAME = Regex("^[a-z0-9]+(/[A-Za-z0-9._-]+)*$")
+    }
+}

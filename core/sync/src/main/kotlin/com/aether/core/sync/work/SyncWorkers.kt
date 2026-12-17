@@ -1,0 +1,67 @@
+package com.aether.core.sync.work
+
+import android.content.Context
+import androidx.hilt.work.HiltWorker
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.crypto.backup.BackupEngine
+import com.aether.core.sync.backup.BackupKeySource
+import com.aether.core.sync.outbox.OutboxProcessor
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import java.io.IOException
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Phase 072 — drains the outbox in the background (process restarted by WorkManager, app swiped away, Doze
+ * maintenance window). Rows that still wait for a backoff re-arm the next flush via [SyncWorkScheduler].
+ */
+@HiltWorker
+class OutboxFlushWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val outbox: OutboxProcessor,
+    private val scheduler: SyncWorkScheduler,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val sent = withTimeoutOrNull(MAX_RUN_MS) { outbox.drain() }
+        SafeLogger.d(TAG) { "outbox flush sent=${sent ?: "timeout"}" }
+        scheduler.rearmOutboxFlush()
+        return Result.success()
+    }
+
+    companion object {
+        private const val TAG = "OutboxFlushWorker"
+
+        /** Well under WorkManager's 10-minute execution limit. */
+        const val MAX_RUN_MS = 8 * 60_000L
+    }
+}
+
+/** Phase 072 — encrypted, deduplicated backup on an unmetered network while charging. */
+@HiltWorker
+class BackupWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val engine: BackupEngine,
+    private val keys: BackupKeySource,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val backupKeys = keys.keys() ?: return Result.success()
+        return try {
+            val result = engine.createBackup(backupKeys, keys.nextSequence())
+            keys.onBackupCompleted(result)
+            SafeLogger.i(TAG) { "backup ${result.sequence}: ${result.uploadedChunks} new, ${result.reusedChunks} reused chunks" }
+            Result.success()
+        } catch (e: IOException) {
+            SafeLogger.w(TAG, e) { "backup interrupted, attempt=$runAttemptCount" }
+            if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
+        }
+    }
+
+    companion object {
+        private const val TAG = "BackupWorker"
+        const val MAX_ATTEMPTS = 5
+    }
+}

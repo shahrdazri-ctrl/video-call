@@ -15,7 +15,12 @@ dependencies {
     implementation(projects.core.network)
     implementation(projects.core.crypto)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.hilt.work)
+    ksp(libs.androidx.hilt.compiler)
 
     testImplementation(libs.androidx.sqlite.framework)
     testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.work.testing)
+    testImplementation(libs.zstd.jni)
 }

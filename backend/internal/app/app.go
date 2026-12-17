@@ -9,6 +9,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/aether/backend/internal/auth"
+	"github.com/aether/backend/internal/backup"
 	"github.com/aether/backend/internal/codec"
 	"github.com/aether/backend/internal/config"
 	"github.com/aether/backend/internal/media"
@@ -166,6 +167,9 @@ func New(cfg *config.Config, st Stores, checks []server.Check, sender auth.OTPSe
 		PublicURL: cfg.PublicURL,
 	}
 	a.Media.Routes(mux, a.Auth.Middleware)
+	if objects, ok := blobs.(backup.Objects); ok {
+		(&backup.Service{Objects: objects}).Routes(mux, a.Auth.Middleware)
+	}
 	a.Handler = mux
 	return a, nil
 }
