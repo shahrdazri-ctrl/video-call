@@ -12,6 +12,8 @@ import com.aether.feature.settings.backup.BackupCredentialVault
 import com.aether.feature.settings.backup.BackupScheduler
 import com.aether.feature.settings.backup.PasskeyPrfClient
 import com.aether.feature.settings.backup.WorkManagerBackupScheduler
+import com.aether.feature.settings.language.AppCompatLocaleController
+import com.aether.feature.settings.language.AppLocaleController
 import com.aether.feature.settings.security.PasskeyCreator
 import com.aether.feature.settings.security.TwoStepPinManager
 import com.aether.feature.settings.security.TwoStepVerificationGateway
@@ -70,4 +72,7 @@ object SettingsModule {
 interface SettingsBindings {
     @Binds
     fun bindBackupScheduler(impl: WorkManagerBackupScheduler): BackupScheduler
+
+    @Binds
+    fun bindAppLocaleController(impl: AppCompatLocaleController): AppLocaleController
 }

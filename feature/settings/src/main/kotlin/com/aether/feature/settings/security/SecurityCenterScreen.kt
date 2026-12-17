@@ -266,12 +266,13 @@ private fun KeystoreSection(level: KeySecurityLevel?) {
     val title = stringResource(R.string.settings_keystore_title)
     val labelText = stringResource(label)
     val detailText = stringResource(detail)
+    val description = stringResource(R.string.settings_a11y_status, title, labelText, detailText)
     SettingsSection(title = title) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .clearAndSetSemantics { contentDescription = "$title, $labelText. $detailText" }
+                .clearAndSetSemantics { contentDescription = description }
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),

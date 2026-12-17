@@ -61,12 +61,12 @@
         <item quantity="other">%1$s (%2$d excluded)</item>
     </plurals>
     <plurals name="settings_privacy_excluded_count">
-        <item quantity="one">%d contact excluded</item>
-        <item quantity="other">%d contacts excluded</item>
+        <item quantity="one">%1$d contact excluded</item>
+        <item quantity="other">%1$d contacts excluded</item>
     </plurals>
     <plurals name="settings_privacy_exclude_action">
-        <item quantity="one">Exclude %d contact</item>
-        <item quantity="other">Exclude %d contacts</item>
+        <item quantity="one">Exclude %1$d contact</item>
+        <item quantity="other">Exclude %1$d contacts</item>
     </plurals>
     <string name="settings_privacy_exceptions_title">%1$s: exclude contacts</string>
     <string name="settings_privacy_search_contacts">Search contacts</string>
@@ -140,8 +140,8 @@
     <string name="settings_security_block_verified">Hold messages to verified contacts</string>
     <string name="settings_security_block_verified_summary">If a verified contact’s code changes, ask before sending</string>
     <plurals name="settings_security_code_changes">
-        <item quantity="one">%d security code change recorded on this device.</item>
-        <item quantity="other">%d security code changes recorded on this device.</item>
+        <item quantity="one">%1$d security code change recorded on this device.</item>
+        <item quantity="other">%1$d security code changes recorded on this device.</item>
     </plurals>
     <string name="settings_security_sessions">Active sessions</string>
     <string name="settings_security_this_device">This device</string>
@@ -157,8 +157,8 @@
     <string name="settings_audit_integrity">Log integrity</string>
     <string name="settings_audit_checking">Verifying…</string>
     <plurals name="settings_audit_intact">
-        <item quantity="one">Intact · %d entry</item>
-        <item quantity="other">Intact · %d entries</item>
+        <item quantity="one">Intact · %1$d entry</item>
+        <item quantity="other">Intact · %1$d entries</item>
     </plurals>
     <string name="settings_audit_tampered">Tampering detected at entry %1$d</string>
     <string name="settings_audit_verify">Verify log again</string>
@@ -172,8 +172,8 @@
     <string name="settings_security_msg_pin_changed">Your PIN was changed.</string>
     <string name="settings_security_msg_pin_disabled">Two-step verification is off.</string>
     <plurals name="settings_security_msg_pin_wrong">
-        <item quantity="one">Incorrect PIN. %d attempt left before a temporary lock.</item>
-        <item quantity="other">Incorrect PIN. %d attempts left before a temporary lock.</item>
+        <item quantity="one">Incorrect PIN. %1$d attempt left before a temporary lock.</item>
+        <item quantity="other">Incorrect PIN. %1$d attempts left before a temporary lock.</item>
     </plurals>
     <string name="settings_security_msg_pin_locked">Too many attempts. Try again after %1$s.</string>
     <string name="settings_security_msg_passkey_added">Passkey created.</string>
@@ -406,4 +406,24 @@
     <string name="settings_backup_msg_key_ok">Your recovery key is correct</string>
     <string name="settings_backup_msg_key_bad">That is not your current recovery key</string>
     <string name="settings_backup_msg_copied">Key copied. Paste it into a password manager, then clear your clipboard.</string>
+
+    <!-- Accessibility composition of several labels into one spoken description -->
+    <string name="settings_a11y_pair">%1$s, %2$s</string>
+    <string name="settings_a11y_status">%1$s, %2$s. %3$s</string>
+
+    <!-- Language (phase 175) -->
+    <string name="settings_language_app">App language</string>
+    <string name="settings_language_footer">Aether restarts the screen to apply the new language. Messages are never translated automatically.</string>
+    <string name="settings_language_system">System default</string>
+    <string name="settings_language_system_summary">Follow your phone’s language</string>
+    <string name="settings_language_endonym_en" translatable="false">English</string>
+    <string name="settings_language_endonym_es" translatable="false">Español</string>
+    <string name="settings_language_endonym_ar" translatable="false">العربية</string>
+    <string name="settings_language_endonym_hi" translatable="false">हिन्दी</string>
+    <string name="settings_language_endonym_fr" translatable="false">Français</string>
+    <string name="settings_language_name_en">English</string>
+    <string name="settings_language_name_es">Spanish</string>
+    <string name="settings_language_name_ar">Arabic</string>
+    <string name="settings_language_name_hi">Hindi</string>
+    <string name="settings_language_name_fr">French</string>
 </resources>

@@ -7,6 +7,8 @@ import com.aether.core.database.prefs.BackupPreferencesRepository
 import com.aether.core.database.prefs.ChatAppearanceRepository
 import com.aether.core.database.prefs.ChatAppearanceStore
 import com.aether.core.database.prefs.JsonPreferencesStore
+import com.aether.core.database.prefs.LanguagePreferences
+import com.aether.core.database.prefs.LanguagePreferencesRepository
 import com.aether.core.database.prefs.NotificationPreferences
 import com.aether.core.database.prefs.NotificationPreferencesRepository
 import com.aether.core.database.prefs.PrivacyPreferences
@@ -121,6 +123,23 @@ object PreferencesModule {
             scope = scope,
             tag = BackupPreferencesRepository.TAG,
             sanitize = BackupPreferencesRepository.sanitize,
+        ),
+    )
+
+    @Provides
+    @Singleton
+    fun provideLanguagePreferences(
+        @ApplicationContext context: Context,
+        @PreferencesScope scope: CoroutineScope,
+    ): LanguagePreferencesRepository = LanguagePreferencesRepository(
+        JsonPreferencesStore.create(
+            context = context,
+            fileName = LanguagePreferencesRepository.FILE_NAME,
+            serializer = LanguagePreferences.serializer(),
+            defaultValue = LanguagePreferencesRepository.DEFAULT,
+            scope = scope,
+            tag = LanguagePreferencesRepository.TAG,
+            sanitize = LanguagePreferencesRepository.sanitize,
         ),
     )
 }

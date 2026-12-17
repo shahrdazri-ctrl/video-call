@@ -24,12 +24,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.feature.settings.R
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
@@ -93,11 +95,12 @@ internal fun LegendRow(color: Color, label: String, value: String) {
 internal fun SavingsBar(savings: SavingsUi, maxRaw: Long, title: String, detail: String) {
     val colors = AetherTheme.colors
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val description = stringResource(R.string.settings_a11y_pair, title, detail)
     Column(
         Modifier.fillMaxWidth().padding(
             horizontal = 16.dp,
             vertical = 8.dp,
-        ).clearAndSetSemantics { contentDescription = "$title, $detail" },
+        ).clearAndSetSemantics { contentDescription = description },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = AetherTheme.typography.bodyEmphasis, color = colors.ink, modifier = Modifier.weight(1f))
