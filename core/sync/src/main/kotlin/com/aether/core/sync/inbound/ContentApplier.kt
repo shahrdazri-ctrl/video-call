@@ -1,0 +1,113 @@
+package com.aether.core.sync.inbound
+
+import com.aether.core.common.id.Ulid
+import com.aether.core.database.dao.ChatDao
+import com.aether.core.database.dao.MessageDao
+import com.aether.core.database.dao.UserDao
+import com.aether.core.database.entity.ChatEntity
+import com.aether.core.database.entity.MessageEntity
+import com.aether.core.database.entity.UserEntity
+import com.aether.core.database.model.ChatType
+import com.aether.core.database.model.MessageStatus
+import com.aether.core.database.model.MessageType
+import com.aether.core.database.relation.MessageBundle
+import com.aether.core.proto.WireIds.toUlidOrNull
+import com.aether.core.proto.wire.Content
+import com.aether.core.proto.wire.MediaAttachment
+import java.time.Instant
+
+/** Applies one decrypted envelope to the database; called inside the sync engine's batch transaction. */
+fun interface InboundApplier {
+    /** Returns true if the envelope changed local state (false for duplicates and stale operations). */
+    suspend fun apply(item: Opened.Decrypted, receivedAt: Instant): Boolean
+}
+
+/**
+ * Turns received `Content` into rows. New messages go through `MessageDao.insertIncoming` (duplicates by ULID are
+ * ignored, so mailbox redeliveries are harmless). Operations on existing messages (reactions, edits, revokes,
+ * votes, checklist ops) are delegated to [operations].
+ */
+class ContentApplier(
+    private val chats: ChatDao,
+    private val users: UserDao,
+    private val messages: MessageDao,
+    private val operations: OperationApplier? = null,
+) : InboundApplier {
+    override suspend fun apply(item: Opened.Decrypted, receivedAt: Instant): Boolean {
+        val content = item.content
+        val id = item.envelope.id.toUlidOrNull() ?: return false
+        val chatId = resolveChat(item)
+        if (content.isOperation()) return operations?.apply(chatId, id, item, receivedAt) ?: false
+        val serverTs = item.envelope.serverTs.takeIf { it > 0 }?.let(Instant::ofEpochMilli)
+        val message = MessageEntity(
+            id = id,
+            chatId = chatId,
+            senderUserId = item.senderUser,
+            senderDeviceId = item.senderDevice,
+            isOutgoing = false,
+            type = content.messageType(),
+            body = content.text.takeIf { it.isNotEmpty() },
+            status = MessageStatus.RECEIVED,
+            timestamp = content.sentAt.takeIf { it > 0 }?.let(Instant::ofEpochMilli) ?: serverTs ?: receivedAt,
+            serverTimestamp = serverTs,
+            receivedAt = receivedAt,
+            replyToMessageId = runCatching { content.reply.messageId.toUlidOrNull() }.getOrNull(),
+            threadRootId = runCatching { content.threadRoot.toUlidOrNull() }.getOrNull(),
+            expireTimerSeconds = content.expireTimerS.takeIf { it > 0 }?.toLong(),
+        )
+        val mentionsSelf = content.mentionsList.isNotEmpty()
+        return messages.insertIncoming(MessageBundle(message), countAsUnread = true, mentionsSelf = mentionsSelf)
+    }
+
+    private suspend fun resolveChat(item: Opened.Decrypted): Ulid {
+        ensureUser(item.senderUser, item.envelope.serverTs)
+        val group = runCatching { item.envelope.groupId.toUlidOrNull() }.getOrNull()
+        val at = Instant.ofEpochMilli(item.envelope.serverTs)
+        if (group != null) {
+            if (chats.get(group) == null) chats.insert(ChatEntity(id = group, type = ChatType.GROUP, createdAt = at, updatedAt = at))
+            return group
+        }
+        return chats.getOrCreateDirectChat(item.senderUser) {
+            ChatEntity(
+                id = directChatId(item.envelope.id.toUlidOrNull()),
+                type = ChatType.DIRECT,
+                peerUserId = item.senderUser,
+                createdAt = at,
+                updatedAt = at,
+            )
+        }.id
+    }
+
+    /** A sender we have never seen gets a minimal row (display name = id) until contact sync fills it in. */
+    private suspend fun ensureUser(userId: String, serverTs: Long) {
+        if (users.get(userId) != null) return
+        val at = Instant.ofEpochMilli(serverTs)
+        users.upsert(UserEntity(id = userId, displayName = userId, isContact = false, createdAt = at, updatedAt = at))
+    }
+
+    /** New direct chats take the first message's ULID as their id (unique, time-ordered). */
+    private fun directChatId(messageId: Ulid?): Ulid = requireNotNull(messageId)
+
+    private fun Content.isOperation(): Boolean = hasReaction() || hasEdit() || hasRevoke() || hasPollVote() || hasChecklist()
+
+    private fun Content.messageType(): MessageType = when {
+        hasPoll() -> MessageType.POLL
+        hasLocation() -> MessageType.LOCATION
+        hasContact() -> MessageType.CONTACT_CARD
+        attachmentsCount > 0 -> when (getAttachments(0).kind) {
+            MediaAttachment.Kind.IMAGE -> MessageType.IMAGE
+            MediaAttachment.Kind.VIDEO -> MessageType.VIDEO
+            MediaAttachment.Kind.VOICE_NOTE, MediaAttachment.Kind.AUDIO -> MessageType.VOICE_NOTE
+            MediaAttachment.Kind.STICKER -> MessageType.STICKER
+            MediaAttachment.Kind.VIDEO_CIRCLE -> MessageType.VIDEO_CIRCLE
+            MediaAttachment.Kind.GIF -> MessageType.GIF
+            else -> MessageType.DOCUMENT
+        }
+        else -> MessageType.TEXT
+    }
+}
+
+/** Applies a non-message operation (Phase 070 conflict resolution). */
+fun interface OperationApplier {
+    suspend fun apply(chatId: Ulid, operationId: Ulid, item: Opened.Decrypted, receivedAt: Instant): Boolean
+}
