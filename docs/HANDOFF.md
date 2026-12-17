@@ -12,7 +12,7 @@
 | Branch with all verified work | `main` (also on `claude/stoic-pascal-hvp5qw`) |
 | Phases complete & verified | **127 / 200**. Each has a ledger row and a commit hash. |
 | Phases remaining | **73**: 019, 020, 081–120, 140, 160–166, 178–200 |
-| CI | `.github/workflows/android.yml`. It runs three jobs: build + lint + unit tests; an API 34 emulator running `connectedDebugAndroidTest`; and Go backend tests. **Until phase 019 lands, `:app` is excluded with `-x :app:*` and is assembled in a non-blocking step.** WP1 removes those exclusions. |
+| CI | `.github/workflows/android.yml`. It runs three jobs: build + lint + unit tests; an API 34 emulator running `connectedDebugAndroidTest`; and Go backend tests. **Until phase 019 lands, `:app` is excluded with `-x :app:*` and is assembled in a non-blocking step.** WP1 removes those exclusions. Current state on `main`: build, lint and unit tests ✅; Go ✅; emulator ❌, with 2 of 17 device tests failing (gaps G7 and G10). |
 | Installable app? | **Not yet.** `:app` is still the phase-003 shell. Its Hilt graph is incomplete; see §4. |
 
 ### What is done (verified)
@@ -142,9 +142,10 @@ Startup and manifest duties:
 | G4 | Group sends fan out per device, not as one Sender-Key ciphertext on the wire. | WP4 (phase 110), using `SenderKeyDistributor` from the groups WIP. |
 | G5 | Pins are local-only: there is no HLC field on the wire. | WP3/WP4 (phase 109): add the field to the proto and apply it with LWW. |
 | G6 | Removing a reaction leaves no tombstone, so the removal does not sync. | Phase 094: add a tombstone event. |
-| G7 | FTS **relevance** search p95 is 30 ms; newest-first p95 is 3.7 ms. | Phase 088: rank with a bm25 cap, or prefilter by recency. |
+| G7 | FTS **relevance** search is too slow. On the JVM/Robolectric run, p95 is 30 ms (newest-first p95 is 3.7 ms). **On the CI API 34 emulator, `SqlCipherStressTest.searchUsesFts5AndMeetsTheLatencyBudget` fails with p50 35.9 ms, p95 828 ms, max 1323 ms, against a 15 ms budget.** | Phase 088: rank with a bm25 cap, prefilter by recency, or use an external-content FTS table with `rank` precomputed. Re-measure on a real device as well, because the CI emulator uses software GPU and a shared CPU. |
 | G8 | The ≥55 % compression target holds for envelope bursts (85.2 %) but not for a single isolated message. | Document it in phase 196, or train a larger dictionary in `tools/zdict`. |
-| G9 | Instrumentation tests have not yet run on an emulator. | The first CI emulator run after WP1 lands. |
+| G9 | Instrumentation tests now run on the CI emulator, with `:app` excluded: **15 of 17 pass**. The two failures are G7 and G10. | Gate 140 (G10) and phase 088 (G7). Do not `@Ignore` either test. |
+| G10 | `DeviceMediaPipelineTest.transcodesToFastStartDataSaverAndCircle`: the data-saver transcode of a 640×480 source comes out with its short side at **384**, but the test expects 480, on the API 34 emulator's encoder. | Gate 140: check the encoder's supported sizes and alignment (`MediaCodecInfo.VideoCapabilities`) in the transcode size policy. Decide whether the policy or the test expectation is correct. |
 
 ---
 
