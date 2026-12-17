@@ -19,10 +19,10 @@ object ScreenCaptureDetector {
 
     /** Registers [onCaptured]; returns a handle that unregisters on close, or null when unsupported. */
     fun register(activity: Activity, onCaptured: () -> Unit): Closeable? =
-        if (isSupported()) registerApi34(activity, onCaptured) else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) registerApi34(activity, onCaptured) else null
 
     /** Emits each time the user captures the screen while [activity] is visible. */
-    fun captures(activity: Activity): Flow<Unit> = if (!isSupported()) {
+    fun captures(activity: Activity): Flow<Unit> = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         emptyFlow()
     } else {
         callbackFlow {
