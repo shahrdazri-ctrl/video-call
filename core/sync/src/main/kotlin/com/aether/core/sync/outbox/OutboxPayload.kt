@@ -25,10 +25,19 @@ sealed interface OutboxPayload {
         val flags: Int = 0,
         val deliverAtMillis: Long = 0L,
         val selfSync: Boolean = true,
+        /**
+         * Sender-Key distribution (Phase 110) this content is encrypted under: the group id for group traffic. When set,
+         * the sealer encrypts **once** and the relay fans the single ciphertext out to every recipient device; `null`
+         * means pairwise Double Ratchet envelopes per device (1:1 chats, Sender Key distribution, membership snapshots).
+         */
+        val senderKeyDistribution: Ulid? = null,
     ) : OutboxPayload {
         init {
             require(recipients.isNotEmpty() || selfSync) { "an envelope needs at least one recipient" }
         }
+
+        /** The same envelope sealed pairwise per device (transports without a fan-out relay, e.g. the Nearby mesh). */
+        fun pairwise(): Envelope = Envelope(envelopeId, recipients, content, groupId, flags, deliverAtMillis, selfSync, null)
     }
 
     /** End-to-end receipts ([kind] = `AckBatch.Kind` number) for messages [senderUser] sent in [chatId]. */
@@ -40,7 +49,9 @@ sealed interface OutboxPayload {
     ) : OutboxPayload
 
     companion object {
-        private const val VERSION = 1
+        /** Version 2 appends [Envelope.senderKeyDistribution]; version 1 rows (queued before the upgrade) stay pairwise. */
+        private const val VERSION = 2
+        private const val VERSION_PAIRWISE_ONLY = 1
         private const val TYPE_ENVELOPE = 1
         private const val TYPE_RECEIPT = 2
         private const val MAX_CONTENT = 256 * 1024
@@ -63,6 +74,8 @@ sealed interface OutboxPayload {
                         out.writeBoolean(payload.selfSync)
                         out.writeInt(payload.content.size)
                         out.write(payload.content)
+                        out.writeBoolean(payload.senderKeyDistribution != null)
+                        payload.senderKeyDistribution?.let { out.writeUlid(it) }
                     }
                     is Receipt -> {
                         out.writeByte(TYPE_RECEIPT)
@@ -79,7 +92,8 @@ sealed interface OutboxPayload {
 
         /** Throws [IOException] for a corrupt or unknown payload. */
         fun decode(bytes: ByteArray): OutboxPayload = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-            if (input.readUnsignedByte() != VERSION) throw IOException("unknown outbox payload version")
+            val version = input.readUnsignedByte()
+            if (version != VERSION && version != VERSION_PAIRWISE_ONLY) throw IOException("unknown outbox payload version")
             when (input.readUnsignedByte()) {
                 TYPE_ENVELOPE -> {
                     val id = input.readUlid()
@@ -91,7 +105,8 @@ sealed interface OutboxPayload {
                     val size = input.readInt()
                     if (size !in 0..MAX_CONTENT) throw IOException("content size $size")
                     val content = ByteArray(size).also(input::readFully)
-                    Envelope(id, recipients, content, group, flags, deliverAt, selfSync)
+                    val distribution = if (version >= VERSION && input.readBoolean()) input.readUlid() else null
+                    Envelope(id, recipients, content, group, flags, deliverAt, selfSync, distribution)
                 }
                 TYPE_RECEIPT -> Receipt(
                     kind = input.readInt(),

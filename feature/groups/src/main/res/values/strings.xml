@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Common -->
+    <string name="groups_back">Back</string>
+    <string name="groups_next">Next</string>
+    <string name="groups_save">Save</string>
+    <string name="groups_cancel">Cancel</string>
+    <string name="groups_you">You</string>
+    <string name="groups_role_owner">Owner</string>
+    <string name="groups_role_admin">Admin</string>
+    <string name="groups_role_moderator">Moderator</string>
+    <string name="groups_role_member">Member</string>
+
+    <!-- Errors -->
+    <string name="groups_error_permission">You don\'t have permission to do that in this group.</string>
+    <string name="groups_error_full">This group has reached its 1,024-member limit.</string>
+    <string name="groups_error_not_found">This group is no longer available.</string>
+    <string name="groups_error_invalid">Please check the details and try again.</string>
+    <string name="groups_error_network">Couldn\'t reach the server. Your change will retry when you\'re back online.</string>
+    <string name="groups_error_generic">Something went wrong. Please try again.</string>
+
+    <!-- Phase 110: create group -->
+    <string name="groups_create_title">New group</string>
+    <string name="groups_create_add_members">Add members</string>
+    <string name="groups_create_action">Create group</string>
+    <plurals name="groups_selected_count">
+        <item quantity="one">%1$d of %2$d selected</item>
+        <item quantity="other">%1$d of %2$d selected</item>
+    </plurals>
+    <string name="groups_search_contacts">Search name or @username</string>
+    <string name="groups_contacts">Contacts on Aether</string>
+    <string name="groups_no_contacts">No contacts match your search.</string>
+    <string name="groups_remove_selection">Remove %1$s</string>
+    <string name="groups_name">Group name</string>
+    <string name="groups_description_optional">Description (optional)</string>
+    <string name="groups_e2ee_note">Messages, the name, icon and description are end-to-end encrypted. Only members can read them.</string>
+    <string name="groups_pick_icon">Choose group icon</string>
+    <string name="groups_remove_icon">Remove group icon</string>
+    <plurals name="groups_member_count">
+        <item quantity="one">%d member</item>
+        <item quantity="other">%d members</item>
+    </plurals>
+
+    <!-- Phase 110: group info -->
+    <string name="groups_edit_info">Edit name &amp; description</string>
+    <string name="groups_change_icon">Change group icon</string>
+    <string name="groups_permissions">Permissions &amp; slow mode</string>
+    <string name="groups_permissions_hint">Who can send, add members, approve requests</string>
+    <string name="groups_invite_link">Invite link &amp; QR code</string>
+    <plurals name="groups_pending_requests">
+        <item quantity="one">%d request waiting for approval</item>
+        <item quantity="other">%d requests waiting for approval</item>
+    </plurals>
+    <string name="groups_add_members">Add members</string>
+    <plurals name="groups_add_count">
+        <item quantity="one">Add %d member</item>
+        <item quantity="other">Add %d members</item>
+    </plurals>
+    <string name="groups_not_member">You\'re no longer a member of this group.</string>
+    <string name="groups_message_member">Message %1$s</string>
+    <string name="groups_make_admin">Make group admin</string>
+    <string name="groups_make_moderator">Make moderator</string>
+    <string name="groups_demote_to_moderator">Change to moderator</string>
+    <string name="groups_demote_to_member">Remove admin rights</string>
+    <string name="groups_remove_member">Remove from group</string>
+    <string name="groups_leave">Leave group</string>
+    <string name="groups_leave_title">Leave \"%1$s\"?</string>
+    <string name="groups_leave_body">You\'ll stop receiving messages. New messages are encrypted with fresh keys you won\'t have.</string>
+</resources>

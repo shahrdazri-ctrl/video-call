@@ -149,6 +149,10 @@ message EncryptedMessage {
   uint32 group_epoch = 11;
   // Scheduled delivery time (server holds the envelope until then); 0 = now.
   uint64 deliver_at = 12;
+  // Sender-Key fan-out (Phase 110): concatenated 16-byte user ids (at most 1,024). With type SENDER_KEY the relay
+  // copies this one ciphertext to every device of every listed user (except the sending device) and strips the list
+  // from the delivered copies; `recipient` then names the distribution (group id). Empty = ordinary addressed send.
+  bytes fanout_recipients = 13;
 }
 
 // Plaintext inner payload. Never leaves the device unencrypted: serialized → Zstd dictionary → AEAD.
@@ -193,6 +197,11 @@ message Content {
   // Per-account state mirrored to the sender's own linked devices only (Phase 166). Ignored unless the envelope was
   // sent by the receiving account itself.
   SelfSync self_sync = 30;
+  // Group control (membership, roles, policy, admin log): applied by every member, never rendered as a bubble.
+  // Tags 31+ are reserved for EPOCH 6 power features so they never collide with chat-feature tags.
+  GroupEvent group_event = 31;
+  // Calendar invite (.ics) or an RSVP to one (Phase 116).
+  CalendarInvite calendar = 32;
 }
 
 message Reply {
@@ -349,6 +358,8 @@ message Location {
   bool live = 6;
   uint32 live_seq = 7;
   uint64 live_until = 8;
+  // Live update of an existing live-location message: the id of that message (Phase 115).
+  bytes live_message_id = 9;
 }
 
 message ContactCard {
@@ -357,6 +368,23 @@ message ContactCard {
   bytes user_id = 3;
   string organization = 4;
   repeated string emails = 5;
+  // Full vCard 3.0/4.0 text for lossless "Save to Contacts" (Phase 116).
+  string vcard = 6;
+}
+
+message CalendarInvite {
+  enum Rsvp {
+    RSVP_UNSPECIFIED = 0;
+    ACCEPTED = 1;
+    DECLINED = 2;
+    TENTATIVE = 3;
+  }
+  // RFC 5545 VCALENDAR text with one VEVENT (empty on a bare RSVP).
+  string ics = 1;
+  // UID of the VEVENT this invite (or RSVP) refers to.
+  string event_uid = 2;
+  // Set on an RSVP reply; UNSPECIFIED on the invite itself.
+  Rsvp rsvp = 3;
 }
 
 message LinkPreview {
@@ -539,12 +567,19 @@ message GroupEvent {
     SENDER_KEY_ROTATED = 7;
     INVITE_LINK_RESET = 8;
     DELETED = 9;
+    // Permission bitmask / slow mode / join-approval policy changed (Phase 111).
+    POLICY_CHANGED = 10;
+    // A pending join request was approved by an admin (Phase 112); `members` holds the approved users.
+    JOIN_APPROVED = 11;
+    // Admin-only: one sealed Admin Action Log entry (`admin_log`) for the other admins (Phase 111).
+    ADMIN_LOG = 12;
   }
   enum Role {
     ROLE_UNSPECIFIED = 0;
     MEMBER = 1;
     ADMIN = 2;
     OWNER = 3;
+    MODERATOR = 4;
   }
   bytes group_id = 1;
   Type type = 2;
@@ -557,6 +592,26 @@ message GroupEvent {
   // Title/description/avatar encrypted under the group master key (server never sees them).
   bytes encrypted_metadata = 7;
   uint64 ts = 8;
+  // Plaintext-inside-E2EE group state (only ever carried inside an encrypted `Content`).
+  string title = 9;
+  string description = 10;
+  // GroupPermissions bitmask: a set bit means plain members may perform the action.
+  uint64 permissions = 11;
+  // Slow mode interval in seconds (0 = off; 10, 30, 60, 300).
+  uint32 slow_mode_s = 12;
+  bool join_approval = 13;
+  // Admin Action Log entry sealed under the group's admin-log key (AES-256-GCM).
+  bytes admin_log = 14;
+  // CREATED / MEMBERS_ADDED snapshot: one role per entry of `members`, packed GroupEvent.Role numbers.
+  repeated uint32 member_roles = 15 [packed = true];
+  // Community this group belongs to, and whether it is the community's read-only announcement feed (Phase 113).
+  bytes community_id = 16;
+  bool announcement = 17;
+  // The admin-log key itself, only in events addressed to admins.
+  bytes admin_log_key = 18;
+  // With `community_id`: the community's name/description so members can build the umbrella from any topic snapshot.
+  string community_title = 19;
+  string community_description = 20;
 }
 
 message PresenceUpdate {

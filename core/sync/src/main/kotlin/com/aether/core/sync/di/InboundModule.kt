@@ -32,6 +32,10 @@ import com.aether.core.sync.engine.RelayInboundSource
 import com.aether.core.sync.engine.SchedulerServerAckSink
 import com.aether.core.sync.engine.ServerAckSink
 import com.aether.core.sync.engine.SyncEngine
+import com.aether.core.sync.fanout.SenderKeyDistributor
+import com.aether.core.sync.fanout.SenderKeyEnvelopeOpener
+import com.aether.core.sync.groups.GroupEventApplier
+import com.aether.core.sync.groups.PowerFeaturesInboundApplier
 import com.aether.core.sync.inbound.ContentApplier
 import com.aether.core.sync.inbound.InboundApplier
 import com.aether.core.sync.inbound.InboundEnvelopeOpener
@@ -53,8 +57,12 @@ import kotlinx.coroutines.flow.filterNotNull
 @InstallIn(SingletonComponent::class)
 object InboundModule {
     @Provides
-    fun provideOpener(sessions: SessionManager, compressor: ZstdDictionaryCompressor): InboundEnvelopeOpener =
-        SessionEnvelopeOpener(sessions, compressor)
+    fun provideOpener(
+        sessions: SessionManager,
+        compressor: ZstdDictionaryCompressor,
+        senderKeys: SenderKeyDistributor,
+    ): InboundEnvelopeOpener =
+        SenderKeyEnvelopeOpener(SessionEnvelopeOpener(sessions, compressor), senderKeys, compressor)
 
     @Provides
     fun provideOperationApplier(
@@ -111,7 +119,11 @@ object InboundModule {
         polls: PollDao,
         selfSync: SelfSyncApplier,
         addressing: ChatAddressing,
-    ): InboundApplier = ContentApplier(chats, users, messages, operations, callKeys, polls, selfSync) { addressing.selfUserId() }
+        groupEvents: GroupEventApplier,
+    ): InboundApplier = PowerFeaturesInboundApplier(
+        ContentApplier(chats, users, messages, operations, callKeys, polls, selfSync) { addressing.selfUserId() },
+        groupEvents,
+    )
 
     @Provides
     @Singleton

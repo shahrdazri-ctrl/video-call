@@ -1,0 +1,152 @@
+package com.aether.core.sync.groups.di
+
+import android.content.Context
+import com.aether.core.common.dispatchers.AetherDispatchers
+import com.aether.core.common.id.UlidGenerator
+import com.aether.core.common.time.Clock
+import com.aether.core.crypto.group.SenderKeyStore
+import com.aether.core.crypto.identity.ProtocolAddress
+import com.aether.core.crypto.session.SessionManager
+import com.aether.core.database.DatabaseTransactionRunner
+import com.aether.core.database.dao.ChatDao
+import com.aether.core.database.dao.CommunityDao
+import com.aether.core.database.dao.DbMetaDao
+import com.aether.core.database.dao.DeviceDao
+import com.aether.core.database.dao.GroupDao
+import com.aether.core.database.dao.UserDao
+import com.aether.core.network.relay.DeviceCredentials
+import com.aether.core.sync.crdt.HybridLogicalClock
+import com.aether.core.sync.fanout.GroupCryptoSession
+import com.aether.core.sync.fanout.LocalDeviceAddress
+import com.aether.core.sync.fanout.SenderKeyDistributor
+import com.aether.core.sync.fanout.SenderKeyPolicy
+import com.aether.core.sync.fanout.SenderKeyShareLedger
+import com.aether.core.sync.groups.GroupAvatarStore
+import com.aether.core.sync.groups.GroupEventApplier
+import com.aether.core.sync.groups.GroupEventHandler
+import com.aether.core.sync.groups.GroupEventSender
+import com.aether.core.sync.groups.GroupRepository
+import com.aether.core.sync.groups.GroupSenderKeyPolicy
+import com.aether.core.sync.groups.SelfUserId
+import com.aether.core.sync.outbox.OutboxProcessor
+import com.aether.core.sync.outbox.OutboxTransport
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import dagger.multibindings.Multibinds
+import java.io.File
+import javax.inject.Qualifier
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+
+/** Process-lifetime scope for group background work (Sender Key distribution, delta polling, live location). */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class GroupsScope
+
+/**
+ * Data layer of groups, communities and channels (Phases 110–118).
+ *
+ * The wire side is wired in `OutboxModule` (group payloads are sealed once by `SenderKeyFanOutSealer`) and
+ * `InboundModule` (`SenderKeyEnvelopeOpener` opens SKDMs and Sender-Key envelopes; `PowerFeaturesInboundApplier`
+ * routes group events to [GroupEventApplier]).
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class GroupsDataModule {
+    @Multibinds
+    abstract fun groupEventHandlers(): Set<GroupEventHandler>
+
+    companion object {
+        @Provides
+        @Singleton
+        @GroupsScope
+        fun provideGroupsScope(dispatchers: AetherDispatchers): CoroutineScope = CoroutineScope(SupervisorJob() + dispatchers.default)
+
+        @Provides
+        fun provideSelfUserId(credentials: DeviceCredentials): SelfUserId = SelfUserId { credentials.userId().toString() }
+
+        @Provides
+        fun provideLocalDeviceAddress(credentials: DeviceCredentials): LocalDeviceAddress =
+            LocalDeviceAddress { ProtocolAddress(credentials.userId().toString(), credentials.deviceId()) }
+
+        @Provides
+        @Singleton
+        fun provideGroupCryptoSession(store: SenderKeyStore, sessions: SessionManager, address: LocalDeviceAddress): GroupCryptoSession =
+            GroupCryptoSession(store, sessions, address)
+
+        @Provides
+        fun provideSenderKeyPolicy(groups: GroupDao): SenderKeyPolicy = GroupSenderKeyPolicy(groups)
+
+        @Provides
+        @Singleton
+        fun provideSenderKeyDistributor(
+            crypto: GroupCryptoSession,
+            sessions: SessionManager,
+            devices: DeviceDao,
+            meta: DbMetaDao,
+            policy: SenderKeyPolicy,
+            transport: OutboxTransport,
+            ulids: UlidGenerator,
+            clock: Clock,
+        ): SenderKeyDistributor =
+            SenderKeyDistributor(crypto, sessions, devices, SenderKeyShareLedger(meta, clock), policy, transport, ulids)
+
+        @Provides
+        fun provideGroupEventSender(outbox: OutboxProcessor): GroupEventSender = GroupEventSender(outbox)
+
+        @Provides
+        @Singleton
+        fun provideGroupAvatarStore(@ApplicationContext context: Context, dispatchers: AetherDispatchers): GroupAvatarStore =
+            GroupAvatarStore(File(context.filesDir, "group_avatars"), dispatchers)
+
+        @Provides
+        @Singleton
+        @Suppress("LongParameterList") // One provider wiring the repository's collaborators; each is a distinct binding.
+        fun provideGroupRepository(
+            transaction: DatabaseTransactionRunner,
+            groups: GroupDao,
+            chats: ChatDao,
+            users: UserDao,
+            events: GroupEventSender,
+            distributor: SenderKeyDistributor,
+            avatars: GroupAvatarStore,
+            hlc: HybridLogicalClock,
+            ulids: UlidGenerator,
+            clock: Clock,
+            self: SelfUserId,
+            @GroupsScope scope: CoroutineScope,
+        ): GroupRepository = GroupRepository(
+            transaction,
+            groups,
+            chats,
+            users,
+            events,
+            distributor,
+            avatars,
+            hlc,
+            ulids,
+            clock,
+            self,
+            scope,
+        )
+
+        @Provides
+        @Singleton
+        fun provideGroupEventApplier(
+            groups: GroupDao,
+            chats: ChatDao,
+            users: UserDao,
+            communities: CommunityDao,
+            avatars: GroupAvatarStore,
+            distributor: SenderKeyDistributor,
+            hlc: HybridLogicalClock,
+            self: SelfUserId,
+            @GroupsScope scope: CoroutineScope,
+            handlers: Set<@JvmSuppressWildcards GroupEventHandler>,
+        ): GroupEventApplier = GroupEventApplier(groups, chats, users, communities, avatars, distributor, hlc, self, scope, handlers)
+    }
+}

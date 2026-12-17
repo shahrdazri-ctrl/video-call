@@ -1,0 +1,100 @@
+package com.aether.feature.groups.screenshots
+
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.paging.PagingData
+import androidx.paging.compose.collectAsLazyPagingItems
+import com.aether.core.database.model.GroupRole
+import com.aether.feature.groups.create.CreateGroupScreen
+import com.aether.feature.groups.create.CreateGroupStep
+import com.aether.feature.groups.create.CreateGroupUiState
+import com.aether.feature.groups.info.GroupInfoScreen
+import com.aether.feature.groups.info.GroupInfoUiState
+import com.aether.feature.groups.testing.GroupSamples
+import com.aether.feature.groups.testing.GroupsUnderTest
+import com.aether.feature.groups.testing.GroupsVariant
+import com.aether.feature.groups.testing.RecordingCreateActions
+import com.aether.feature.groups.testing.RecordingInfoActions
+import com.aether.feature.groups.testing.recordingNavigation
+import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.flow.flowOf
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Screens covered by the `:feature:groups` goldens (one entry per phase surface). */
+enum class GroupsScenario {
+    CreateMembers,
+    CreateDetails,
+    GroupInfoOwner,
+}
+
+/**
+ * Golden screenshots of the groups feature (light, dark, right-to-left). Record with
+ * `./gradlew :feature:groups:recordRoborazziDebug`, verify with `:feature:groups:verifyRoborazziDebug`.
+ */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w411dp-h891dp-xhdpi")
+class GroupsScreenshotTest(private val scenario: GroupsScenario, private val variant: GroupsVariant) {
+    @get:Rule
+    val rule = createComposeRule()
+
+    @Test
+    fun snapshot() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent { GroupsUnderTest(variant) { Scenario(scenario) } }
+        rule.mainClock.advanceTimeBy(SETTLE_MILLIS)
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("src/test/snapshots/groups/${variant.name}/${scenario.name}.png")
+    }
+
+    companion object {
+        private const val SETTLE_MILLIS = 2_000L
+
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}_{1}")
+        fun parameters(): List<Array<Any>> =
+            GroupsScenario.entries.flatMap { scenario -> GroupsVariant.entries.map { arrayOf(scenario, it) } }
+    }
+}
+
+@Composable
+private fun Scenario(scenario: GroupsScenario) {
+    when (scenario) {
+        GroupsScenario.CreateMembers -> CreateGroupScreen(
+            state = CreateGroupUiState(
+                contacts = GroupSamples.contacts.toPersistentList(),
+                selected = GroupSamples.contacts.take(2).toPersistentList(),
+            ),
+            actions = RecordingCreateActions(),
+        )
+        GroupsScenario.CreateDetails -> CreateGroupScreen(
+            state = CreateGroupUiState(
+                step = CreateGroupStep.Details,
+                selected = GroupSamples.contacts.take(3).toPersistentList(),
+                name = "Lisbon trip",
+                description = "Flights, hotels and the dinner plan",
+            ),
+            actions = RecordingCreateActions(),
+        )
+        GroupsScenario.GroupInfoOwner -> {
+            val members = remember { flowOf(PagingData.from(GroupSamples.members)) }.collectAsLazyPagingItems()
+            GroupInfoScreen(
+                state = GroupInfoUiState(loading = false, header = GroupSamples.header(GroupRole.OWNER, pending = 2)),
+                members = members,
+                actions = RecordingInfoActions(),
+                navigation = recordingNavigation(mutableListOf()),
+                snackbar = remember { SnackbarHostState() },
+                onPickIcon = {},
+            )
+        }
+    }
+}

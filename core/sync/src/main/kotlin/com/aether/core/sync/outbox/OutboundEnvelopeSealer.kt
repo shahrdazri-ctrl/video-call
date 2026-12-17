@@ -31,6 +31,12 @@ sealed interface SealResult {
 
     /** No recipient has an active device (unregistered account): permanent. */
     data object NoDevices : SealResult
+
+    /**
+     * A prerequisite is still in flight (e.g. a Sender Key distribution was not acknowledged by the relay): retry with
+     * backoff. [code] is machine-readable and recorded as the row's last error.
+     */
+    class Deferred(val code: String) : SealResult
 }
 
 /** Turns a stored [OutboxPayload.Envelope] into wire envelopes at send time. */

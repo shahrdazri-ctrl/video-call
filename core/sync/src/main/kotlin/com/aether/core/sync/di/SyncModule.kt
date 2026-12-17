@@ -17,6 +17,8 @@ import com.aether.core.network.relay.DeviceCredentials
 import com.aether.core.network.relay.RelayClient
 import com.aether.core.network.scheduler.PriorityFrameScheduler
 import com.aether.core.sync.crdt.HybridLogicalClock
+import com.aether.core.sync.fanout.SenderKeyDistributor
+import com.aether.core.sync.fanout.SenderKeyFanOutSealer
 import com.aether.core.sync.outbox.OutboundEnvelopeSealer
 import com.aether.core.sync.outbox.OutboxProcessor
 import com.aether.core.sync.outbox.OutboxTransport
@@ -61,7 +63,9 @@ object OutboxModule {
         devices: DeviceDao,
         credentials: DeviceCredentials,
         compressor: ZstdDictionaryCompressor,
-    ): OutboundEnvelopeSealer = SessionEnvelopeSealer(sessions, devices, credentials, compressor)
+        senderKeys: SenderKeyDistributor,
+    ): OutboundEnvelopeSealer =
+        SenderKeyFanOutSealer(SessionEnvelopeSealer(sessions, devices, credentials, compressor), senderKeys, credentials, compressor)
 
     @Provides
     fun provideOutboxTransport(scheduler: PriorityFrameScheduler): OutboxTransport = SchedulerOutboxTransport(scheduler)

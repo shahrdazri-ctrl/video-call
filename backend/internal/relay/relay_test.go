@@ -537,3 +537,72 @@ func TestServerSequenceIsMonotonic(t *testing.T) {
 		t.Fatalf("online %d", e.relay.Online())
 	}
 }
+
+// TestSenderKeyFanOutCopiesOneCiphertextToEveryMemberDevice covers Phase 110 (gap G4): one SENDER_KEY envelope with
+// a recipient list reaches every device of every listed user (and the sender's other devices) with the identical
+// ciphertext, the list is stripped from delivered copies and offline members get it from their mailbox.
+func TestSenderKeyFanOutCopiesOneCiphertextToEveryMemberDevice(t *testing.T) {
+	e := newEnv(t, nil)
+	alice, bob, carol, ghost := e.user(2), e.user(2), e.user(1), ulid.New()
+	group := ulid.New()
+	a1, a2 := e.connect(alice, 1), e.connect(alice, 2)
+	b1, b2 := e.connect(bob, 1), e.connect(bob, 2)
+	packed := append(append(append(append([]byte{}, bob.Bytes()...), carol.Bytes()...), alice.Bytes()...), ghost.Bytes()...)
+	packed = append(packed, bob.Bytes()...) // duplicates are delivered once
+	m := &wire.EncryptedMessage{
+		Id: ulid.New().Bytes(), Recipient: group.Bytes(), Type: wire.EncryptedMessage_SENDER_KEY,
+		Ciphertext: randBytes(300), GroupId: group.Bytes(), GroupEpoch: 3, FanoutRecipients: packed,
+	}
+	r := sendMsg(a1, m)
+	// bob ×2 + carol ×1 + alice's second device; never the sending device, never the unknown account.
+	if r.QueuedDevices != 4 || r.DeliveredDevices != 4 {
+		t.Fatalf("receipt %+v", r)
+	}
+	for _, c := range []*client{b1, b2, a2} {
+		d := c.next().GetDeliver()
+		if d == nil || !bytes.Equal(d.Ciphertext, m.Ciphertext) || !bytes.Equal(d.Id, m.Id) {
+			t.Fatalf("deliver %v", d)
+		}
+		if len(d.FanoutRecipients) != 0 || !bytes.Equal(d.Recipient, group.Bytes()) || !bytes.Equal(d.GroupId, group.Bytes()) {
+			t.Fatalf("fan-out copy leaks the member list or loses the group: %v", d)
+		}
+		if !bytes.Equal(d.SenderUser, alice.Bytes()) || d.SenderDevice != 1 || d.Type != wire.EncryptedMessage_SENDER_KEY {
+			t.Fatalf("sender not stamped: %v", d)
+		}
+	}
+	a1.quiet(50 * time.Millisecond)
+	// Carol was offline: the copy waits in her mailbox.
+	c1 := e.connect(carol, 1)
+	if d := c1.next().GetDeliver(); d == nil || !bytes.Equal(d.Ciphertext, m.Ciphertext) {
+		t.Fatalf("offline member missed the fan-out: %v", d)
+	}
+	// A retry of the same id is deduplicated (mailbox key and per-connection window): nobody sees it twice.
+	sendMsg(a1, m)
+	b1.quiet(50 * time.Millisecond)
+	c1.quiet(10 * time.Millisecond)
+}
+
+func TestSenderKeyFanOutValidation(t *testing.T) {
+	e := newEnv(t, nil)
+	alice, bob := e.user(1), e.user(1)
+	a := e.connect(alice, 1)
+	cases := map[string]*wire.EncryptedMessage{
+		"pairwise type": {Type: wire.EncryptedMessage_CIPHERTEXT, FanoutRecipients: bob.Bytes()},
+		"ragged list":   {Type: wire.EncryptedMessage_SENDER_KEY, FanoutRecipients: bob.Bytes()[:7]},
+		"too many":      {Type: wire.EncryptedMessage_SENDER_KEY, FanoutRecipients: make([]byte, 16*1025)},
+		"one device":    {Type: wire.EncryptedMessage_SENDER_KEY, FanoutRecipients: bob.Bytes(), RecipientDevice: 1},
+	}
+	for name, m := range cases {
+		m.Id, m.Recipient, m.Ciphertext = ulid.New().Bytes(), ulid.New().Bytes(), randBytes(10)
+		a.send(&wire.ClientFrame{Body: &wire.ClientFrame_Send{Send: m}})
+		if f := a.next(); f.GetError().GetCode() != wire.ServerError_BAD_FRAME {
+			t.Fatalf("%s: want BAD_FRAME, got %v", name, f)
+		}
+	}
+	nobody := &wire.EncryptedMessage{Id: ulid.New().Bytes(), Recipient: ulid.New().Bytes(), Ciphertext: randBytes(10),
+		Type: wire.EncryptedMessage_SENDER_KEY, FanoutRecipients: ulid.New().Bytes()}
+	a.send(&wire.ClientFrame{Body: &wire.ClientFrame_Send{Send: nobody}})
+	if f := a.next(); f.GetError().GetCode() != wire.ServerError_UNKNOWN_RECIPIENT {
+		t.Fatalf("want UNKNOWN_RECIPIENT, got %v", f)
+	}
+}

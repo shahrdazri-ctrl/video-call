@@ -1,0 +1,299 @@
+package com.aether.core.sync.groups
+
+import com.aether.core.common.dispatchers.SingleAetherDispatchers
+import com.aether.core.common.id.Ulid
+import com.aether.core.common.id.UlidGenerator
+import com.aether.core.common.time.FakeClock
+import com.aether.core.crypto.group.PersistentSenderKeyStore
+import com.aether.core.crypto.identity.LocalKeyBootstrapper
+import com.aether.core.crypto.identity.PersistentIdentityStore
+import com.aether.core.crypto.identity.PersistentPreKeyStore
+import com.aether.core.crypto.identity.ProtocolAddress
+import com.aether.core.crypto.keystore.InMemorySecureBlobStore
+import com.aether.core.crypto.pqxdh.PreKeyBundleFactory
+import com.aether.core.crypto.session.PersistentSessionStore
+import com.aether.core.crypto.session.SessionManager
+import com.aether.core.database.AetherDatabase
+import com.aether.core.database.entity.DeviceEntity
+import com.aether.core.database.entity.UserEntity
+import com.aether.core.database.model.OutboxKind
+import com.aether.core.network.codec.FrameHeader
+import com.aether.core.network.codec.ZstdDictionaryCompressor
+import com.aether.core.network.codec.ZstdDictionarySource
+import com.aether.core.network.relay.DeviceCredentials
+import com.aether.core.proto.WireIds
+import com.aether.core.proto.WireIds.toByteString
+import com.aether.core.proto.wire.ClientFrame
+import com.aether.core.proto.wire.EncryptedMessage
+import com.aether.core.proto.wire.ServerFrame
+import com.aether.core.proto.wire.content
+import com.aether.core.proto.wire.serverFrame
+import com.aether.core.proto.wire.serverReceipt
+import com.aether.core.sync.crdt.HybridLogicalClock
+import com.aether.core.sync.fanout.GroupCryptoSession
+import com.aether.core.sync.fanout.SenderKeyDistributor
+import com.aether.core.sync.fanout.SenderKeyEnvelopeOpener
+import com.aether.core.sync.fanout.SenderKeyFanOutSealer
+import com.aether.core.sync.fanout.SenderKeyShareLedger
+import com.aether.core.sync.inbound.ContentApplier
+import com.aether.core.sync.inbound.Opened
+import com.aether.core.sync.inbound.SessionEnvelopeOpener
+import com.aether.core.sync.outbox.OutboxProcessor
+import com.aether.core.sync.outbox.SessionEnvelopeSealer
+import com.aether.core.sync.testing.TestTransactions
+import com.aether.core.sync.testing.inMemoryDatabase
+import java.io.File
+import java.nio.file.Files
+import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+
+/** The production chat_v1 dictionary codec, shared by every simulated device. */
+internal val testCompressor: ZstdDictionaryCompressor by lazy {
+    val dictionary = File("../network/src/main/assets/zdict/chat_v1.zdict").readBytes()
+    ZstdDictionaryCompressor(ZstdDictionarySource { v -> dictionary.takeIf { v == FrameHeader.DICT_CHAT_V1 } })
+}
+
+/**
+ * In-process stand-in for the Go relay's routing rules (`backend/internal/relay`): the server stamps the sender,
+ * addressed sends go to one or every device of the recipient, and a `SENDER_KEY` envelope with `fanout_recipients` is
+ * copied to every device of every listed user except the sending device (list stripped, recipient = distribution).
+ * One mailbox per device, in arrival order; ids already delivered to a device are dropped (mailbox de-duplication).
+ */
+class SimRelay(private val clock: FakeClock) {
+    private val directory = LinkedHashMap<String, MutableList<Int>>()
+    private val mailboxes = LinkedHashMap<ProtocolAddress, MutableList<EncryptedMessage>>()
+    private val seen = HashMap<ProtocolAddress, MutableSet<com.google.protobuf.ByteString>>()
+
+    /** Every accepted client send (what went over the sender's uplink). */
+    val uplink = mutableListOf<EncryptedMessage>()
+
+    fun register(address: ProtocolAddress) {
+        directory.getOrPut(address.name) { mutableListOf() } += address.deviceId
+    }
+
+    fun accept(from: ProtocolAddress, message: EncryptedMessage): ServerFrame {
+        uplink += message
+        val stamped = message.toBuilder()
+            .setSenderUser(Ulid.parse(from.name).toByteString())
+            .setSenderDevice(from.deviceId)
+            .setServerTs(clock.nowMillis())
+        val targets: List<ProtocolAddress> = if (!message.fanoutRecipients.isEmpty) {
+            require(message.type == EncryptedMessage.Type.SENDER_KEY) { "fan-out requires SENDER_KEY" }
+            stamped.clearFanoutRecipients()
+            WireIds.unpackIds(message.fanoutRecipients).map { it.toString() }.distinct().flatMap { devicesOf(it) }
+        } else {
+            val user = Ulid.fromBytes(message.recipient.toByteArray()).toString()
+            devicesOf(user).filter { message.recipientDevice == 0 || it.deviceId == message.recipientDevice }
+        }.filter { it != from }
+        val delivered = stamped.build()
+        targets.forEach { device ->
+            if (seen.getOrPut(device) { HashSet() }.add(delivered.id)) mailboxes.getOrPut(device) { mutableListOf() } += delivered
+        }
+        return serverFrame { receipt = serverReceipt { messageId = message.id; queuedDevices = targets.size } }
+    }
+
+    fun take(device: ProtocolAddress): List<EncryptedMessage> = mailboxes.remove(device).orEmpty()
+
+    fun pending(): Int = mailboxes.values.sumOf { it.size }
+
+    private fun devicesOf(user: String) = directory[user].orEmpty().map { ProtocolAddress(user, it) }
+}
+
+/**
+ * A simulated deployment for Phase 110: every [Device] has its own Room database, Signal-protocol stores, Sender Key
+ * store, **real** outbox (pairwise + Sender-Key sealing), real opener and real appliers, connected by [SimRelay].
+ */
+class GroupNetwork(val clock: FakeClock = FakeClock()) {
+    val devices = mutableListOf<Device>()
+    val relay = SimRelay(clock)
+    private val ulids = UlidGenerator(clock)
+
+    fun device(name: String, userId: String = ulids.next().toString(), deviceId: Int = 1): Device =
+        Device(this, name, userId, deviceId).also {
+            devices += it
+            relay.register(it.address)
+        }
+
+    /** Registers every account and device everywhere and opens pairwise sessions between all devices. */
+    suspend fun connectAll() {
+        val users = devices.distinctBy { it.userId }.map {
+            UserEntity(id = it.userId, displayName = it.name, isContact = true, createdAt = now(), updatedAt = now())
+        }
+        val rows = devices.map { DeviceEntity(userId = it.userId, deviceId = it.address.deviceId, registrationId = 1, linkedAt = now()) }
+        devices.forEach { d ->
+            d.db.userDao().upsertAll(users.map { if (it.id == d.userId) it.copy(isSelf = true, isContact = false) else it })
+            d.db.deviceDao().upsertAll(rows)
+        }
+        for (a in devices) for (b in devices) if (a !== b) a.connect(b.address, b.sessions, b.identity, b.preKeys)
+    }
+
+    fun now(): Instant = Instant.ofEpochMilli(clock.nowMillis())
+
+    /**
+     * Drains every outbox and delivers every mailbox until nothing moves. Returns the number of envelopes that changed
+     * local state on their recipients.
+     */
+    suspend fun deliverAll(): Int {
+        var applied = 0
+        do {
+            devices.forEach { it.outbox.drain() }
+            var moved = 0
+            devices.forEach { device ->
+                relay.take(device.address).forEach { envelope ->
+                    moved++
+                    if (device.receive(envelope)) applied++
+                }
+            }
+        } while (moved > 0 || relay.pending() > 0)
+        return applied
+    }
+}
+
+class Device(val network: GroupNetwork, val name: String, val userId: String, deviceId: Int) {
+    private val clock = network.clock
+    val db: AetherDatabase = inMemoryDatabase(clock)
+    val address = ProtocolAddress(userId, deviceId)
+    private val blobs = InMemorySecureBlobStore()
+    val identity = PersistentIdentityStore(blobs, clock)
+    val preKeys = PersistentPreKeyStore(blobs)
+    val sessions = SessionManager(identity, preKeys, PersistentSessionStore(blobs), clock)
+    val senderKeys = PersistentSenderKeyStore.inMemory()
+    val crypto = GroupCryptoSession(senderKeys, sessions) { address }
+    val ulids = UlidGenerator(clock)
+    val hlc = HybridLogicalClock(clock)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    val dispatchers = SingleAetherDispatchers(Dispatchers.Unconfined)
+    val tx = TestTransactions(db)
+    val credentials = object : DeviceCredentials {
+        override suspend fun userId(): Ulid = Ulid.parse(this@Device.userId)
+
+        override suspend fun deviceId(): Int = address.deviceId
+
+        override suspend fun sign(message: ByteArray): ByteArray = ByteArray(64)
+    }
+
+    /** Every frame this device sent (SKDMs and outbox envelopes). */
+    val sentFrames = mutableListOf<ClientFrame>()
+    private val transport: suspend (ClientFrame) -> ServerFrame = { frame ->
+        sentFrames += frame
+        network.relay.accept(address, frame.send)
+    }
+    val distributor = SenderKeyDistributor(
+        crypto = crypto,
+        sessions = sessions,
+        devices = db.deviceDao(),
+        ledger = SenderKeyShareLedger(db.dbMetaDao(), clock),
+        policy = GroupSenderKeyPolicy(db.groupDao()),
+        transport = { _, frame -> transport(frame) },
+        ulids = ulids,
+    )
+    val outbox = OutboxProcessor(
+        transaction = tx,
+        outbox = db.outboxDao(),
+        messages = db.messageDao(),
+        hlc = hlc,
+        sealer = SenderKeyFanOutSealer(
+            SessionEnvelopeSealer(sessions, db.deviceDao(), credentials, testCompressor),
+            distributor,
+            credentials,
+            testCompressor,
+        ),
+        transport = { _, frame -> transport(frame) },
+        clock = clock,
+        dispatchers = dispatchers,
+    )
+    private val opener = SenderKeyEnvelopeOpener(SessionEnvelopeOpener(sessions, testCompressor), distributor, testCompressor)
+    val avatarDir: File = Files.createTempDirectory("avatars").toFile()
+    val avatars = GroupAvatarStore(avatarDir, dispatchers)
+    val self = SelfUserId { userId }
+    val events = GroupEventSender(outbox)
+    val groups = GroupRepository(
+        tx,
+        db.groupDao(),
+        db.chatDao(),
+        db.userDao(),
+        events,
+        distributor,
+        avatars,
+        hlc,
+        ulids,
+        clock,
+        self,
+        scope,
+    )
+    var extraHandlers: Set<GroupEventHandler> = emptySet()
+    val applier by lazy {
+        GroupEventApplier(
+            db.groupDao(),
+            db.chatDao(),
+            db.userDao(),
+            db.communityDao(),
+            avatars,
+            distributor,
+            hlc,
+            self,
+            scope,
+            extraHandlers,
+        )
+    }
+    val inbound by lazy {
+        PowerFeaturesInboundApplier(ContentApplier(db.chatDao(), db.userDao(), db.messageDao()), applier)
+    }
+
+    /** Opening outcomes in arrival order (reason codes for failures), for assertions. */
+    val opened = mutableListOf<Opened>()
+
+    init {
+        runBlocking { LocalKeyBootstrapper(identity, preKeys, clock).bootstrap(10) }
+    }
+
+    /** Opens a pairwise session to [peer] (as a fetched prekey bundle would) and confirms it with one round trip. */
+    suspend fun connect(
+        peer: ProtocolAddress,
+        peerSessions: SessionManager,
+        peerIdentity: PersistentIdentityStore,
+        peerPreKeys: PersistentPreKeyStore,
+    ) {
+        if (sessions.hasSession(peer)) return
+        sessions.processPreKeyBundle(peer, PreKeyBundleFactory(peerIdentity, peerPreKeys).create(peer.deviceId))
+        peerSessions.decrypt(address, sessions.encrypt(peer, "hello".toByteArray()).serialize())
+    }
+
+    suspend fun receive(envelope: EncryptedMessage): Boolean {
+        val result = opener.open(envelope)
+        opened += result
+        val items = when (result) {
+            is Opened.Decrypted -> listOf(result)
+            is Opened.Burst -> result.items
+            is Opened.Failed -> return false
+        }
+        return tx { inbound.order(items).count { inbound.apply(it, network.now()) } } > 0
+    }
+
+    /** Queues a plain group text through the real outbox (Sender-Key sealed because it carries the group id). */
+    suspend fun sendGroupText(groupId: Ulid, text: String): Ulid {
+        val recipients = groups.recipients(groupId)
+        val entry = outbox.newOperation(
+            kind = OutboxKind.MESSAGE,
+            chatId = groupId,
+            targetMessageId = null,
+            recipients = recipients,
+            content = content {
+                this.text = text
+                sentAt = clock.nowMillis()
+            }.toByteArray(),
+            groupId = groupId,
+        )
+        outbox.enqueue(entry)
+        return entry.id
+    }
+
+    suspend fun cipher() = crypto.cipher()
+
+    /** Reasons of envelopes that could not be used (an installed SKDM is a success, not a failure). */
+    fun failures(): List<String> =
+        opened.filterIsInstance<Opened.Failed>().map { it.reason }.filter { it != SenderKeyEnvelopeOpener.REASON_APPLIED }
+}

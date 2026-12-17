@@ -119,9 +119,10 @@ class OutboxProcessor(
         groupId: Ulid? = null,
         flags: Int = 0,
         deliverAt: Instant? = null,
+        senderKeyDistribution: Ulid? = groupId,
     ): Ulid {
         val message = bundle.message
-        val payload = OutboxPayload.Envelope(message.id, recipients, content, groupId, flags)
+        val payload = OutboxPayload.Envelope(message.id, recipients, content, groupId, flags, senderKeyDistribution = senderKeyDistribution)
         val entry = entry(
             kind = OutboxKind.MESSAGE,
             priority = OutboxPriority.P1_TEXT_MESSAGES,
@@ -139,6 +140,9 @@ class OutboxProcessor(
     /**
      * Builds an outbox row for a non-message operation (reaction, edit, revoke, vote, checklist op, pin...). Insert it
      * with [enqueue], inside the caller's transaction that applies the local effect.
+     *
+     * Group traffic ([groupId] set) is Sender-Key encrypted once and fanned out by the relay unless
+     * [senderKeyDistribution] is overridden (`null` forces pairwise envelopes, e.g. for membership snapshots).
      */
     fun newOperation(
         kind: OutboxKind,
@@ -150,6 +154,7 @@ class OutboxProcessor(
         flags: Int = 0,
         priority: OutboxPriority = OutboxPriority.P1_TEXT_MESSAGES,
         operationId: Ulid = hlc.nextOperationId(),
+        senderKeyDistribution: Ulid? = groupId,
     ): OutboxEntity {
         val id = operationId
         return entry(
@@ -157,7 +162,7 @@ class OutboxProcessor(
             priority = priority,
             chatId = chatId,
             target = targetMessageId,
-            payload = OutboxPayload.Envelope(id, recipients, content, groupId, flags),
+            payload = OutboxPayload.Envelope(id, recipients, content, groupId, flags, senderKeyDistribution = senderKeyDistribution),
             idempotencyKey = "op:$id",
             id = id,
         )
@@ -342,7 +347,8 @@ class OutboxProcessor(
             a.second.recipients.toSet() == b.second.recipients.toSet() &&
             a.second.groupId == b.second.groupId &&
             a.second.flags == b.second.flags &&
-            a.second.selfSync == b.second.selfSync
+            a.second.selfSync == b.second.selfSync &&
+            a.second.senderKeyDistribution == b.second.senderKeyDistribution
 
     private fun burst(run: List<Pair<OutboxEntity, OutboxPayload.Envelope>>): SealUnit {
         val head = run.first().second
@@ -353,6 +359,7 @@ class OutboxProcessor(
             groupId = head.groupId,
             flags = head.flags,
             selfSync = head.selfSync,
+            senderKeyDistribution = head.senderKeyDistribution,
         )
         return SealUnit(run.map { it.first }, payload)
     }
@@ -367,6 +374,7 @@ class OutboxProcessor(
                 Prepared.Failed(unit.members, OutboxErrors.NO_SESSION, permanent = false)
             }
             SealResult.NoDevices -> Prepared.Failed(unit.members, OutboxErrors.NO_DEVICES, permanent = true)
+            is SealResult.Deferred -> Prepared.Failed(unit.members, sealed.code, permanent = false)
         }
     }
 

@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.aether.android.feature)
+    alias(libs.plugins.roborazzi)
 }
 
 android {
@@ -7,4 +8,19 @@ android {
 }
 
 dependencies {
+    implementation(projects.core.sync)
+    implementation(projects.core.database)
+    implementation(libs.androidx.paging.compose)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.compose.material.iconsExtended)
+    implementation(libs.androidx.exifinterface)
+
+    testImplementation(libs.androidx.paging.testing)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.roborazzi.junit)
+}
+
+roborazzi {
+    outputDir.set(file("src/test/snapshots"))
 }

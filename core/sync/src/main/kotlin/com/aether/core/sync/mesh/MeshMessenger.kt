@@ -82,10 +82,11 @@ class MeshMessenger(
         if (voiceNote != null && (voiceNote.encrypted.size > MAX_BLOB_BYTES || voiceNote.mediaId.size > MeshFrame.MAX_MEDIA_ID)) {
             return MeshSendResult.TooLarge
         }
-        val sealed = when (val result = sealer.seal(envelope)) {
+        // There is no relay on the mesh to fan a Sender-Key envelope out: peers always get pairwise envelopes.
+        val sealed = when (val result = sealer.seal(envelope.pairwise())) {
             is SealResult.Sealed -> result.envelopes
             is SealResult.MissingSessions -> return MeshSendResult.MissingSessions(result.devices)
-            SealResult.NoDevices -> return MeshSendResult.NoReachablePeer
+            SealResult.NoDevices, is SealResult.Deferred -> return MeshSendResult.NoReachablePeer
         }
         val byDevice = _peers.value.values.associateBy { it.user to it.device }
         val routes = sealed.mapNotNull { msg ->

@@ -55,16 +55,7 @@ class SessionEnvelopeOpener(
         if (envelope.senderDevice !in 1..ProtocolAddress.MAX_DEVICE_ID) return Opened.Failed(envelope, "BAD_DEVICE")
         return try {
             val plaintext = sessions.decrypt(ProtocolAddress(sender.toString(), envelope.senderDevice), envelope.ciphertext.toByteArray())
-            val decoded = compressor.decode(plaintext)
-            if (EnvelopeBurst.isBurst(decoded)) {
-                val items = EnvelopeBurst.decode(decoded).map { item ->
-                    val single = envelope.toBuilder().setId(item.id.toByteString()).build()
-                    Opened.Decrypted(single, sender.toString(), envelope.senderDevice, Content.parseFrom(item.content))
-                }
-                Opened.Burst(envelope, items)
-            } else {
-                Opened.Decrypted(envelope, sender.toString(), envelope.senderDevice, Content.parseFrom(decoded))
-            }
+            decodeOpened(envelope, sender.toString(), envelope.senderDevice, compressor.decode(plaintext))
         } catch (e: CryptoException) {
             Opened.Failed(envelope, "DECRYPT_${e.javaClass.simpleName}")
         } catch (_: FrameCodecException) {
@@ -76,3 +67,19 @@ class SessionEnvelopeOpener(
         }
     }
 }
+
+/**
+ * Turns the decompressed plaintext of one envelope into [Opened]: a single `Content`, or the items of an
+ * [EnvelopeBurst] (each re-stamped with its own id). Shared by the pairwise and the Sender-Key openers.
+ * Throws [InvalidProtocolBufferException] / [IOException] for malformed plaintext.
+ */
+internal fun decodeOpened(envelope: EncryptedMessage, sender: String, senderDevice: Int, decoded: ByteArray): Opened =
+    if (EnvelopeBurst.isBurst(decoded)) {
+        val items = EnvelopeBurst.decode(decoded).map { item ->
+            val single = envelope.toBuilder().setId(item.id.toByteString()).build()
+            Opened.Decrypted(single, sender, senderDevice, Content.parseFrom(item.content))
+        }
+        Opened.Burst(envelope, items)
+    } else {
+        Opened.Decrypted(envelope, sender, senderDevice, Content.parseFrom(decoded))
+    }

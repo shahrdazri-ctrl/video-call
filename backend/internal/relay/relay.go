@@ -27,6 +27,8 @@ const (
 	dedupeWindow      = 4096
 	scheduleHorizon   = 24 * time.Hour
 	maxAckIDsPerBatch = 1000
+	// maxFanout bounds one Sender-Key fan-out: a full 1,024-member group (Phase 110).
+	maxFanout = 1024
 )
 
 var errSessionClosed = errors.New("relay: session closed")
@@ -380,6 +382,9 @@ func (r *Relay) handleSend(ctx context.Context, p auth.Principal, m *wire.Encryp
 	if len(m.GetCiphertext()) == 0 || len(m.GetCiphertext()) > maxCiphertext {
 		return []*wire.ServerFrame{errorFrame(wire.ServerError_PAYLOAD_TOO_LARGE, "ciphertext empty or too large", seq)}, nil
 	}
+	if len(m.GetFanoutRecipients()) > 0 {
+		return r.handleFanout(ctx, p, m, id, recipient, seq)
+	}
 	now := r.cfg.Now()
 	out := proto.Clone(m).(*wire.EncryptedMessage)
 	if out.Type == wire.EncryptedMessage_UNIDENTIFIED_SENDER {
@@ -411,6 +416,63 @@ func (r *Relay) handleSend(ctx context.Context, p auth.Principal, m *wire.Encryp
 	live, queued, err := r.Route(ctx, recipient, devices, msgID, &wire.ServerFrame{Body: &wire.ServerFrame_Deliver{Deliver: out}}, deliverAt)
 	if err != nil {
 		return nil, err
+	}
+	return []*wire.ServerFrame{{Body: &wire.ServerFrame_Receipt{Receipt: &wire.ServerReceipt{
+		MessageId: id.Bytes(), ServerTs: out.ServerTs, DeliveredDevices: uint32(live), QueuedDevices: uint32(queued),
+	}}}}, nil
+}
+
+// handleFanout delivers one Sender-Key ciphertext to every device of every listed user (Phase 110): the client
+// encrypts once and the relay copies the identical envelope into each recipient device's mailbox, so a group send
+// costs O(1) uplink bytes and O(1) encryptions regardless of group size. The relay never learns more than it already
+// does for pairwise sends: which accounts receive an opaque blob. Users without devices are skipped, not errors.
+func (r *Relay) handleFanout(ctx context.Context, p auth.Principal, m *wire.EncryptedMessage, id, distribution ulid.ID, seq uint32) ([]*wire.ServerFrame, error) {
+	if m.GetType() != wire.EncryptedMessage_SENDER_KEY {
+		return []*wire.ServerFrame{errorFrame(wire.ServerError_BAD_FRAME, "fan-out requires a SENDER_KEY envelope", seq)}, nil
+	}
+	packed := m.GetFanoutRecipients()
+	if len(packed)%16 != 0 || len(packed)/16 > maxFanout {
+		return []*wire.ServerFrame{errorFrame(wire.ServerError_BAD_FRAME, "fanout_recipients must be at most 1024 16-byte ids", seq)}, nil
+	}
+	if m.GetRecipientDevice() != 0 || m.GetFlags()&uint32(wire.EncryptedMessage_EPHEMERAL) != 0 {
+		return []*wire.ServerFrame{errorFrame(wire.ServerError_BAD_FRAME, "fan-out envelopes address every device and are stored", seq)}, nil
+	}
+	now := r.cfg.Now()
+	out := proto.Clone(m).(*wire.EncryptedMessage)
+	out.FanoutRecipients = nil
+	out.Recipient = distribution.Bytes()
+	out.SenderUser, out.SenderDevice = p.UserID.Bytes(), uint32(p.DeviceID)
+	out.ServerTs = uint64(now.UnixMilli())
+	var deliverAt time.Time
+	if m.GetDeliverAt() > 0 {
+		deliverAt = time.UnixMilli(int64(m.GetDeliverAt()))
+	}
+	frame := &wire.ServerFrame{Body: &wire.ServerFrame_Deliver{Deliver: out}}
+	seen := make(map[ulid.ID]struct{}, len(packed)/16)
+	live, queued := 0, 0
+	for i := 0; i < len(packed); i += 16 {
+		var user ulid.ID
+		copy(user[:], packed[i:i+16])
+		if _, dup := seen[user]; dup {
+			continue
+		}
+		seen[user] = struct{}{}
+		devices, err := r.devicesOf(ctx, user, 0, &p)
+		if err != nil {
+			return nil, err
+		}
+		if len(devices) == 0 {
+			continue
+		}
+		l, q, err := r.Route(ctx, user, devices, id, frame, deliverAt)
+		if err != nil {
+			return nil, err
+		}
+		live += l
+		queued += q
+	}
+	if queued == 0 {
+		return []*wire.ServerFrame{errorFrame(wire.ServerError_UNKNOWN_RECIPIENT, "no fan-out recipient has a device", seq)}, nil
 	}
 	return []*wire.ServerFrame{{Body: &wire.ServerFrame_Receipt{Receipt: &wire.ServerReceipt{
 		MessageId: id.Bytes(), ServerTs: out.ServerTs, DeliveredDevices: uint32(live), QueuedDevices: uint32(queued),
