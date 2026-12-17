@@ -2,6 +2,7 @@ package com.aether.core.designsystem.theme.prefs
 
 import androidx.compose.runtime.Immutable
 import com.aether.core.designsystem.theme.AetherPalette
+import com.aether.core.designsystem.wallpaper.MeshWallpaperPreset
 import kotlinx.serialization.Serializable
 
 /** Light/dark selection policy. */
@@ -29,6 +30,10 @@ data class ThemePreferences(
     val wallpaperDim: Float = 0f,
     val lowPowerWallpaper: Boolean = false,
     val hapticsEnabled: Boolean = true,
+    /** Chat message text scale on top of the system font scale (Phase 170 text-size slider). */
+    val chatTextScale: Float = DEFAULT_CHAT_TEXT_SCALE,
+    /** Animated mesh wallpaper preset from the Theme Studio gallery. */
+    val meshWallpaper: MeshWallpaperPreset = MeshWallpaperPreset.PaletteDefault,
 ) {
     /** Clamps every numeric field into its valid range (defends against hand-edited or legacy files). */
     fun sanitized(): ThemePreferences = copy(
@@ -37,6 +42,8 @@ data class ThemePreferences(
             ?: DEFAULT_BUBBLE_RADIUS,
         wallpaperBlur = wallpaperBlur.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
         wallpaperDim = wallpaperDim.takeIf { it.isFinite() }?.coerceIn(0f, MAX_WALLPAPER_DIM) ?: 0f,
+        chatTextScale = chatTextScale.takeIf { it.isFinite() }?.coerceIn(MIN_CHAT_TEXT_SCALE, MAX_CHAT_TEXT_SCALE)
+            ?: DEFAULT_CHAT_TEXT_SCALE,
         lightPalette = if (lightPalette.isDark) AetherPalette.PorcelainStudio else lightPalette,
         darkPalette = if (darkPalette.isDark) darkPalette else AetherPalette.ObsidianVelvet,
     )
@@ -47,5 +54,8 @@ data class ThemePreferences(
         const val MAX_BUBBLE_RADIUS = 28f
         const val MAX_WALLPAPER_DIM = 0.8f
         const val FULL_TURN = 360f
+        const val DEFAULT_CHAT_TEXT_SCALE = 1f
+        const val MIN_CHAT_TEXT_SCALE = 0.85f
+        const val MAX_CHAT_TEXT_SCALE = 1.4f
     }
 }

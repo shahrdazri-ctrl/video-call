@@ -9,6 +9,7 @@ import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStoreFile
 import com.aether.core.common.log.SafeLogger
 import com.aether.core.designsystem.theme.AetherPalette
+import com.aether.core.designsystem.wallpaper.MeshWallpaperPreset
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -80,6 +81,8 @@ class ThemePreferencesRepository(private val dataStore: DataStore<ThemePreferenc
     suspend fun setWallpaperDim(dim: Float) = update { it.copy(wallpaperDim = dim) }
     suspend fun setLowPowerWallpaper(enabled: Boolean) = update { it.copy(lowPowerWallpaper = enabled) }
     suspend fun setHapticsEnabled(enabled: Boolean) = update { it.copy(hapticsEnabled = enabled) }
+    suspend fun setChatTextScale(scale: Float) = update { it.copy(chatTextScale = scale) }
+    suspend fun setMeshWallpaper(preset: MeshWallpaperPreset) = update { it.copy(meshWallpaper = preset) }
     suspend fun reset() = update { ThemePreferences() }
 
     companion object {

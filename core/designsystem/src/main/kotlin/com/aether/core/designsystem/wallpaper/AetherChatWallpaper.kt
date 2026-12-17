@@ -26,7 +26,11 @@ fun AetherChatWallpaper(modifier: Modifier = Modifier, settings: WallpaperSettin
         } else {
             Modifier
         }
-        AetherMeshGradient(modifier = Modifier.fillMaxSize().then(blur), lowPower = settings.lowPower)
+        AetherMeshGradient(
+            modifier = Modifier.fillMaxSize().then(blur),
+            colors = settings.meshColors ?: AetherTheme.colors.meshColors,
+            lowPower = settings.lowPower,
+        )
         if (settings.dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = settings.dim)))
     }
 }

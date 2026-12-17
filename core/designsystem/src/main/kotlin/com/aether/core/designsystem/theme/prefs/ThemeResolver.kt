@@ -13,10 +13,17 @@ import com.aether.core.designsystem.theme.WcagLevel
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.collections.immutable.ImmutableList
 
 /** Chat wallpaper treatment chosen by the user. */
 @Immutable
-data class WallpaperSettings(val blur: Float = 0f, val dim: Float = 0f, val lowPower: Boolean = false)
+data class WallpaperSettings(
+    val blur: Float = 0f,
+    val dim: Float = 0f,
+    val lowPower: Boolean = false,
+    /** Mesh colours of the chosen gallery preset; `null` uses the palette's own mesh. */
+    val meshColors: ImmutableList<Color>? = null,
+)
 
 /** Everything [com.aether.core.designsystem.theme.AetherTheme] needs, derived purely from preferences. */
 @Immutable
@@ -25,6 +32,7 @@ data class ResolvedTheme(
     val bubbleGeometry: BubbleGeometry,
     val wallpaper: WallpaperSettings,
     val hapticsEnabled: Boolean,
+    val chatTextScale: Float = ThemePreferences.DEFAULT_CHAT_TEXT_SCALE,
 )
 
 object ThemeResolver {
@@ -37,7 +45,8 @@ object ThemeResolver {
     /** [dynamicSeed] is the Material You seed when the user enabled dynamic color and the device supports it. */
     fun resolve(preferences: ThemePreferences, systemDark: Boolean, dynamicSeed: DynamicSeed?): ResolvedTheme {
         val prefs = preferences.sanitized()
-        val palette = if (isDark(prefs, systemDark)) prefs.darkPalette else prefs.lightPalette
+        val dark = isDark(prefs, systemDark)
+        val palette = if (dark) prefs.darkPalette else prefs.lightPalette
         var colors = AetherColorSchemes.forPalette(palette, prefs.highContrastBubbles)
         if (prefs.useDynamicColor && dynamicSeed != null) colors = DynamicColorBlending.blend(colors, dynamicSeed)
         prefs.accentHue?.let { colors = AccentHue.apply(colors, it) }
@@ -47,8 +56,14 @@ object ThemeResolver {
                 outerRadius = prefs.bubbleCornerRadiusDp.dp,
                 innerRadius = min(BubbleGeometry().innerRadius.value, prefs.bubbleCornerRadiusDp / 2f).dp,
             ),
-            wallpaper = WallpaperSettings(prefs.wallpaperBlur, prefs.wallpaperDim, prefs.lowPowerWallpaper),
+            wallpaper = WallpaperSettings(
+                prefs.wallpaperBlur,
+                prefs.wallpaperDim,
+                prefs.lowPowerWallpaper,
+                prefs.meshWallpaper.colors(dark),
+            ),
             hapticsEnabled = prefs.hapticsEnabled,
+            chatTextScale = prefs.chatTextScale,
         )
     }
 }
