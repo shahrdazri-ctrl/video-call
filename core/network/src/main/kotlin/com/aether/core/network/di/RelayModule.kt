@@ -6,6 +6,7 @@ import com.aether.core.network.codec.WireFrameCodec
 import com.aether.core.network.heartbeat.AndroidDozeMonitor
 import com.aether.core.network.heartbeat.DozeState
 import com.aether.core.network.http.AetherHttpStack
+import com.aether.core.network.http.AuthenticatedHttp
 import com.aether.core.network.http.NetworkConfig
 import com.aether.core.network.nqe.ConnectivityMonitor
 import com.aether.core.network.nqe.NetworkQualityEstimator
@@ -84,4 +85,9 @@ object RelayModule {
         calls: CallActivity,
         clock: Clock,
     ): PriorityFrameScheduler = PriorityFrameScheduler(relay, estimator.profile, calls.active, clock)
+
+    @Provides
+    @Singleton
+    fun provideAuthenticatedHttp(stack: AetherHttpStack, config: NetworkConfig, tokens: AuthTokenProvider): AuthenticatedHttp =
+        AuthenticatedHttp({ stack.client() }, config, tokens)
 }

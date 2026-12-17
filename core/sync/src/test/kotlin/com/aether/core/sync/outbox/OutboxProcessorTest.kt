@@ -1,0 +1,216 @@
+package com.aether.core.sync.outbox
+
+import com.aether.core.common.dispatchers.SingleAetherDispatchers
+import com.aether.core.common.id.Ulid
+import com.aether.core.common.time.FakeClock
+import com.aether.core.database.model.MessageStatus
+import com.aether.core.database.model.OutboxKind
+import com.aether.core.database.model.OutboxPriority
+import com.aether.core.database.model.OutboxState
+import com.aether.core.proto.WireIds
+import com.aether.core.proto.WireIds.toByteString
+import com.aether.core.proto.wire.AckBatch
+import com.aether.core.proto.wire.ClientFrame
+import com.aether.core.proto.wire.ServerError
+import com.aether.core.proto.wire.ServerFrame
+import com.aether.core.proto.wire.encryptedMessage
+import com.aether.core.proto.wire.serverError
+import com.aether.core.proto.wire.serverFrame
+import com.aether.core.proto.wire.serverReceipt
+import com.aether.core.sync.testing.Fixtures
+import com.aether.core.sync.testing.TestTransactions
+import com.aether.core.sync.testing.inMemoryDatabase
+import com.google.protobuf.ByteString
+import java.io.IOException
+import java.time.Instant
+import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** Seals by wrapping the plaintext `Content` unchanged (no crypto) for one recipient device. */
+class PassThroughSealer(private val missing: () -> List<DeviceAddress> = { emptyList() }) : OutboundEnvelopeSealer {
+    override suspend fun seal(payload: OutboxPayload.Envelope): SealResult {
+        val absent = missing()
+        if (absent.isNotEmpty()) return SealResult.MissingSessions(absent)
+        return SealResult.Sealed(
+            payload.recipients.map { user ->
+                encryptedMessage {
+                    id = payload.envelopeId.toByteString()
+                    recipient = Ulid.parse(user).toByteString()
+                    recipientDevice = 1
+                    ciphertext = ByteString.copyFrom(payload.content)
+                }
+            },
+        )
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+class OutboxProcessorTest {
+    private val clock = FakeClock()
+    private val fx = Fixtures(clock)
+    private val db = inMemoryDatabase(clock)
+    private val sent = mutableListOf<ClientFrame>()
+    private var respond: (ClientFrame) -> ServerFrame = { frame ->
+        serverFrame {
+            receipt = serverReceipt {
+                messageId = frame.send.id
+                serverTs = 1_234L
+            }
+        }
+    }
+    private var missing: List<DeviceAddress> = emptyList()
+
+    private val processor = OutboxProcessor(
+        transaction = TestTransactions(db),
+        outbox = db.outboxDao(),
+        messages = db.messageDao(),
+        ulids = fx.ulids,
+        sealer = PassThroughSealer { missing },
+        transport = { _, frame ->
+            synchronized(sent) { sent += frame }
+            respond(frame)
+        },
+        clock = clock,
+        dispatchers = SingleAetherDispatchers(Dispatchers.Unconfined),
+        receiptDelayMillis = { 5_000L },
+        random = Random(1),
+    )
+
+    @After
+    fun tearDown() = db.close()
+
+    private fun newChat() = runBlocking { fx.seedChat(db) }
+
+    @Test
+    fun messageIsPersistedBeforeSendingAndAcknowledgedOnce() = runBlocking {
+        val chat = newChat()
+        val bundle = fx.outgoing(chat.id, "hello")
+        processor.enqueueMessage(bundle, listOf(Fixtures.PEER), "hello".toByteArray())
+
+        assertEquals(MessageStatus.QUEUED, db.messageDao().get(bundle.message.id)!!.status)
+        assertEquals(1, db.outboxDao().observePendingCount().first())
+        assertTrue(sent.isEmpty())
+
+        assertEquals(1, processor.drain())
+        assertEquals(1, sent.size)
+        assertEquals(bundle.message.id.toByteString(), sent.single().send.id)
+        val stored = db.messageDao().get(bundle.message.id)!!
+        assertEquals(MessageStatus.SENT, stored.status)
+        assertEquals(Instant.ofEpochMilli(1_234L), stored.serverTimestamp)
+        assertEquals(0, db.outboxDao().observePendingCount().first())
+        assertEquals(0, processor.drain())
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun sendsInUlidOrder() = runBlocking {
+        val chat = newChat()
+        val ids = (1..20).map { n ->
+            val bundle = fx.outgoing(chat.id, "m$n")
+            processor.enqueueMessage(bundle, listOf(Fixtures.PEER), "m$n".toByteArray())
+            bundle.message.id
+        }
+        processor.drain()
+        assertEquals(ids.map { it.toByteString() }, sent.map { it.send.id })
+    }
+
+    @Test
+    fun transientFailureRetriesWithTheSameEnvelopeId() = runBlocking {
+        val chat = newChat()
+        val bundle = fx.outgoing(chat.id, "retry me")
+        var failures = 1
+        val ok = respond
+        respond = { frame -> if (failures-- > 0) throw IOException("link dropped") else ok(frame) }
+        processor.enqueueMessage(bundle, listOf(Fixtures.PEER), "x".toByteArray())
+
+        assertEquals(0, processor.drain())
+        val row = db.outboxDao().observeForChat(chat.id).first().single()
+        assertEquals(OutboxState.FAILED_RETRYABLE, row.state)
+        assertEquals(OutboxErrors.IO, row.lastErrorCode)
+
+        clock.advanceBy(10_000)
+        assertEquals(1, processor.drain())
+        assertEquals(2, sent.size)
+        assertEquals(sent[0].send.id, sent[1].send.id)
+        assertEquals(MessageStatus.SENT, db.messageDao().get(bundle.message.id)!!.status)
+    }
+
+    @Test
+    fun rateLimitHonoursRetryAfterAndPermanentErrorsFailTheBubble() = runBlocking {
+        val chat = newChat()
+        respond = { serverFrame { error = serverError { code = ServerError.Code.RATE_LIMITED; retryAfterMs = 42_000 } } }
+        val limited = fx.outgoing(chat.id, "a")
+        processor.enqueueMessage(limited, listOf(Fixtures.PEER), "a".toByteArray())
+        processor.drain()
+        assertEquals(Instant.ofEpochMilli(clock.nowMillis() + 42_000), db.outboxDao().nextAttemptAt())
+
+        respond = { serverFrame { error = serverError { code = ServerError.Code.UNKNOWN_RECIPIENT } } }
+        clock.advanceBy(42_000)
+        processor.drain()
+        assertEquals(MessageStatus.FAILED, db.messageDao().get(limited.message.id)!!.status)
+        assertEquals(OutboxState.FAILED_PERMANENT, db.outboxDao().observeForChat(chat.id).first().single().state)
+        assertNull(db.outboxDao().nextAttemptAt())
+    }
+
+    @Test
+    fun missingSessionsAreRequestedAndTheRowWaits() = runBlocking {
+        val chat = newChat()
+        missing = listOf(DeviceAddress(Fixtures.PEER, 2))
+        processor.enqueueMessage(fx.outgoing(chat.id, "x"), listOf(Fixtures.PEER), "x".toByteArray())
+        val needed = async(Dispatchers.Unconfined) { processor.sessionsNeeded.first() }
+        processor.drain()
+        assertEquals(listOf(DeviceAddress(Fixtures.PEER, 2)), needed.await())
+        assertEquals(OutboxErrors.NO_SESSION, db.outboxDao().observeForChat(chat.id).first().single().lastErrorCode)
+        assertTrue(sent.isEmpty())
+
+        missing = emptyList()
+        clock.advanceBy(10_000)
+        assertEquals(1, processor.drain())
+    }
+
+    @Test
+    fun operationsAreIdempotentAndReceiptsWaitForTheBatchWindow() = runBlocking {
+        val chat = newChat()
+        val reaction = processor.newOperation(OutboxKind.REACTION, chat.id, null, listOf(Fixtures.PEER), byteArrayOf(1))
+        assertTrue(processor.enqueue(reaction))
+        assertTrue(!processor.enqueue(reaction.copy(id = fx.ulids.next())))
+
+        respond = { serverFrame { } }
+        val ids = List(3) { fx.ulids.next() }
+        processor.enqueueReceipt(AckBatch.Kind.READ, chat.id, Ulid.parse(Fixtures.PEER), ids + ids.first())
+        processor.drain()
+        assertEquals(listOf(ClientFrame.BodyCase.SEND), sent.map { it.bodyCase })
+
+        clock.advanceBy(5_000)
+        processor.drain()
+        val ack = sent.last().ack
+        assertEquals(AckBatch.Kind.READ, ack.kind)
+        assertEquals(ids.sorted(), WireIds.unpackIds(ack.messageIds))
+        assertEquals(0, db.outboxDao().observePendingCount().first())
+    }
+
+    @Test
+    fun inFlightRowsFromACrashedProcessAreResent() = runBlocking {
+        val chat = newChat()
+        val entry = processor.newOperation(OutboxKind.EDIT, chat.id, null, listOf(Fixtures.PEER), byteArrayOf(2))
+        processor.enqueue(entry)
+        db.outboxDao().claim(fx.now(), 10)
+        assertEquals(0, processor.drain())
+
+        val job = processor.start(this)
+        kotlinx.coroutines.withTimeout(5_000) { db.outboxDao().observePendingCount().first { it == 0 } }
+        job.cancel()
+        assertEquals(1, sent.size)
+        assertEquals(OutboxPriority.P1_TEXT_MESSAGES, entry.priority)
+    }
+}

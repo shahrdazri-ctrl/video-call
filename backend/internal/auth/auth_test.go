@@ -666,3 +666,26 @@ func TestCBORDecoderRejectsMalformed(t *testing.T) {
 		t.Fatalf("%v %v %v", v, rest, err)
 	}
 }
+
+func TestPreKeyUploadAcceptsTypePrefixedSignatures(t *testing.T) {
+	e := newEnv(t, "123456", nil)
+	alice := newKeys()
+	aliceID := e.registerPhone("+15550004444", alice)
+	_, tok := e.login(aliceID, 1, alice.auth)
+
+	up := signedUpload(alice, 1, 1)
+	spk := up.SignedPrekey.PublicKey
+	up.SignedPrekey.Signature = ed25519.Sign(alice.identity, append([]byte{keyTypeX25519}, spk...))
+	for _, pq := range append(up.PqPrekeys, up.LastResortPqPrekey) {
+		pq.Signature = ed25519.Sign(alice.identity, append([]byte{keyTypeMLKEM768}, pq.PublicKey...))
+	}
+	if code, body := e.do("PUT", "/v1/keys", tok, up); code != 204 {
+		t.Fatalf("prefixed upload: %d %s", code, body)
+	}
+
+	wrongType := signedUpload(alice, 0, 0)
+	wrongType.SignedPrekey.Signature = ed25519.Sign(alice.identity, append([]byte{keyTypeMLKEM768}, wrongType.SignedPrekey.PublicKey...))
+	if code, _ := e.do("PUT", "/v1/keys", tok, wrongType); code != 401 {
+		t.Fatalf("signature over the wrong key type accepted: %d", code)
+	}
+}

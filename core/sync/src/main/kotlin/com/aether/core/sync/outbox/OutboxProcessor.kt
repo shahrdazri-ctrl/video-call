@@ -1,0 +1,393 @@
+package com.aether.core.sync.outbox
+
+import com.aether.core.common.dispatchers.AetherDispatchers
+import com.aether.core.common.id.Ulid
+import com.aether.core.common.id.UlidGenerator
+import com.aether.core.common.log.SafeLogger
+import com.aether.core.common.time.Clock
+import com.aether.core.database.DatabaseTransactionRunner
+import com.aether.core.database.dao.MessageDao
+import com.aether.core.database.dao.OutboxDao
+import com.aether.core.database.entity.OutboxEntity
+import com.aether.core.database.model.MessageStatus
+import com.aether.core.database.model.OutboxKind
+import com.aether.core.database.model.OutboxPriority
+import com.aether.core.database.model.toImmutableBytes
+import com.aether.core.database.relation.MessageBundle
+import com.aether.core.proto.WireIds
+import com.aether.core.proto.WireIds.toByteString
+import com.aether.core.proto.wire.AckBatch
+import com.aether.core.proto.wire.ClientFrame
+import com.aether.core.proto.wire.ServerError
+import com.aether.core.proto.wire.ServerFrame
+import com.aether.core.proto.wire.ackBatch
+import com.aether.core.proto.wire.clientFrame
+import java.io.IOException
+import java.time.Instant
+import kotlin.random.Random
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+data class OutboxConfig(
+    val batchSize: Int = 64,
+    val baseRetryMillis: Long = 1_000L,
+    val maxRetryMillis: Long = 5 * 60_000L,
+    /** An unanswered send is abandoned (and retried later, server-deduplicated) after this long. */
+    val sendTimeoutMillis: Long = 90_000L,
+)
+
+/** Error codes recorded in `OutboxEntity.lastErrorCode` (machine-readable, never content). */
+object OutboxErrors {
+    const val NO_SESSION = "NO_SESSION"
+    const val NO_DEVICES = "NO_DEVICES"
+    const val TIMEOUT = "TIMEOUT"
+    const val IO = "IO"
+    const val CORRUPT = "CORRUPT_PAYLOAD"
+}
+
+/**
+ * Phase 068 — the durable outgoing pipeline.
+ *
+ * Every outgoing message, reaction, edit, revoke, poll vote and receipt is written to `outbox` with a monotonic ULID
+ * **before** any network I/O, in the same transaction as its local effect ([enqueueMessage] / [enqueue]). The
+ * processor drains rows by lane then ULID, seals them at send time, sends them through the priority scheduler and
+ * deletes a row only once the relay acknowledged every envelope (`ServerReceipt`). The envelope id is the
+ * idempotency key the relay's mailbox deduplicates on, so a retry after a lost acknowledgement is delivered exactly
+ * once.
+ */
+class OutboxProcessor(
+    private val transaction: DatabaseTransactionRunner,
+    private val outbox: OutboxDao,
+    private val messages: MessageDao,
+    private val ulids: UlidGenerator,
+    private val sealer: OutboundEnvelopeSealer,
+    private val transport: OutboxTransport,
+    private val clock: Clock,
+    private val dispatchers: AetherDispatchers,
+    /** Current P2 receipt batching window (from `NetworkPolicy`); receipts wait this long to merge. */
+    private val receiptDelayMillis: () -> Long = { 0L },
+    private val config: OutboxConfig = OutboxConfig(),
+    private val random: Random = Random.Default,
+) {
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val drainLock = Mutex()
+    private val _sessionsNeeded =
+        MutableSharedFlow<List<DeviceAddress>>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Devices that need a prekey-bundle fetch before queued sends can be sealed. */
+    val sessionsNeeded: SharedFlow<List<DeviceAddress>> = _sessionsNeeded.asSharedFlow()
+
+    /** Pending + in-flight + retrying rows (the "n queued" badge). */
+    val pendingCount: Flow<Int> get() = outbox.observePendingCount()
+
+    private fun now(): Instant = Instant.ofEpochMilli(clock.nowMillis())
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Enqueue API
+    // ---------------------------------------------------------------------------------------------------------
+
+    /**
+     * Persists an outgoing chat message and its outbox row atomically. [content] is the serialized `Content`;
+     * the relay message id is the message's own ULID. A future [deliverAt] makes it a scheduled send.
+     */
+    suspend fun enqueueMessage(
+        bundle: MessageBundle,
+        recipients: List<String>,
+        content: ByteArray,
+        groupId: Ulid? = null,
+        flags: Int = 0,
+        deliverAt: Instant? = null,
+    ): Ulid {
+        val message = bundle.message
+        val payload = OutboxPayload.Envelope(message.id, recipients, content, groupId, flags)
+        val entry = entry(
+            kind = OutboxKind.MESSAGE,
+            priority = OutboxPriority.P1_TEXT_MESSAGES,
+            chatId = message.chatId,
+            target = message.id,
+            payload = payload,
+            idempotencyKey = "msg:${message.id}",
+            notBefore = deliverAt,
+        )
+        withContext(dispatchers.io) { messages.insertOutgoing(bundle, entry) }
+        wake()
+        return entry.id
+    }
+
+    /**
+     * Builds an outbox row for a non-message operation (reaction, edit, revoke, vote, checklist op, pin...). Insert it
+     * with [enqueue], inside the caller's transaction that applies the local effect.
+     */
+    fun newOperation(
+        kind: OutboxKind,
+        chatId: Ulid?,
+        targetMessageId: Ulid?,
+        recipients: List<String>,
+        content: ByteArray,
+        groupId: Ulid? = null,
+        flags: Int = 0,
+        priority: OutboxPriority = OutboxPriority.P1_TEXT_MESSAGES,
+    ): OutboxEntity {
+        val id = ulids.next()
+        return entry(
+            kind = kind,
+            priority = priority,
+            chatId = chatId,
+            target = targetMessageId,
+            payload = OutboxPayload.Envelope(id, recipients, content, groupId, flags),
+            idempotencyKey = "op:$id",
+            id = id,
+        )
+    }
+
+    /** Inserts a row built by [newOperation]; returns false if its idempotency key is already queued. */
+    suspend fun enqueue(entry: OutboxEntity): Boolean {
+        val inserted = withContext(dispatchers.io) { outbox.enqueueIfAbsent(entry) }
+        if (inserted) wake()
+        return inserted
+    }
+
+    /** Queues end-to-end receipts; they wait out the current P2 batching window so a burst merges into one frame. */
+    suspend fun enqueueReceipt(kind: AckBatch.Kind, chatId: Ulid, senderUser: Ulid, messageIds: List<Ulid>): Boolean {
+        if (messageIds.isEmpty()) return false
+        val outboxKind = when (kind) {
+            AckBatch.Kind.READ, AckBatch.Kind.PLAYED -> OutboxKind.READ_RECEIPT
+            else -> OutboxKind.DELIVERY_RECEIPT
+        }
+        val sorted = messageIds.distinct().sorted()
+        val entry = entry(
+            kind = outboxKind,
+            priority = OutboxPriority.P2_RECEIPTS_AND_PRESENCE,
+            chatId = null,
+            target = sorted.first(),
+            payload = OutboxPayload.Receipt(kind.number, chatId, senderUser, sorted),
+            idempotencyKey = "rcpt:${kind.number}:$chatId:${sorted.first()}:${sorted.last()}:${sorted.size}",
+            notBefore = Instant.ofEpochMilli(clock.nowMillis() + receiptDelayMillis()),
+        )
+        return enqueue(entry)
+    }
+
+    private fun entry(
+        kind: OutboxKind,
+        priority: OutboxPriority,
+        chatId: Ulid?,
+        target: Ulid?,
+        payload: OutboxPayload,
+        idempotencyKey: String,
+        notBefore: Instant? = null,
+        id: Ulid = ulids.next(),
+    ): OutboxEntity {
+        val now = now()
+        return OutboxEntity(
+            id = id,
+            kind = kind,
+            priority = priority,
+            chatId = chatId,
+            targetMessageId = target,
+            payload = OutboxPayload.encode(payload).toImmutableBytes(),
+            idempotencyKey = idempotencyKey,
+            nextAttemptAt = notBefore?.takeIf { it.isAfter(now) } ?: now,
+            createdAt = now,
+            updatedAt = now,
+        )
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Processing
+    // ---------------------------------------------------------------------------------------------------------
+
+    /** Signals that rows may be ready (new row, link regained, session established). */
+    fun wake() {
+        wake.trySend(Unit)
+    }
+
+    /** Link regained: retry everything now rather than waiting out backoff. */
+    suspend fun expedite() {
+        withContext(dispatchers.io) { outbox.expediteAll(now()) }
+        wake()
+    }
+
+    /**
+     * Runs the processor until [scope] ends. Rows left IN_FLIGHT by a previous process are re-queued first (the relay
+     * deduplicates the resend).
+     */
+    fun start(scope: CoroutineScope): Job = scope.launch {
+        withContext(dispatchers.io) { outbox.resetInFlight(now()) }
+        while (true) {
+            drain()
+            val next = withContext(dispatchers.io) { outbox.nextAttemptAt() }
+            val waitMillis = next?.let { (it.toEpochMilli() - clock.nowMillis()).coerceAtLeast(MIN_WAIT_MS) }
+            if (waitMillis == null) wake.receive() else withTimeoutOrNull(waitMillis) { wake.receive() }
+        }
+    }
+
+    /** Sends every row that is ready now (also used by the WorkManager flush). Returns rows completed. */
+    suspend fun drain(): Int = drainLock.withLock {
+        var completed = 0
+        var batch = claim()
+        while (batch.isNotEmpty()) {
+            completed += process(batch)
+            batch = claim()
+        }
+        completed
+    }
+
+    private suspend fun claim(): List<OutboxEntity> = withContext(dispatchers.io) { outbox.claim(now(), config.batchSize) }
+
+    private sealed interface Prepared {
+        val entry: OutboxEntity
+
+        class Frames(override val entry: OutboxEntity, val frames: List<ClientFrame>) : Prepared
+
+        class Failed(override val entry: OutboxEntity, val code: String, val permanent: Boolean) : Prepared
+    }
+
+    private suspend fun process(batch: List<OutboxEntity>): Int {
+        val prepared = batch.map { prepare(it) }
+        val messageTargets = batch.filter { it.kind == OutboxKind.MESSAGE }.mapNotNull { it.targetMessageId }
+        if (messageTargets.isNotEmpty()) {
+            withContext(dispatchers.io) { messageTargets.forEach { messages.advanceDeliveryStatus(it, MessageStatus.SENDING) } }
+        }
+        val replies = coroutineScope {
+            prepared.map { item ->
+                if (item !is Prepared.Frames) return@map null
+                // UNDISPATCHED: each send enters the scheduler queue before the next row's, preserving ULID order.
+                item.frames.map { frame ->
+                    async(start = CoroutineStart.UNDISPATCHED) { sendOne(item.entry.priority, frame) }
+                }
+            }.map { pending -> pending?.map { it.await() } }
+        }
+        var completed = 0
+        prepared.forEachIndexed { index, item ->
+            val outcome = when (item) {
+                is Prepared.Failed -> Outcome.Fail(item.code, item.permanent, retryAfterMillis = null)
+                is Prepared.Frames -> combine(requireNotNull(replies[index]))
+            }
+            if (finish(item.entry, outcome)) completed++
+        }
+        return completed
+    }
+
+    private suspend fun prepare(entry: OutboxEntity): Prepared {
+        val payload = try {
+            OutboxPayload.decode(entry.payload.toByteArray())
+        } catch (e: IOException) {
+            SafeLogger.w(TAG, e) { "corrupt outbox payload ${entry.id}" }
+            return Prepared.Failed(entry, OutboxErrors.CORRUPT, permanent = true)
+        }
+        return when (payload) {
+            is OutboxPayload.Receipt -> Prepared.Frames(entry, receiptFrames(payload))
+            is OutboxPayload.Envelope -> when (val sealed = withContext(dispatchers.default) { sealer.seal(payload) }) {
+                is SealResult.Sealed -> Prepared.Frames(entry, sealed.envelopes.map { clientFrame { send = it } })
+                is SealResult.MissingSessions -> {
+                    _sessionsNeeded.tryEmit(sealed.devices)
+                    Prepared.Failed(entry, OutboxErrors.NO_SESSION, permanent = false)
+                }
+                SealResult.NoDevices -> Prepared.Failed(entry, OutboxErrors.NO_DEVICES, permanent = true)
+            }
+        }
+    }
+
+    private fun receiptFrames(payload: OutboxPayload.Receipt): List<ClientFrame> =
+        payload.messageIds.chunked(MAX_IDS_PER_ACK).map { chunk ->
+            clientFrame {
+                ack = ackBatch {
+                    kind = AckBatch.Kind.forNumber(payload.kind) ?: AckBatch.Kind.KIND_UNSPECIFIED
+                    messageIds = WireIds.packIds(chunk)
+                    chatId = payload.chatId.toByteString()
+                    senderUser = payload.senderUser.toByteString()
+                    ts = clock.nowMillis()
+                }
+            }
+        }
+
+    private sealed interface Outcome {
+        class Sent(val serverTimestampMillis: Long?) : Outcome
+
+        class Fail(val code: String, val permanent: Boolean, val retryAfterMillis: Long?) : Outcome
+    }
+
+    private suspend fun sendOne(priority: OutboxPriority, frame: ClientFrame): Outcome = try {
+        val reply = withTimeoutOrNull(config.sendTimeoutMillis) { transport.send(priority, frame) }
+        if (reply == null) Outcome.Fail(OutboxErrors.TIMEOUT, permanent = false, retryAfterMillis = null) else classify(reply)
+    } catch (e: IOException) {
+        SafeLogger.w(TAG, e) { "outbox send failed" }
+        Outcome.Fail(OutboxErrors.IO, permanent = false, retryAfterMillis = null)
+    }
+
+    private fun classify(reply: ServerFrame): Outcome {
+        if (!reply.hasError()) {
+            return Outcome.Sent(reply.receipt.serverTs.takeIf { reply.hasReceipt() && it > 0 })
+        }
+        val error = reply.error
+        val permanent = when (error.code) {
+            ServerError.Code.BAD_FRAME, ServerError.Code.UNKNOWN_RECIPIENT, ServerError.Code.PAYLOAD_TOO_LARGE -> true
+            else -> false
+        }
+        val retryAfter = error.retryAfterMs.toLong().takeIf { error.code == ServerError.Code.RATE_LIMITED && it > 0 }
+        return Outcome.Fail(error.code.name, permanent, retryAfter)
+    }
+
+    /** Every envelope must be acknowledged for the row to complete; the worst failure decides otherwise. */
+    private fun combine(outcomes: List<Outcome>): Outcome {
+        val failures = outcomes.filterIsInstance<Outcome.Fail>()
+        if (failures.isEmpty()) {
+            return Outcome.Sent(outcomes.filterIsInstance<Outcome.Sent>().mapNotNull { it.serverTimestampMillis }.maxOrNull())
+        }
+        return failures.firstOrNull { it.permanent } ?: failures.maxBy { it.retryAfterMillis ?: 0L }
+    }
+
+    private suspend fun finish(entry: OutboxEntity, outcome: Outcome): Boolean = withContext(dispatchers.io) {
+        val target = entry.targetMessageId.takeIf { entry.kind == OutboxKind.MESSAGE }
+        when (outcome) {
+            is Outcome.Sent -> transaction {
+                outbox.acknowledge(listOf(entry.id))
+                if (target != null) {
+                    messages.advanceDeliveryStatus(target, MessageStatus.SENT)
+                    outcome.serverTimestampMillis?.let { messages.setServerTimestamp(target, Instant.ofEpochMilli(it)) }
+                }
+                true
+            }
+            is Outcome.Fail -> if (outcome.permanent) {
+                transaction {
+                    outbox.markPermanentFailure(entry.id, outcome.code, now())
+                    if (target != null) messages.setStatus(target, MessageStatus.FAILED)
+                }
+                SafeLogger.w(TAG) { "outbox ${entry.id} failed permanently: ${outcome.code}" }
+                false
+            } else {
+                val delay = outcome.retryAfterMillis ?: retryDelay(entry.attempts)
+                outbox.scheduleRetry(entry.id, Instant.ofEpochMilli(clock.nowMillis() + delay), outcome.code, now())
+                false
+            }
+        }
+    }
+
+    /** Exponential backoff with full jitter on the upper half: 1 s, 2 s, 4 s ... capped at 5 min. */
+    private fun retryDelay(attempts: Int): Long {
+        val exponent = (attempts - 1).coerceIn(0, MAX_EXPONENT)
+        val ceiling = (config.baseRetryMillis shl exponent).coerceAtMost(config.maxRetryMillis)
+        return ceiling / 2 + random.nextLong(ceiling / 2 + 1)
+    }
+
+    private companion object {
+        const val TAG = "Outbox"
+        const val MAX_IDS_PER_ACK = 1_000
+        const val MAX_EXPONENT = 20
+        const val MIN_WAIT_MS = 10L
+    }
+}

@@ -322,6 +322,12 @@ func (s *Service) RemoveDevice(ctx context.Context, p Principal, device uint8) e
 }
 
 // UploadKeys verifies and stores a PreKeyUpload for the calling device.
+// Canonical public-key type prefixes covered by client prekey signatures.
+const (
+	keyTypeX25519   byte = 0x05
+	keyTypeMLKEM768 byte = 0x0A
+)
+
 func (s *Service) UploadKeys(ctx context.Context, p Principal, up *wire.PreKeyUpload) error {
 	identity, err := s.cfg.Accounts.IdentityKey(ctx, p.UserID)
 	if err != nil {
@@ -330,8 +336,20 @@ func (s *Service) UploadKeys(ctx context.Context, p Principal, up *wire.PreKeyUp
 	if len(up.GetIdentityKey()) != 0 && !codesEqual(up.GetIdentityKey(), identity) {
 		return ErrIdentityMatch
 	}
+	// Clients sign either the raw public key or its canonical type-prefixed encoding (0x05 X25519, 0x0A ML-KEM-768,
+	// as produced by the Android crypto core); both bind the key to the identity.
 	verify := func(pub, sig []byte) bool {
-		return len(sig) == signatureSize && ed25519.Verify(identity, pub, sig)
+		if len(sig) != signatureSize {
+			return false
+		}
+		if ed25519.Verify(identity, pub, sig) {
+			return true
+		}
+		prefix := keyTypeX25519
+		if len(pub) == pqPublicKeySize {
+			prefix = keyTypeMLKEM768
+		}
+		return ed25519.Verify(identity, append([]byte{prefix}, pub...), sig)
 	}
 	var out store.PreKeyUpload
 	if sp := up.GetSignedPrekey(); sp != nil {
