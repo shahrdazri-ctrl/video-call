@@ -26,7 +26,12 @@ sealed interface AetherDestination {
     @Serializable data object NewChat : AetherDestination
 
     // --- :feature:chat ---
-    @Serializable data class Chat(val chatId: String, val focusMessageId: String? = null) : AetherDestination
+    /** [startVoiceNote] opens the composer already recording (Quick Voice Note widget, Phase 178). */
+    @Serializable data class Chat(
+        val chatId: String,
+        val focusMessageId: String? = null,
+        val startVoiceNote: Boolean = false,
+    ) : AetherDestination
     @Serializable data class Thread(val chatId: String, val rootMessageId: String) : AetherDestination
     @Serializable data class ContactInfo(val userId: String) : AetherDestination
     @Serializable data class SafetyNumber(val userId: String) : AetherDestination
@@ -59,6 +64,13 @@ sealed interface AetherDestination {
     @Serializable data object Stories : AetherDestination
     @Serializable data class StoryViewer(val authorId: String, val storyId: String? = null) : AetherDestination
     @Serializable data object StoryCreator : AetherDestination
+
+    // --- :app platform surfaces (share sheet, widgets, launcher shortcuts) ---
+    /**
+     * Picks the conversation that receives pending shared content (Direct Share fallback, camera shortcut) or, with
+     * [voiceNote], the chat a Quick Voice Note is recorded in. [chatId] preselects the Direct Share target.
+     */
+    @Serializable data class ChatPicker(val voiceNote: Boolean = false, val chatId: String? = null) : AetherDestination
 
     // --- :feature:settings ---
     @Serializable data object Settings : AetherDestination

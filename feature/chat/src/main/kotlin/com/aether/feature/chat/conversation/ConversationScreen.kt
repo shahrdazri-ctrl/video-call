@@ -1,6 +1,10 @@
 package com.aether.feature.chat.conversation
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -45,6 +49,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.compose.LazyPagingItems
@@ -213,6 +218,12 @@ fun ConversationRoute(
     val context = LocalContext.current
     var toast by remember { mutableStateOf<Int?>(null) }
     val shareTitle = stringResource(R.string.chat_share_title)
+    val startVoiceNote = remember(viewModel) { viewModel.consumeVoiceNoteRequest() }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(startVoiceNote) {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (startVoiceNote && !granted) micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
     LaunchedEffect(viewModel) {
         viewModel.effect.collect { effect ->
             when (effect) {
@@ -242,6 +253,7 @@ fun ConversationRoute(
             listState = listState,
             toast = toast,
             onToastShown = { toast = null },
+            startVoiceNote = startVoiceNote,
             voiceBar = { onClose ->
                 VoiceRecorderBar(
                     controller = media.recorder,
@@ -290,6 +302,7 @@ fun ConversationScreen(
     toast: Int? = null,
     onToastShown: () -> Unit = {},
     voiceBar: (@Composable (onClose: () -> Unit) -> Unit)? = null,
+    startVoiceNote: Boolean = false,
 ) {
     val vm = actions.vm
     val formatters = rememberChatFormatters()
@@ -300,6 +313,12 @@ fun ConversationScreen(
     var drawer by remember { mutableStateOf(ComposerDrawer.NONE) }
     var recordMode by remember { mutableStateOf(RecordMode.VOICE) }
     var recordingVoice by remember { mutableStateOf(false) }
+    LaunchedEffect(startVoiceNote) {
+        if (startVoiceNote && voiceBar != null) {
+            recordingVoice = true
+            vm.onRecording(active = true, video = false)
+        }
+    }
     val header = state.header
     val isGroup = header?.isGroup == true
     val you = stringResource(R.string.chat_you)

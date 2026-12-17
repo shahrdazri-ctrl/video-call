@@ -1,0 +1,67 @@
+package com.aether.app.platform
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.pm.ShortcutManagerCompat
+import com.aether.app.BuildConfig
+import com.aether.app.MainActivity
+import com.aether.app.platform.share.SharedContent
+import com.aether.core.common.navigation.AetherDestination
+import com.aether.core.common.navigation.AetherLinks
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Every way into the app from outside (widgets, share sheet, Direct Share, links) lands on a typed destination. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class IntentRoutingTest {
+    private val chat = PlatformFixtures.id(1).toString()
+
+    @Test
+    fun shareIntentsOpenThePickerWithTheDirectShareChatPreselected() {
+        val plain = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "hi")
+        assertEquals(AetherDestination.ChatPicker(), MainActivity.destinationOf(plain))
+        val direct = Intent(plain).putExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID, chat)
+        assertEquals(AetherDestination.ChatPicker(chatId = chat), MainActivity.destinationOf(direct))
+        val forged = Intent(plain).putExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID, "../../etc")
+        assertEquals(AetherDestination.ChatPicker(), MainActivity.destinationOf(forged))
+    }
+
+    @Test
+    fun quickVoiceNoteRecordsIntoTheChosenChatOrAsksForOne() {
+        val any = Intent(MainActivity.ACTION_QUICK_VOICE_NOTE)
+        assertEquals(AetherDestination.ChatPicker(voiceNote = true), MainActivity.destinationOf(any))
+        val one = Intent(any).putExtra(MainActivity.EXTRA_CHAT_ID, chat)
+        assertEquals(AetherDestination.Chat(chat, startVoiceNote = true), MainActivity.destinationOf(one))
+    }
+
+    @Test
+    fun viewIntentsFollowTheLinkGrammar() {
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(AetherLinks.chat(chat)))
+        assertEquals(AetherDestination.Chat(chat), MainActivity.destinationOf(view))
+        val profile = Intent(Intent.ACTION_VIEW, Uri.parse(AetherLinks.profile(BuildConfig.AETHER_RP_ID, chat)))
+        assertEquals(AetherDestination.ContactInfo(chat), MainActivity.destinationOf(profile))
+        assertNull(MainActivity.destinationOf(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.org/u/$chat"))))
+        assertNull(MainActivity.destinationOf(Intent(Intent.ACTION_VIEW, Uri.parse("aether://saved"))))
+    }
+
+    @Test
+    fun sharedStreamsAreReadFromBothSendActions() {
+        val one = Intent(Intent.ACTION_SEND).setType("image/jpeg")
+            .putExtra(Intent.EXTRA_STREAM, Uri.parse("content://media/external/images/9"))
+        assertEquals(listOf("content://media/external/images/9"), SharedContent.fromIntent(one) { "image/jpeg" }?.items?.map { it.uri })
+        val many = Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*").putParcelableArrayListExtra(
+            Intent.EXTRA_STREAM,
+            arrayListOf(Uri.parse("content://a/1"), Uri.parse("file:///data/user/0/x/secret")),
+        )
+        val content = SharedContent.fromIntent(many) { "application/pdf" }
+        assertEquals(listOf("content://a/1"), content?.items?.map { it.uri })
+        assertEquals("application/pdf", content?.items?.single()?.mimeType)
+        assertNull(SharedContent.fromIntent(Intent(Intent.ACTION_VIEW)) { null })
+    }
+}

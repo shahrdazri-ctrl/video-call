@@ -23,4 +23,38 @@
         <item quantity="one">%d new message</item>
         <item quantity="other">%d new messages</item>
     </plurals>
+    <!-- Phase 178: home-screen widgets -->
+    <string name="widget_chats_label">Chats</string>
+    <string name="widget_chats_description">Pinned and recent chats with unread counts</string>
+    <string name="widget_chats_title">Chats</string>
+    <string name="widget_voice_note_label">Quick voice note</string>
+    <string name="widget_voice_note_description">Record a voice note to a chat in one tap</string>
+    <string name="widget_voice_note_title">Voice note</string>
+    <string name="widget_voice_note_action">Record a voice note</string>
+    <string name="widget_voice_note_to">Record a voice note to %1$s</string>
+    <string name="widget_signed_out">Open Aether to sign in</string>
+    <string name="widget_no_chats">No chats yet</string>
+    <string name="widget_pinned">Pinned</string>
+    <plurals name="widget_unread_total">
+        <item quantity="one">%1$d unread message</item>
+        <item quantity="other">%1$d unread messages</item>
+    </plurals>
+    <plurals name="widget_chat_unread">
+        <item quantity="one">%1$s, %2$d unread message</item>
+        <item quantity="other">%1$s, %2$d unread messages</item>
+    </plurals>
+    <!-- Phase 178: share target / chat picker -->
+    <string name="share_target_label">Send with Aether</string>
+    <string name="picker_title_share">Send to…</string>
+    <string name="picker_title_voice_note">Voice note to…</string>
+    <string name="picker_back">Back</string>
+    <string name="picker_search">Search chats</string>
+    <string name="picker_send">Send</string>
+    <string name="picker_send_failed">Couldn\'t read what was shared. Try sharing it again.</string>
+    <string name="picker_empty">No chats to choose from</string>
+    <string name="picker_group">Group</string>
+    <plurals name="picker_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
 </resources>

@@ -2,6 +2,7 @@ package com.aether.app.startup
 
 import android.content.Context
 import androidx.work.WorkManager
+import com.aether.app.platform.PlatformSurfaces
 import com.aether.core.common.dispatchers.AetherDispatchers
 import com.aether.core.common.log.SafeLogger
 import com.aether.core.common.time.Clock
@@ -65,6 +66,7 @@ class AppRuntime @Inject constructor(
     private val channels: NotificationChannelManager,
     private val notificationPreferences: NotificationPreferencesRepository,
     private val chats: ChatDao,
+    private val platformSurfaces: Lazy<PlatformSurfaces>,
 ) {
     fun start(scope: CoroutineScope) {
         connectivity.start()
@@ -90,6 +92,7 @@ class AppRuntime @Inject constructor(
         push.get().start(this)
         notifications.get().start(this)
         calls.get().start()
+        platformSurfaces.get().start(this)
         launch(dispatchers.io) { schedulePeriodicWork() }
         launch(dispatchers.default) { publishPendingPreKeys() }
     }

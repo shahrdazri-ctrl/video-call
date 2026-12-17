@@ -82,7 +82,7 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 @Suppress("TooManyFunctions")
 class ConversationViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     private val chats: ChatRepository,
     private val messages: MessageRepository,
     private val presence: PresenceRepository,
@@ -311,6 +311,16 @@ class ConversationViewModel @Inject constructor(
             }
             presence.setOwnActivity(scope, ChatActivity.IDLE)
         }
+    }
+
+    /**
+     * One-shot: the Quick Voice Note widget (Phase 178) opened this chat to record. Consumed so a configuration change
+     * or returning to the chat later does not open the recorder again.
+     */
+    fun consumeVoiceNoteRequest(): Boolean {
+        val requested = savedStateHandle.get<Boolean>(ARG_START_VOICE_NOTE) == true
+        if (requested) savedStateHandle[ARG_START_VOICE_NOTE] = false
+        return requested
     }
 
     /** Voice/video-circle recording indicator (Phase 095). */
@@ -659,6 +669,7 @@ class ConversationViewModel @Inject constructor(
     companion object {
         const val ARG_CHAT_ID = "chatId"
         const val ARG_FOCUS = "focusMessageId"
+        const val ARG_START_VOICE_NOTE = "startVoiceNote"
         private const val STOP_TIMEOUT_MILLIS = 5_000L
         private const val DRAFT_DEBOUNCE_MILLIS = 400L
         private const val TYPING_IDLE_MILLIS = 5_000L
