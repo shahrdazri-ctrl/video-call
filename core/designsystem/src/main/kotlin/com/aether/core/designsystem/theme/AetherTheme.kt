@@ -1,0 +1,138 @@
+package com.aether.core.designsystem.theme
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import com.aether.core.designsystem.bubble.BubbleGeometry
+import com.aether.core.designsystem.bubble.LocalAetherBubbleGeometry
+import com.aether.core.designsystem.haptics.AetherHaptics
+import com.aether.core.designsystem.haptics.LocalAetherHaptics
+import com.aether.core.designsystem.haptics.rememberAetherHaptics
+import com.aether.core.designsystem.motion.AetherMotionScheme
+import com.aether.core.designsystem.motion.LocalAetherMotion
+import com.aether.core.designsystem.motion.rememberAetherMotionScheme
+import com.aether.core.designsystem.theme.prefs.ThemePreferences
+import com.aether.core.designsystem.theme.prefs.ThemePreferencesRepository
+import com.aether.core.designsystem.theme.prefs.ThemeResolver
+import com.aether.core.designsystem.theme.prefs.WallpaperSettings
+
+val LocalAetherColors = staticCompositionLocalOf { AetherColorSchemes.obsidianVelvet }
+val LocalAetherTypography = staticCompositionLocalOf { AetherTypography.forFontScale(1f) }
+val LocalAetherWallpaper = staticCompositionLocalOf { WallpaperSettings() }
+
+/** Accessors for the current Aether design tokens, mirroring `MaterialTheme`. */
+object AetherTheme {
+    val colors: AetherColorScheme
+        @Composable @ReadOnlyComposable
+        get() = LocalAetherColors.current
+
+    val typography: AetherTypography
+        @Composable @ReadOnlyComposable
+        get() = LocalAetherTypography.current
+
+    val motion: AetherMotionScheme
+        @Composable @ReadOnlyComposable
+        get() = LocalAetherMotion.current
+
+    val haptics: AetherHaptics
+        @Composable @ReadOnlyComposable
+        get() = LocalAetherHaptics.current
+
+    val bubbleGeometry: BubbleGeometry
+        @Composable @ReadOnlyComposable
+        get() = LocalAetherBubbleGeometry.current
+
+    val wallpaper: WallpaperSettings
+        @Composable @ReadOnlyComposable
+        get() = LocalAetherWallpaper.current
+}
+
+/** Picks the default palette for the system dark/light mode. */
+fun defaultPaletteFor(darkTheme: Boolean): AetherPalette =
+    if (darkTheme) AetherPalette.ObsidianVelvet else AetherPalette.PorcelainStudio
+
+/**
+ * Root Aether theme for a fixed [palette] (previews, tests, screens that force a look). Optionally blended with
+ * Material You on API 31+.
+ */
+@Composable
+fun AetherTheme(
+    palette: AetherPalette = defaultPaletteFor(isSystemInDarkTheme()),
+    dynamicColor: Boolean = false,
+    hapticsEnabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val colors = remember(palette, dynamicColor, context) {
+        val base = AetherColorSchemes.forPalette(palette)
+        val seed = if (dynamicColor) DynamicColorBlending.systemSeed(context, palette.isDark) else null
+        if (seed == null) base else DynamicColorBlending.blend(base, seed)
+    }
+    ProvideAetherTheme(colors, BubbleGeometry(), WallpaperSettings(), hapticsEnabled, content)
+}
+
+/**
+ * Root Aether theme driven by persisted [preferences]: mode, palettes, Material You, custom accent hue, bubble
+ * radius and wallpaper treatment. Changing preferences re-themes instantly with no Activity recreation.
+ */
+@Composable
+fun AetherTheme(
+    preferences: ThemePreferences,
+    systemDark: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val resolved = remember(preferences, systemDark, context) {
+        val dark = ThemeResolver.isDark(preferences, systemDark)
+        val seed = if (preferences.useDynamicColor) DynamicColorBlending.systemSeed(context, dark) else null
+        ThemeResolver.resolve(preferences, systemDark, seed)
+    }
+    ProvideAetherTheme(resolved.colors, resolved.bubbleGeometry, resolved.wallpaper, resolved.hapticsEnabled, content)
+}
+
+/** Collects [repository] and themes [content] with it; [initial] renders until the first read completes. */
+@Composable
+fun AetherTheme(
+    repository: ThemePreferencesRepository,
+    initial: ThemePreferences = ThemePreferences(),
+    content: @Composable () -> Unit,
+) {
+    val preferences by repository.preferences.collectAsState(initial)
+    AetherTheme(preferences = preferences, content = content)
+}
+
+@Composable
+private fun ProvideAetherTheme(
+    colors: AetherColorScheme,
+    bubbleGeometry: BubbleGeometry,
+    wallpaper: WallpaperSettings,
+    hapticsEnabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val fontScale = LocalDensity.current.fontScale
+    val typography = remember(fontScale) { AetherTypography.forFontScale(fontScale) }
+    val motion = rememberAetherMotionScheme()
+    val haptics = rememberAetherHaptics(hapticsEnabled)
+    CompositionLocalProvider(
+        LocalAetherColors provides colors,
+        LocalAetherTypography provides typography,
+        LocalAetherMotion provides motion,
+        LocalAetherHaptics provides haptics,
+        LocalAetherBubbleGeometry provides bubbleGeometry,
+        LocalAetherWallpaper provides wallpaper,
+    ) {
+        MaterialTheme(
+            colorScheme = remember(colors) { colors.toMaterialColorScheme() },
+            typography = remember(typography) { typography.toMaterialTypography() },
+            content = content,
+        )
+    }
+}

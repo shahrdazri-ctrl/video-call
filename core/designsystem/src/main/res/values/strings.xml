@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aether_nav_chats">Chats</string>
+    <string name="aether_nav_stories">Stories</string>
+    <string name="aether_nav_calls">Calls</string>
+    <string name="aether_nav_communities">Communities</string>
+    <plurals name="aether_unread_badge_description">
+        <item quantity="one">%d unread</item>
+        <item quantity="other">%d unread</item>
+    </plurals>
+    <string name="aether_badge_overflow">99+</string>
+    <string name="aether_audio_play">Play voice message</string>
+    <string name="aether_audio_pause">Pause voice message</string>
+    <string name="aether_audio_speed">Playback speed %1$s</string>
+    <string name="aether_audio_scrubber">Voice message position</string>
+    <string name="aether_audio_recording">Recording voice message</string>
+    <string name="aether_net_offline">Offline — Queued</string>
+    <plurals name="aether_net_offline_queued">
+        <item quantity="one">Offline — %d Queued</item>
+        <item quantity="other">Offline — %d Queued</item>
+    </plurals>
+    <string name="aether_net_survival">2G Survival Mode · Audio Optimized</string>
+    <string name="aether_net_connecting">Connecting…</string>
+    <string name="aether_net_reconnecting">Reconnecting…</string>
+    <string name="aether_sheet_handle">Drag handle, double tap to resize</string>
+    <string name="aether_sheet_dismiss">Dismiss</string>
+    <string name="aether_reaction_description">React with %1$s</string>
+    <string name="aether_list_detail_empty">Select a conversation</string>
+    <string name="aether_lightbox_close">Close media viewer</string>
+</resources>

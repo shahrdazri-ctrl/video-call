@@ -1,0 +1,43 @@
+package com.aether.core.designsystem.haptics
+
+import android.content.Context
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+
+@RunWith(RobolectricTestRunner::class)
+class AndroidAetherHapticsTest {
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val vibrator: Vibrator = context.getSystemService(VibratorManager::class.java).defaultVibrator
+
+    @Test
+    fun messageSentVibratesTheDefaultVibrator() {
+        val haptics = AndroidAetherHaptics(context, view = null)
+        haptics.onMessageSent()
+        assertTrue(shadowOf(vibrator).isVibrating)
+    }
+
+    @Test
+    fun callHeartbeatLoopsAndCancels() {
+        val haptics = AndroidAetherHaptics(context, view = null)
+        haptics.onCallIncoming()
+        assertEquals(0, shadowOf(vibrator).repeat)
+        haptics.cancel()
+        assertFalse(shadowOf(vibrator).isVibrating)
+    }
+
+    @Test
+    fun disabledHapticsDoNothing() {
+        val haptics = AndroidAetherHaptics(context, view = null, enabled = { false })
+        haptics.onErrorShake()
+        assertFalse(shadowOf(vibrator).isVibrating)
+    }
+}
