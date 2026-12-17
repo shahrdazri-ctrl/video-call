@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +35,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aether.core.designsystem.glass.AetherGlassSurface
 import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.icon.AetherIcons
@@ -69,7 +72,7 @@ fun CallGlyphIcon(glyph: CallGlyph, tint: Color, modifier: Modifier = Modifier, 
 
 /**
  * Round frosted control (Mute, Speaker, Camera…). [checked] renders the inverted "on" state; `null` means the control
- * is a plain action rather than a toggle. Minimum 56dp touch target.
+ * is a plain action rather than a toggle. 52dp target, above the 48dp accessibility minimum.
  */
 @Composable
 fun CallControlButton(
@@ -80,7 +83,7 @@ fun CallControlButton(
     checked: Boolean? = null,
     enabled: Boolean = true,
     background: Color? = null,
-    size: Dp = 56.dp,
+    size: Dp = 52.dp,
     showLabel: Boolean = true,
 ) {
     val on = checked == true
@@ -114,13 +117,14 @@ fun CallControlButton(
             CallGlyphIcon(glyph, tint.copy(alpha = if (enabled) 1f else DISABLED_ALPHA))
         }
         if (showLabel) {
-            Text(
+            // Large font scales shrink the caption to fit the button instead of clipping it ("Shar", "Leav").
+            val labelStyle = AetherTheme.typography.labelSmall
+            BasicText(
                 text = label,
-                style = AetherTheme.typography.labelSmall,
-                color = CallColors.OnMediaSecondary,
-                textAlign = TextAlign.Center,
+                style = labelStyle.copy(color = CallColors.OnMediaSecondary, textAlign = TextAlign.Center),
                 maxLines = 1,
-                modifier = Modifier.width(size + 16.dp).clearAndSetSemantics { },
+                autoSize = TextAutoSize.StepBased(minFontSize = LABEL_MIN_FONT, maxFontSize = labelStyle.fontSize),
+                modifier = Modifier.width(size + 8.dp).clearAndSetSemantics { },
             )
         }
     }
@@ -137,8 +141,8 @@ fun CallControlPill(modifier: Modifier = Modifier, content: @Composable () -> Un
         shadowElevation = 12.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.Top,
         ) { content() }
     }
@@ -191,3 +195,4 @@ fun SignalBars(bars: Int, modifier: Modifier = Modifier) {
 
 private const val MAX_BARS = 4
 private const val DISABLED_ALPHA = 0.4f
+private val LABEL_MIN_FONT = 8.sp

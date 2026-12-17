@@ -47,7 +47,15 @@ object PipSnap {
     /** How far (seconds of travel) a fling projects the card before choosing a corner. */
     const val PROJECTION_SECONDS = 0.18f
 
-    data class Bounds(val width: Float, val height: Float, val cardWidth: Float, val cardHeight: Float, val margin: Float, val top: Float, val bottom: Float)
+    data class Bounds(
+        val width: Float,
+        val height: Float,
+        val cardWidth: Float,
+        val cardHeight: Float,
+        val margin: Float,
+        val top: Float,
+        val bottom: Float,
+    )
 
     fun offsetOf(corner: PipCorner, b: Bounds): Offset {
         val x = if (corner.left) b.margin else b.width - b.cardWidth - b.margin
@@ -123,7 +131,9 @@ fun DraggableSelfView(
                             }
                             corner = next
                         },
-                        onDragCancel = { scope.launch { offset.animateTo(PipSnap.offsetOf(corner, bounds), AetherMotion.SwipeSnapSpring()) } },
+                        onDragCancel = {
+                            scope.launch { offset.animateTo(PipSnap.offsetOf(corner, bounds), AetherMotion.SwipeSnapSpring()) }
+                        },
                     ) { change, drag ->
                         change.consume()
                         tracker.addPosition(change.uptimeMillis, offset.value + change.position)

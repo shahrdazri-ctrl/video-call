@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
 import com.aether.core.common.navigation.AetherDestination
+import com.aether.feature.calls.navigation.callsGraph
 import com.aether.feature.settings.navigation.settingsGraph
 
 /**
@@ -19,6 +20,7 @@ fun AetherNavHost(start: AetherDestination, deepLink: DeepLinkRequest?, modifier
     val controller = rememberNavController()
     val navigator = remember(controller) { AppNavigator(controller) }
     NavHost(navController = controller, startDestination = start, modifier = modifier) {
+        callsGraph(navigator)
         settingsGraph(navigator)
     }
     LaunchedEffect(deepLink) {

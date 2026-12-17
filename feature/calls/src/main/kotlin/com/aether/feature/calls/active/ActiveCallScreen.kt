@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -56,6 +56,7 @@ import com.aether.core.designsystem.sheet.rememberAetherSheetState
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.core.designsystem.wallpaper.AetherMeshGradient
 import com.aether.core.webrtc.audio.AudioRoute
+import com.aether.core.webrtc.audio.ns.NoiseSuppressionMode
 import com.aether.core.webrtc.session.CallEndReason
 import com.aether.feature.calls.R
 import com.aether.feature.calls.ui.CallColors
@@ -81,6 +82,14 @@ data class ActiveCallActions(
     val onHangUp: () -> Unit = {},
     val onAnswer: (withVideo: Boolean) -> Unit = {},
     val onDecline: () -> Unit = {},
+    val onAcceptVideo: () -> Unit = {},
+    val onDeclineVideo: () -> Unit = {},
+    val onNoiseMode: (NoiseSuppressionMode) -> Unit = {},
+    val onToggleCaptions: () -> Unit = {},
+    val onInstallCaptionModel: () -> Unit = {},
+    val onShareScreen: () -> Unit = {},
+    val onStopSharing: () -> Unit = {},
+    val onWatchTogether: () -> Unit = {},
 )
 
 /** Renderers for the live tracks; `null` slots fall back to the mesh backdrop / hide the self view. */
@@ -90,27 +99,28 @@ data class CallVideoSlots(
     val local: (@Composable (Modifier) -> Unit)? = null,
 )
 
-private enum class CallSheet { NONE, ROUTES, TELEMETRY }
-
 /**
  * Luxury 1:1 call screen (Phase 149): live mesh gradient for voice or a full-bleed rounded video canvas, centred
- * identity, signal-health badge, floating glass control pill and a draggable self-view card. Pure function of
- * [model]; renderers arrive through [video].
+ * identity, signal-health badge, floating glass control pill and a draggable self-view card. Layers on top: the
+ * escalation consent prompt (150), the noise-mode chip (151), the stop-sharing pill (155), captions (157) and the
+ * Watch-Together panel (159). In system PiP ([inPip]) only the media and the name remain. Pure function of its inputs.
  */
 @Composable
 fun ActiveCallScreen(
     model: CallScreenUiModel,
     actions: ActiveCallActions,
     modifier: Modifier = Modifier,
+    captions: CaptionsUiModel = CaptionsUiModel(),
+    inPip: Boolean = false,
     video: CallVideoSlots = CallVideoSlots(),
-    overlays: @Composable () -> Unit = {},
+    watchPanel: (@Composable (Modifier) -> Unit)? = null,
 ) {
     var sheet by rememberSaveable { mutableStateOf(CallSheet.NONE) }
     val sheetState = rememberAetherSheetState()
     val motion = AetherTheme.motion
     val scope = rememberCoroutineScope()
     LaunchedEffect(sheet) {
-        sheetState.animateTo(if (sheet == CallSheet.NONE) SheetDetent.Hidden else SheetDetent.Half, motion.sheetDetent())
+        if (sheet != CallSheet.NONE) sheetState.animateTo(SheetDetent.Half, motion.sheetDetent())
     }
     val dismissSheet: () -> Unit = {
         scope.launch {
@@ -121,14 +131,13 @@ fun ActiveCallScreen(
     val showVideo = model.remoteVideoVisible && video.remote != null
     Box(modifier.fillMaxSize().background(Color.Black)) {
         CallBackdrop(showVideo = showVideo, video = video)
+        if (inPip) {
+            if (!showVideo) CenteredIdentity(model, Modifier.align(Alignment.Center), compact = true)
+            return@Box
+        }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             CallTopBar(model, onTelemetry = { sheet = CallSheet.TELEMETRY })
-            AnimatedVisibility(
-                visible = model.weakSignal,
-                enter = fadeIn() + slideInVertically(),
-                exit = fadeOut() + slideOutVertically(),
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            ) { WeakSignalPill() }
+            StatusPills(model, Modifier.align(Alignment.CenterHorizontally))
             if (showVideo) {
                 CompactIdentity(model, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 Spacer(Modifier.weight(1f))
@@ -137,7 +146,20 @@ fun ActiveCallScreen(
                 CenteredIdentity(model)
                 Spacer(Modifier.weight(1f))
             }
-            CallControls(model, actions, onRoutes = { sheet = CallSheet.ROUTES })
+            if (watchPanel != null) {
+                watchPanel(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
+            CaptionsOverlay(captions, actions.onInstallCaptionModel, Modifier.align(Alignment.CenterHorizontally))
+            Spacer(Modifier.height(12.dp))
+            if (model.incoming) {
+                IncomingCallControls(model, actions.onAnswer, actions.onDecline)
+            } else {
+                if (model.controlsEnabled) {
+                    CallToolsRow(model, captions, actions, onNoiseSheet = { sheet = CallSheet.NOISE })
+                    Spacer(Modifier.height(12.dp))
+                }
+                CallControls(model, actions, onRoutes = { sheet = CallSheet.ROUTES })
+            }
             Spacer(Modifier.height(20.dp))
         }
         val local = video.local
@@ -153,7 +175,22 @@ fun ActiveCallScreen(
                 moveLabel = { moveLabels.getValue(it) },
             ) { local(Modifier.fillMaxSize()) }
         }
-        overlays()
+        if (model.screenSharing) {
+            StopSharingPill(actions.onStopSharing, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
+        }
+        val requester = model.videoRequestFrom
+        AnimatedVisibility(
+            visible = requester != null,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            VideoUpgradeConsent(
+                fromName = requester ?: model.peerName,
+                onAccept = actions.onAcceptVideo,
+                onAudioOnly = actions.onDeclineVideo,
+            )
+        }
         CallSheets(
             sheet = sheet,
             state = sheetState,
@@ -163,7 +200,34 @@ fun ActiveCallScreen(
                 actions.onSelectRoute(route)
                 dismissSheet()
             },
+            onSelectNoise = { mode ->
+                actions.onNoiseMode(mode)
+                dismissSheet()
+            },
         )
+    }
+}
+
+@Composable
+private fun StatusPills(model: CallScreenUiModel, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        AnimatedVisibility(visible = model.weakSignal, enter = fadeIn() + slideInVertically(), exit = fadeOut() + slideOutVertically()) {
+            StatusPill(stringResource(R.string.call_weak_signal), CallTestTags.WEAK_SIGNAL)
+        }
+        when {
+            model.outgoingVideoRequestPending ->
+                StatusPill(
+                    stringResource(R.string.call_video_pending, model.peerName),
+                    CallTestTags.VIDEO_PENDING,
+                    tone = CallColors.OnMedia,
+                )
+            model.videoRequestDeclined ->
+                StatusPill(
+                    stringResource(R.string.call_video_declined, model.peerName),
+                    CallTestTags.VIDEO_PENDING,
+                    tone = CallColors.OnMedia,
+                )
+        }
     }
 }
 
@@ -177,7 +241,12 @@ private fun CallBackdrop(showVideo: Boolean, video: CallVideoSlots) {
             remote(Modifier.fillMaxSize().padding(6.dp).clip(RoundedCornerShape(28.dp)))
             Box(
                 Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(0f to Color(0x66000000), 0.25f to Color.Transparent, 0.7f to Color.Transparent, 1f to Color(0x99000000)),
+                    Brush.verticalGradient(
+                        0f to Color(0x66000000),
+                        0.25f to Color.Transparent,
+                        0.7f to Color.Transparent,
+                        1f to Color(0x99000000),
+                    ),
                 ),
             )
         }
@@ -201,22 +270,9 @@ private fun CallTopBar(model: CallScreenUiModel, onTelemetry: () -> Unit) {
                 kbps = telemetry.totalKbps,
                 description = stringResource(R.string.call_signal_badge),
                 onClick = onTelemetry,
+                modifier = Modifier.testTag(CallTestTags.SIGNAL_BADGE),
             )
         }
-    }
-}
-
-@Composable
-private fun WeakSignalPill() {
-    Box(
-        Modifier
-            .padding(top = 4.dp)
-            .clip(RoundedCornerShape(50))
-            .background(Color(0x99141218))
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
-    ) {
-        Text(stringResource(R.string.call_weak_signal), style = AetherTheme.typography.labelSmall, color = Color(0xFFF5D08A))
     }
 }
 
@@ -242,10 +298,14 @@ private fun endReasonText(reason: CallEndReason?): Int = when (reason) {
 }
 
 @Composable
-fun CenteredIdentity(model: CallScreenUiModel, modifier: Modifier = Modifier) {
+fun CenteredIdentity(model: CallScreenUiModel, modifier: Modifier = Modifier, compact: Boolean = false) {
     Column(modifier.fillMaxWidth().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        AetherAvatar(AvatarUiModel(id = model.peerId, displayName = model.peerName), size = 132.dp, contentDescription = null)
-        Spacer(Modifier.height(20.dp))
+        AetherAvatar(
+            AvatarUiModel(id = model.peerId, displayName = model.peerName),
+            size = if (compact) 56.dp else 132.dp,
+            contentDescription = null,
+        )
+        Spacer(Modifier.height(if (compact) 8.dp else 20.dp))
         Text(
             text = model.peerName,
             style = AetherTheme.typography.headline,
@@ -276,7 +336,13 @@ fun CenteredIdentity(model: CallScreenUiModel, modifier: Modifier = Modifier) {
 @Composable
 private fun CompactIdentity(model: CallScreenUiModel, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Text(model.peerName, style = AetherTheme.typography.title, color = CallColors.OnMedia, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            model.peerName,
+            style = AetherTheme.typography.title,
+            color = CallColors.OnMedia,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Text(callStatusText(model), style = AetherTheme.typography.callTimer, color = CallColors.OnMediaSecondary)
     }
 }
@@ -291,6 +357,7 @@ private fun CallControls(model: CallScreenUiModel, actions: ActiveCallActions, o
                 checked = model.micMuted,
                 enabled = model.controlsEnabled,
                 onClick = actions.onToggleMute,
+                modifier = Modifier.testTag(CallTestTags.MUTE),
             )
             RouteButton(model, actions, onRoutes)
             if (model.localVideoOn) {
@@ -307,6 +374,7 @@ private fun CallControls(model: CallScreenUiModel, actions: ActiveCallActions, o
                 checked = model.localVideoOn,
                 enabled = model.controlsEnabled && !model.audioOnlySaver,
                 onClick = actions.onToggleVideo,
+                modifier = Modifier.testTag(CallTestTags.VIDEO),
             )
             CallControlButton(
                 glyph = CallGlyph.Vector(Icons.Rounded.DataSaverOn),
@@ -314,12 +382,14 @@ private fun CallControls(model: CallScreenUiModel, actions: ActiveCallActions, o
                 checked = model.audioOnlySaver,
                 enabled = model.controlsEnabled,
                 onClick = actions.onToggleSaver,
+                modifier = Modifier.testTag(CallTestTags.SAVER),
             )
             CallControlButton(
                 glyph = CallGlyph.Aether(AetherIcon.CallDecline),
                 label = stringResource(R.string.call_action_end),
                 background = CallColors.HangUp,
                 onClick = actions.onHangUp,
+                modifier = Modifier.testTag(CallTestTags.HANG_UP),
             )
         }
     }
