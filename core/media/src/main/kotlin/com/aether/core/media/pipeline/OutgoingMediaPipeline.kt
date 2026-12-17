@@ -5,6 +5,10 @@ import android.net.Uri
 import com.aether.core.common.dispatchers.AetherDispatchers
 import com.aether.core.common.log.SafeLogger
 import com.aether.core.media.image.BitmapLoader
+import com.aether.core.media.image.ImageSendQuality
+import com.aether.core.media.image.ImageTier
+import com.aether.core.media.image.ImageTranscoder
+import com.aether.core.media.image.TranscodedImage
 import com.aether.core.media.thumbhash.ThumbHashGenerator
 import com.aether.core.media.video.VideoProbe
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -12,6 +16,9 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.withContext
+
+/** An image ready for upload: the main rendition, its 2G micro-preview and the ThumbHash placeholder. */
+class PreparedImage(val main: TranscodedImage, val microPreview: TranscodedImage, val placeholder: MediaPlaceholder)
 
 /** Instant placeholder facts for an outgoing item: ThumbHash plus display geometry. */
 class MediaPlaceholder(val thumbHash: ByteArray, val width: Int, val height: Int, val durationMs: Long)
@@ -22,11 +29,13 @@ class MediaPlaceholder(val thumbHash: ByteArray, val width: Int, val height: Int
  *
  * The pipeline decodes a ≤ 100 px rendition directly (sampled decode for images, scaled frame for videos), so the
  * ThumbHash costs a few milliseconds regardless of the original resolution. All work runs on the default dispatcher.
+ * Later stages transcode (Phases 122/123) and hand the result to the resumable uploader (Phase 124).
  */
 @Singleton
 class OutgoingMediaPipeline @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dispatchers: AetherDispatchers,
+    private val images: ImageTranscoder,
 ) {
     private val bitmaps = BitmapLoader(context.contentResolver)
     private val videos = VideoProbe(context)
@@ -42,6 +51,22 @@ class OutgoingMediaPipeline @Inject constructor(
             SafeLogger.w(TAG, e) { "placeholder unavailable for $kind" }
             null
         }
+    }
+
+    /**
+     * Phase 122 — transcodes a gallery image for sending: [ImageSendQuality.STANDARD] → < 120 KB 1600 px,
+     * [ImageSendQuality.HD] → ≤ 1.8 MB 2560 px, [ImageSendQuality.ORIGINAL] → untouched bytes. A < 10 KB 320 px
+     * micro-preview is always produced for `SURVIVAL_2G` tap-to-peek.
+     */
+    suspend fun prepareImage(uri: Uri, quality: ImageSendQuality, mimeType: String? = null): PreparedImage {
+        val placeholder = withContext(dispatchers.default) { imagePlaceholder(uri) }
+        val main = when (quality) {
+            ImageSendQuality.STANDARD -> images.transcode(uri, ImageTier.STANDARD)
+            ImageSendQuality.HD -> images.transcode(uri, ImageTier.HD)
+            ImageSendQuality.ORIGINAL -> images.original(uri, mimeType)
+        }
+        val micro = images.transcode(uri, ImageTier.MICRO)
+        return PreparedImage(main, micro, placeholder)
     }
 
     private fun imagePlaceholder(uri: Uri): MediaPlaceholder {
