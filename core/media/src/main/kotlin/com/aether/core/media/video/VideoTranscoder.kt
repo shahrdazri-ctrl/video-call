@@ -39,7 +39,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
-/** What to produce. [clipStartMs]/[clipEndMs] trim (Phase 133); [mute] drops the audio track. */
+/**
+ * What to produce. [clipStartMs]/[clipEndMs] trim (Phase 133); [mute] drops the audio track. [squareEdge] center-crops
+ * to an N×N square (video circles, Phase 130); [videoBitrate]/[audioBitrate] override the preset's targets.
+ */
 data class VideoTranscodeRequest(
     val source: Uri,
     val preset: VideoPreset = VideoPreset.STANDARD,
@@ -47,6 +50,9 @@ data class VideoTranscodeRequest(
     val clipStartMs: Long = 0,
     val clipEndMs: Long = C_TIME_END,
     val mute: Boolean = false,
+    val squareEdge: Int? = null,
+    val videoBitrate: Int? = null,
+    val audioBitrate: Int? = null,
 ) {
     companion object {
         const val C_TIME_END = Long.MIN_VALUE
@@ -94,8 +100,9 @@ class VideoTranscoder @Inject constructor(
         val info = withContext(dispatchers.io) { probe.probe(request.source) }
         val encoders = withContext(dispatchers.default) { VideoCodecSelector.hardwareEncoders() }
         val codec = VideoCodecSelector.select(request.allowedCodecs, encoders)
-        val (w, h) = VideoGeometry.targetSize(info.displayWidth, info.displayHeight, request.preset.shortEdge)
-        val bitrate = codec.scaleBitrate(request.preset.videoBitrate)
+        val (w, h) = request.squareEdge?.let { VideoGeometry.squareSize(info.displayWidth, info.displayHeight, it) }
+            ?: VideoGeometry.targetSize(info.displayWidth, info.displayHeight, request.preset.shortEdge)
+        val bitrate = codec.scaleBitrate(request.videoBitrate ?: request.preset.videoBitrate)
         val output = workspace.newOutgoingFile("mp4")
         val result = coroutineScope {
             val poller = launch(dispatchers.main) { pollProgress() }
@@ -141,7 +148,9 @@ class VideoTranscoder @Inject constructor(
     ): ExportResult = suspendCancellableCoroutine { cont ->
         val encoderFactory = DefaultEncoderFactory.Builder(context)
             .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
-            .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(request.preset.audioBitrate).build())
+            .setRequestedAudioEncoderSettings(
+                AudioEncoderSettings.Builder().setBitrate(request.audioBitrate ?: request.preset.audioBitrate).build(),
+            )
             .setEnableFallback(true)
             .build()
         val transformer = Transformer.Builder(context)
@@ -167,8 +176,9 @@ class VideoTranscoder @Inject constructor(
             itemBuilder.setClippingConfiguration(clipping(request))
         }
         val needsScale = width != info.displayWidth || height != info.displayHeight
+        val layout = if (request.squareEdge != null) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT
         val effects = if (needsScale) {
-            Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT)))
+            Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(width, height, layout)))
         } else {
             Effects.EMPTY
         }

@@ -51,6 +51,13 @@ object VideoGeometry {
         fun even(v: Double) = max(2, (v / 2).roundToInt() * 2)
         return even(width * scale) to even(height * scale)
     }
+
+    /** Center-crop square edge: [edge] unless the source's short edge is smaller (never upscales), even-sized. */
+    fun squareSize(width: Int, height: Int, edge: Int): Pair<Int, Int> {
+        require(width > 0 && height > 0) { "empty video" }
+        val side = max(2, min(edge, min(width, height)) / 2 * 2)
+        return side to side
+    }
 }
 
 /** Picks the most efficient codec the device can hardware-encode among the ones the caller allows. */

@@ -17,4 +17,12 @@
     <string name="media_player_next">Next voice note</string>
     <string name="media_player_earpiece">Playing through earpiece</string>
     <string name="media_player_queue">%1$d of %2$d</string>
+    <string name="media_circle_hold">Hold to record a video message</string>
+    <string name="media_circle_flip">Switch camera</string>
+    <string name="media_circle_send">Send video message</string>
+    <string name="media_circle_cancel">Discard video message</string>
+    <string name="media_circle_encoding">Preparing video message</string>
+    <string name="media_circle_camera_error">Camera unavailable</string>
+    <string name="media_circle_unmute">Tap to play with sound</string>
+    <string name="media_circle_player">Video message, %1$s</string>
 </resources>

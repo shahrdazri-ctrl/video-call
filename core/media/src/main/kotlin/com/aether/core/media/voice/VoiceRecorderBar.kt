@@ -173,27 +173,8 @@ private fun MicButton(controller: VoiceNoteRecorderController, phase: VoiceRecor
                     if (showSend) {
                         Modifier.clickable { controller.dispatch(VoiceRecordingEvent.Send) }
                     } else {
-                        Modifier.pointerInput(controller) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown()
-                                controller.dispatch(VoiceRecordingEvent.Press)
-                                var dx = 0f
-                                var dy = 0f
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
-                                        controller.dispatch(VoiceRecordingEvent.Release)
-                                        break
-                                    }
-                                    val delta = change.positionChange()
-                                    dx += delta.x
-                                    dy += delta.y
-                                    change.consume()
-                                    controller.dispatch(VoiceRecordingEvent.Drag(dx, dy))
-                                    if (controller.state.value.phase !is VoiceRecordingPhase.Holding) break
-                                }
-                            }
+                        Modifier.holdToRecord(controller, controller::dispatch) {
+                            controller.state.value.phase is VoiceRecordingPhase.Holding
                         }
                     },
                 ),
@@ -207,6 +188,35 @@ private fun MicButton(controller: VoiceNoteRecorderController, phase: VoiceRecor
         }
     }
 }
+
+/**
+ * Hold-to-record pointer grammar shared by voice notes and video circles: press → [VoiceRecordingEvent.Press],
+ * cumulative drags → [VoiceRecordingEvent.Drag], lift → [VoiceRecordingEvent.Release]. Stops tracking once
+ * [stillHolding] turns false (locked or cancelled by the slide).
+ */
+internal fun Modifier.holdToRecord(key: Any, dispatch: (VoiceRecordingEvent) -> Unit, stillHolding: () -> Boolean): Modifier =
+    pointerInput(key) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            dispatch(VoiceRecordingEvent.Press)
+            var dx = 0f
+            var dy = 0f
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) {
+                    dispatch(VoiceRecordingEvent.Release)
+                    break
+                }
+                val delta = change.positionChange()
+                dx += delta.x
+                dy += delta.y
+                change.consume()
+                dispatch(VoiceRecordingEvent.Drag(dx, dy))
+                if (!stillHolding()) break
+            }
+        }
+    }
 
 @Composable
 internal fun IconAction(icon: AetherIcon, label: String, onClick: () -> Unit) {
