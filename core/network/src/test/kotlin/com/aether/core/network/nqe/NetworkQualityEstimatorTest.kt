@@ -1,0 +1,132 @@
+package com.aether.core.network.nqe
+
+import com.aether.core.common.time.FakeClock
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+
+class NetworkQualityEstimatorTest {
+    private val clock = FakeClock()
+    private val nqe = NetworkQualityEstimator(clock)
+
+    private fun link(id: Long = 1, kbps: Int = 0, unmetered: Boolean = false, validated: Boolean = true) = LinkSnapshot(
+        networkId = id,
+        available = true,
+        validated = validated,
+        notMetered = unmetered,
+        transport = if (unmetered) LinkTransport.WIFI else LinkTransport.CELLULAR,
+        downstreamKbps = kbps,
+        upstreamKbps = kbps / 4,
+    )
+
+    private fun metrics(kbps: Double?, rtt: Double?, loss: Double?, unmetered: Boolean = false) =
+        NetworkMetrics(link(unmetered = unmetered), kbps, rtt, loss)
+
+    @ParameterizedTest(name = "kbps={0} rtt={1} loss={2} unmetered={3} -> {4}")
+    @CsvSource(
+        "32, 800, 0.25, false, SURVIVAL_2G",
+        "49, 100, 0.0, false, SURVIVAL_2G",
+        "1000, 601, 0.0, false, SURVIVAL_2G",
+        "1000, 100, 0.16, false, SURVIVAL_2G",
+        "150, 100, 0.0, false, CONSTRAINED_3G",
+        "50, 100, 0.0, false, CONSTRAINED_3G",
+        "1000, 250, 0.0, false, CONSTRAINED_3G",
+        "1000, 600, 0.0, false, CONSTRAINED_3G",
+        "1000, 100, 0.05, false, CONSTRAINED_3G",
+        "1000, 100, 0.15, false, CONSTRAINED_3G",
+        "300, 100, 0.0, false, STANDARD_4G",
+        "4000, 60, 0.01, false, STANDARD_4G",
+        "20000, 30, 0.0, false, STANDARD_4G",
+        "4000, 30, 0.0, true, STANDARD_4G",
+        "5001, 30, 0.0, true, UNLIMITED_WIFI",
+    )
+    fun `classifier follows the spec thresholds`(kbps: Double, rtt: Double, loss: Double, unmetered: Boolean, expected: NetworkProfile) {
+        assertEquals(expected, ProfileClassifier.classify(metrics(kbps, rtt, loss, unmetered)))
+    }
+
+    @Test
+    fun `unknown signals are ignored and unvalidated links are offline`() {
+        assertEquals(NetworkProfile.STANDARD_4G, ProfileClassifier.classify(metrics(null, null, null)))
+        assertEquals(NetworkProfile.CONSTRAINED_3G, ProfileClassifier.classify(metrics(null, 300.0, null)))
+        assertEquals(
+            NetworkProfile.OFFLINE,
+            ProfileClassifier.classify(NetworkMetrics(link(validated = false), 9_000.0, 10.0, 0.0)),
+        )
+    }
+
+    @Test
+    fun `losing the network is immediate and regaining it publishes without dwell`() {
+        nqe.onLinkChanged(link(kbps = 2_000))
+        assertEquals(NetworkProfile.STANDARD_4G, nqe.profile.value)
+        nqe.onLinkChanged(LinkSnapshot.NONE)
+        assertEquals(NetworkProfile.OFFLINE, nqe.profile.value)
+    }
+
+    @Test
+    fun `downgrades need dwell time and upgrades need margin plus longer dwell`() {
+        nqe.onLinkChanged(link(kbps = 2_000))
+        repeat(4) { nqe.recordRtt(700) }
+        assertEquals(NetworkProfile.STANDARD_4G, nqe.profile.value, "a single burst of slow pings does not flap")
+        clock.advanceBy(3_000)
+        nqe.evaluate()
+        assertEquals(NetworkProfile.SURVIVAL_2G, nqe.profile.value)
+
+        // RTT recovers to just under the 2G boundary: inside the hysteresis margin, so no upgrade.
+        repeat(30) { nqe.recordRtt(560) }
+        clock.advanceBy(20_000)
+        nqe.evaluate()
+        assertEquals(NetworkProfile.SURVIVAL_2G, nqe.profile.value)
+
+        // Clearly better: 3G after the 10 s upgrade dwell, not before.
+        repeat(30) { nqe.recordRtt(300) }
+        clock.advanceBy(9_000)
+        nqe.evaluate()
+        assertEquals(NetworkProfile.SURVIVAL_2G, nqe.profile.value)
+        clock.advanceBy(1_000)
+        nqe.evaluate()
+        assertEquals(NetworkProfile.CONSTRAINED_3G, nqe.profile.value)
+    }
+
+    @Test
+    fun `loss window and ewma throughput drive the profile`() {
+        nqe.onLinkChanged(link(kbps = 0, unmetered = true))
+        assertNull(nqe.metrics.value.lossRatio)
+        repeat(10) { nqe.recordTransfer(bytes = 1_000_000, durationMillis = 1_000) } // 8 Mbps
+        clock.advanceBy(10_000)
+        nqe.evaluate()
+        assertEquals(NetworkProfile.UNLIMITED_WIFI, nqe.profile.value)
+
+        repeat(30) { nqe.recordOutcome(lost = it % 4 == 0) } // ~27 % loss
+        clock.advanceBy(3_000)
+        nqe.evaluate()
+        assertEquals(NetworkProfile.SURVIVAL_2G, nqe.profile.value)
+        assertTrue(nqe.metrics.value.lossRatio!! > 0.15)
+    }
+
+    @Test
+    fun `small transfers do not count as throughput and handover resets measurements`() {
+        nqe.onLinkChanged(link(kbps = 1_000))
+        nqe.recordTransfer(bytes = 200, durationMillis = 1_000)
+        assertEquals(1_000.0, nqe.metrics.value.throughputKbps)
+        nqe.recordRtt(900)
+        assertEquals(900.0, nqe.metrics.value.rttMillis)
+        assertFalse(nqe.needsRttProbe())
+
+        nqe.onLinkChanged(link(id = 2, kbps = 40_000, unmetered = true))
+        assertNull(nqe.metrics.value.rttMillis)
+        assertTrue(nqe.needsRttProbe())
+    }
+
+    @Test
+    fun `stale rtt expires`() {
+        nqe.onLinkChanged(link(kbps = 1_000))
+        nqe.recordRtt(700)
+        clock.advanceBy(91_000)
+        nqe.evaluate()
+        assertNull(nqe.metrics.value.rttMillis)
+    }
+}
