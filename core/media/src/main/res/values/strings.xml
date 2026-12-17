@@ -25,4 +25,14 @@
     <string name="media_circle_camera_error">Camera unavailable</string>
     <string name="media_circle_unmute">Tap to play with sound</string>
     <string name="media_circle_player">Video message, %1$s</string>
+    <string name="media_camera_shutter">Tap for photo, hold for video</string>
+    <string name="media_camera_flip">Switch camera</string>
+    <string name="media_camera_close">Close camera</string>
+    <string name="media_camera_send">Send %1$d</string>
+    <string name="media_camera_exposure">Exposure</string>
+    <string name="media_camera_mode_auto">Auto</string>
+    <string name="media_camera_mode_night">Night</string>
+    <string name="media_camera_mode_hdr">HDR</string>
+    <string name="media_camera_remove">Remove capture</string>
+    <string name="media_camera_error">Camera unavailable</string>
 </resources>
