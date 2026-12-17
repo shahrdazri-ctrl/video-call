@@ -132,7 +132,8 @@ class MessageReminderWorker @AssistedInject constructor(
         stars.dueReminders(now).forEach { reminder ->
             if (stars.markReminderFired(reminder.id, now) == 0) return@forEach
             val message = messages.get(reminder.messageId) ?: return@forEach
-            ReminderNotifications.post(applicationContext, reminder.id, message.chatId, message.id, preview(message.type, message.body))
+            val text = preview(message.type, MessageText.of(message.type, message.body))
+            ReminderNotifications.post(applicationContext, reminder.id, message.chatId, message.id, text)
         }
         return Result.success()
     }

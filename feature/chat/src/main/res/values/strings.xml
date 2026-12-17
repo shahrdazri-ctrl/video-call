@@ -65,6 +65,8 @@
     <string name="chat_sticker">Sticker</string>
     <string name="chat_location">Location</string>
     <string name="chat_contact">Contact</string>
+    <string name="chat_event">Event</string>
+    <string name="chat_event_open">RSVP · Add to calendar</string>
     <string name="chat_poll">Poll</string>
     <string name="chat_checklist">Checklist</string>
     <string name="chat_open_in_maps">Open in Maps</string>

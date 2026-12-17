@@ -9,10 +9,16 @@ import com.aether.core.database.relation.MessageWithRelations
 import com.aether.core.designsystem.icon.MessageTickStatus
 import com.aether.core.designsystem.placeholder.ThumbHashBytes
 import com.aether.core.sync.chat.MessageRules
+import com.aether.core.sync.chat.MessageText
 import com.aether.core.sync.chat.VCard
+import com.aether.core.sync.share.CalendarEvent
+import com.aether.core.sync.share.Ics
 import com.aether.feature.chat.markdown.MarkdownDocument
 import com.aether.feature.chat.markdown.MarkdownParser
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 
@@ -21,7 +27,7 @@ class MessageUiMapper(private val selfUserId: String, private val now: () -> Ins
     fun map(row: MessageWithRelations): MessageUiModel {
         val m = row.message
         val kind = kindOf(m.type, row)
-        val body = m.body?.takeIf { it.isNotEmpty() }
+        val body = MessageText.of(m.type, m.body)?.takeIf { it.isNotEmpty() }
         return MessageUiModel(
             id = m.id.toString(),
             chatId = m.chatId.toString(),
@@ -30,7 +36,7 @@ class MessageUiMapper(private val selfUserId: String, private val now: () -> Ins
             isOutgoing = m.isOutgoing,
             kind = kind,
             body = body,
-            markdown = if (body != null && kind != MessageKind.POLL && kind != MessageKind.CHECKLIST) {
+            markdown = if (body != null && kind != MessageKind.POLL && kind != MessageKind.CHECKLIST && kind != MessageKind.EVENT) {
                 MarkdownParser.parse(body)
             } else {
                 MarkdownDocument.EMPTY
@@ -61,6 +67,7 @@ class MessageUiMapper(private val selfUserId: String, private val now: () -> Ins
                 null
             },
             location = row.location?.let { LocationUi(it.latitude, it.longitude, it.label, it.address, it.isLive) },
+            event = if (kind == MessageKind.EVENT) m.body?.let(Ics::parse)?.let { EventUi(it.title, eventWhen(it), it.location) } else null,
             contact = row.contactCards.firstOrNull()?.let {
                 ContactUi(it.displayName, VCard.phoneNumbers(it.vcard).toImmutableList(), it.aetherUserId)
             },
@@ -78,13 +85,14 @@ class MessageUiMapper(private val selfUserId: String, private val now: () -> Ins
         )
     }
 
-    private fun MessageKind.supportsEdit() = this != MessageKind.POLL && this != MessageKind.CHECKLIST && this != MessageKind.LOCATION
+    private fun MessageKind.supportsEdit() =
+        this != MessageKind.POLL && this != MessageKind.CHECKLIST && this != MessageKind.LOCATION && this != MessageKind.EVENT
 
     private fun replyOf(target: MessageEntity) = ReplyPreviewUi(
         messageId = target.id.toString(),
         authorId = target.senderUserId,
         isOwn = target.isOutgoing,
-        snippet = if (target.isRevoked) "" else target.body.orEmpty().take(SNIPPET_CHARS),
+        snippet = if (target.isRevoked) "" else MessageText.of(target.type, target.body).orEmpty().take(SNIPPET_CHARS),
         kind = kindOf(target.type, null),
     )
 
@@ -180,7 +188,15 @@ class MessageUiMapper(private val selfUserId: String, private val now: () -> Ins
             MessageType.CHECKLIST -> MessageKind.CHECKLIST
             MessageType.SYSTEM -> MessageKind.SYSTEM
             MessageType.CALL_EVENT -> MessageKind.CALL_EVENT
-            MessageType.CALENDAR_EVENT, MessageType.UNKNOWN -> MessageKind.UNSUPPORTED
+            MessageType.CALENDAR_EVENT -> MessageKind.EVENT
+            MessageType.UNKNOWN -> MessageKind.UNSUPPORTED
         }
     }
+}
+
+/** Compact "Sat, Dec 20 · 6:00 PM" for the invite bubble (device zone; all-day events show the date only). */
+internal fun eventWhen(event: CalendarEvent, zone: ZoneId = ZoneId.systemDefault()): String {
+    val start = event.start.atZone(if (event.allDay) event.zone else zone)
+    val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(start)
+    return if (event.allDay) date else "$date · ${DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(start)}"
 }

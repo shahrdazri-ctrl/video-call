@@ -152,6 +152,7 @@ class ContentApplier(
         hasChecklist() -> MessageType.CHECKLIST
         hasLocation() -> if (location.live) MessageType.LIVE_LOCATION else MessageType.LOCATION
         hasContact() -> MessageType.CONTACT_CARD
+        hasCalendar() -> MessageType.CALENDAR_EVENT
         attachmentsCount > 0 -> when (getAttachments(0).kind) {
             MediaAttachment.Kind.IMAGE -> MessageType.IMAGE
             MediaAttachment.Kind.VIDEO -> MessageType.VIDEO

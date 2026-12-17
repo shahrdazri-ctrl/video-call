@@ -266,7 +266,7 @@ class RoomMessageRepository @Inject constructor(
                 messageId = base.id,
                 position = 0,
                 displayName = content.displayName,
-                vcard = VCard.build(content.displayName, content.phoneNumbers, content.emails),
+                vcard = VCard.build(content.displayName, content.phoneNumbers, content.emails, content.organization),
                 aetherUserId = content.aetherUserId,
             )
             Composed(MessageBundle(base.copy(type = MessageType.CONTACT_CARD, body = null), contactCards = listOf(card)))
@@ -294,6 +294,10 @@ class RoomMessageRepository @Inject constructor(
                 createdAt = at,
             )
             Composed(MessageBundle(base.copy(type = MessageType.POLL, body = poll.question)), poll, entity)
+        }
+        is OutgoingContent.Event -> {
+            val ics = com.aether.core.sync.share.Ics.build(content.event, at)
+            Composed(MessageBundle(base.copy(type = MessageType.CALENDAR_EVENT, body = ics)))
         }
         is OutgoingContent.Checklist -> {
             val items = content.items.map { it.trim() }.filter { it.isNotEmpty() }.mapIndexed { index, text ->

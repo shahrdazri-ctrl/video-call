@@ -17,6 +17,9 @@ import com.aether.feature.groups.invite.GroupInviteRoute
 import com.aether.feature.groups.invite.JoinGroupRoute
 import com.aether.feature.groups.location.ShareLocationRoute
 import com.aether.feature.groups.permissions.GroupPermissionsRoute
+import com.aether.feature.groups.share.CreateEventRoute
+import com.aether.feature.groups.share.EventRoute
+import com.aether.feature.groups.share.ShareContactRoute
 
 /**
  * Registers every `:feature:groups` destination. `:app` calls this inside its `NavHost`; navigation out of the
@@ -51,6 +54,15 @@ fun NavGraphBuilder.groupsGraph(navigator: AetherNavigator) {
     }
     composable<AetherDestination.ShareLocation> {
         ShareLocationRoute(onBack = navigator::back)
+    }
+    composable<AetherDestination.ShareContact> {
+        ShareContactRoute(onBack = navigator::back)
+    }
+    composable<AetherDestination.CreateEvent> {
+        CreateEventRoute(onBack = navigator::back)
+    }
+    composable<AetherDestination.CalendarEvent> {
+        EventRoute(onBack = navigator::back)
     }
     composable<AetherDestination.Community> {
         CommunityRoute(onBack = navigator::back, onOpenChat = { chatId -> navigator.navigate(AetherDestination.Chat(chatId)) })

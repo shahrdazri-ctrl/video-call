@@ -12,6 +12,7 @@ import com.aether.core.proto.WireIds.toByteString
 import com.aether.core.proto.wire.ChecklistOp
 import com.aether.core.proto.wire.Content
 import com.aether.core.proto.wire.MediaAttachment
+import com.aether.core.proto.wire.calendarInvite
 import com.aether.core.proto.wire.checklistOp
 import com.aether.core.proto.wire.contactCard
 import com.aether.core.proto.wire.content
@@ -21,6 +22,7 @@ import com.aether.core.proto.wire.mention
 import com.aether.core.proto.wire.poll
 import com.aether.core.proto.wire.pollVote
 import com.aether.core.proto.wire.reply
+import com.aether.core.sync.share.Ics
 import com.google.protobuf.ByteString
 import kotlin.math.roundToInt
 
@@ -34,7 +36,6 @@ object ChatContentCodec {
 
     /** Forward counter at which the "Forwarded many times" label applies. */
     const val FREQUENT_FORWARD_THRESHOLD = 5
-    private const val E7 = 10_000_000.0
 
     /** Content for a new message row (text, media, location, contact, poll or checklist header). */
     fun message(
@@ -46,7 +47,8 @@ object ChatContentCodec {
         poll: OutgoingPoll? = null,
         mentions: List<MentionEntity> = emptyList(),
     ): ByteArray = content {
-        message.body?.let { text = it }
+        val body = message.body
+        if (message.type == MessageType.CALENDAR_EVENT && body != null) calendar = invite(body) else body?.let { text = it }
         mentions.sortedBy { it.start }.forEach { m ->
             val user = if (m.userId == Mentions.EVERYONE) null else Ulid.parseOrNull(m.userId) ?: return@forEach
             this.mentions += mention {
@@ -59,26 +61,18 @@ object ChatContentCodec {
             reply = reply {
                 messageId = replyTo.id.toByteString()
                 replyTo.senderUserId?.let { sender -> Ulid.parseOrNull(sender)?.let { author = it.toByteString() } }
-                quote = replyTo.body.orEmpty().take(MAX_QUOTE_CHARS)
+                quote = MessageText.of(replyTo.type, replyTo.body).orEmpty().take(MAX_QUOTE_CHARS)
             }
         }
         attachments.sortedBy { it.position }.forEach { this.attachments += it.toWire(if (attachments.size == 1) message.body else null) }
-        location?.let { loc ->
-            this.location = location {
-                latE7 = (loc.latitude * E7).roundToInt()
-                lonE7 = (loc.longitude * E7).roundToInt()
-                loc.accuracyMeters?.let { accuracyM = it.roundToInt().coerceAtLeast(0) }
-                loc.label?.let { name = it }
-                loc.address?.let { address = it }
-                live = loc.isLive
-                loc.liveUntil?.let { liveUntil = it.toEpochMilli() }
-            }
-        }
+        location?.let { this.location = it.toWire() }
         contactCards.firstOrNull()?.let { card ->
             contact = contactCard {
                 displayName = card.displayName
                 phoneNumbers += VCard.phoneNumbers(card.vcard)
                 emails += VCard.emails(card.vcard)
+                VCard.organization(card.vcard)?.let { organization = it }
+                vcard = card.vcard
                 card.aetherUserId?.let { id -> Ulid.parseOrNull(id)?.let { userId = it.toByteString() } }
             }
         }
@@ -199,14 +193,44 @@ data class OutgoingPoll(
 )
 
 /** Minimal vCard 3.0 reader/writer for shared contact cards (FN, TEL, EMAIL). */
+private const val LOCATION_E7 = 10_000_000.0
+
+private fun MessageLocationEntity.toWire() = location {
+    latE7 = (latitude * LOCATION_E7).roundToInt()
+    lonE7 = (longitude * LOCATION_E7).roundToInt()
+    accuracyMeters?.let { accuracyM = it.roundToInt().coerceAtLeast(0) }
+    label?.let { name = it }
+    this@toWire.address?.let { address = it }
+    live = isLive
+    this@toWire.liveUntil?.let { liveUntil = it.toEpochMilli() }
+}
+
+/** A calendar invite carries the event's RFC 5545 text and its UID (for RSVPs). */
+private fun invite(ics: String) = calendarInvite {
+    this.ics = ics
+    Ics.parse(ics)?.uid?.let { eventUid = it }
+}
+
 object VCard {
-    fun build(displayName: String, phones: List<String>, emails: List<String>): String = buildString {
+    /** Largest card accepted from the wire; anything bigger is rebuilt from the structured fields. */
+    const val MAX_VCARD_CHARS = 16_384
+
+    fun build(displayName: String, phones: List<String>, emails: List<String>, organization: String? = null): String = buildString {
         append("BEGIN:VCARD\r\nVERSION:3.0\r\n")
         append("FN:").append(escape(displayName)).append("\r\n")
-        phones.forEach { append("TEL:").append(escape(it)).append("\r\n") }
+        append("N:").append(escape(displayName)).append(";;;;\r\n")
+        organization?.takeIf { it.isNotBlank() }?.let { append("ORG:").append(escape(it)).append("\r\n") }
+        phones.forEach { append("TEL;TYPE=CELL:").append(escape(it)).append("\r\n") }
         emails.forEach { append("EMAIL:").append(escape(it)).append("\r\n") }
         append("END:VCARD\r\n")
     }
+
+    fun organization(vcard: String): String? = values(vcard, "ORG").firstOrNull()?.split(';')?.firstOrNull()?.takeIf { it.isNotBlank() }
+
+    /** A received vCard (3.0 or 4.0) is kept verbatim for a lossless "Save to contacts" when it is well formed. */
+    fun isWellFormed(vcard: String): Boolean =
+        vcard.length <= MAX_VCARD_CHARS && vcard.trimStart().startsWith("BEGIN:VCARD", ignoreCase = true) &&
+            vcard.contains("END:VCARD", ignoreCase = true) && displayName(vcard) != null
 
     fun phoneNumbers(vcard: String): List<String> = values(vcard, "TEL")
 
@@ -214,15 +238,24 @@ object VCard {
 
     fun displayName(vcard: String): String? = values(vcard, "FN").firstOrNull()
 
-    private fun values(vcard: String, property: String): List<String> = vcard.lineSequence()
-        .map { it.trimEnd('\r') }
+    private fun values(vcard: String, property: String): List<String> = unfold(vcard).asSequence()
         .filter { line ->
             val name = line.substringBefore(':').substringBefore(';')
             name.equals(property, ignoreCase = true) && line.contains(':')
         }
-        .map { unescape(it.substringAfter(':')) }
+        .map { unescape(it.substringAfter(':').removePrefix("tel:")) }
         .filter { it.isNotBlank() }
         .toList()
+
+    /** vCard line folding: a line starting with a space or tab continues the previous one. */
+    private fun unfold(vcard: String): List<String> {
+        val out = mutableListOf<StringBuilder>()
+        vcard.replace("\r\n", "\n").split('\n').forEach { raw ->
+            val continuation = (raw.startsWith(" ") || raw.startsWith("\t")) && out.isNotEmpty()
+            if (continuation) out.last().append(raw.substring(1)) else out += StringBuilder(raw)
+        }
+        return out.map { it.toString() }
+    }
 
     private fun escape(value: String): String = value.replace("\\", "\\\\").replace("\n", "\\n").replace(",", "\\,").replace(";", "\\;")
 

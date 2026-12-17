@@ -10,6 +10,8 @@ import com.aether.core.database.model.MessageType
 import com.aether.core.database.relation.MessageWithRelations
 import com.aether.core.database.relation.PollWithOptionsAndVotes
 import com.aether.core.designsystem.icon.MessageTickStatus
+import com.aether.core.sync.share.CalendarEvent
+import com.aether.core.sync.share.Ics
 import com.aether.feature.chat.testing.ulid
 import java.time.Duration
 import java.time.Instant
@@ -110,5 +112,18 @@ class MessageUiMapperTest {
     fun `markdown is parsed for text but not for polls`() {
         assertFalse(mapper.map(row(entity(body = "**bold**"))).markdown.isPlainText)
         assertTrue(mapper.map(row(entity(type = MessageType.POLL, body = "**q**"))).markdown.blocks.isEmpty())
+    }
+
+    @Test
+    fun `calendar invites render as event cards with their title, never the raw ics`() {
+        val start = Instant.parse("2026-12-20T18:00:00Z")
+        val event = CalendarEvent("u1", "Book club", start, start.plusSeconds(7_200), location = "Chiado")
+        val ics = Ics.build(event, now)
+        val ui = mapper.map(row(entity(type = MessageType.CALENDAR_EVENT, body = ics)))
+        assertEquals(MessageKind.EVENT, ui.kind)
+        assertEquals("Book club", ui.body)
+        assertEquals("Book club", ui.event?.title)
+        assertEquals("Chiado", ui.event?.location)
+        assertFalse(ui.canEdit)
     }
 }

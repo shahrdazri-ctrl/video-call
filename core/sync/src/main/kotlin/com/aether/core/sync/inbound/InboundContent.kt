@@ -17,6 +17,7 @@ import com.aether.core.proto.wire.Content
 import com.aether.core.proto.wire.MediaAttachment
 import com.aether.core.proto.wire.Poll
 import com.aether.core.sync.chat.Mentions
+import com.aether.core.sync.chat.VCard
 import com.google.protobuf.ByteString
 import java.time.Instant
 
@@ -56,7 +57,8 @@ internal object InboundContent {
                     messageId = id,
                     position = 0,
                     displayName = card.displayName,
-                    vcard = vcard(card.displayName, card.phoneNumbersList, card.emailsList),
+                    vcard = card.vcard.takeIf { it.isNotEmpty() && VCard.isWellFormed(it) }
+                        ?: VCard.build(card.displayName, card.phoneNumbersList, card.emailsList, card.organization),
                     aetherUserId = card.userId.ulidOrNull()?.toString(),
                 ),
             )
@@ -66,6 +68,7 @@ internal object InboundContent {
         val body = when {
             content.hasChecklist() -> content.checklist.title.takeIf { it.isNotEmpty() } ?: message.body
             content.hasPoll() -> content.poll.question
+            content.hasCalendar() -> content.calendar.ics.takeIf { it.isNotEmpty() } ?: message.body
             else -> message.body
         }
         val textLength = body?.length ?: 0
@@ -147,16 +150,6 @@ internal object InboundContent {
         }
         return Ulid.fromBytes(bytes)
     }
-
-    private fun vcard(name: String, phones: List<String>, emails: List<String>): String = buildString {
-        append("BEGIN:VCARD\r\nVERSION:3.0\r\n")
-        append("FN:").append(escape(name)).append("\r\n")
-        phones.forEach { append("TEL:").append(escape(it)).append("\r\n") }
-        emails.forEach { append("EMAIL:").append(escape(it)).append("\r\n") }
-        append("END:VCARD\r\n")
-    }
-
-    private fun escape(value: String): String = value.replace("\\", "\\\\").replace("\n", "\\n").replace(",", "\\,").replace(";", "\\;")
 
     private fun ByteString.bytesOrNull() = takeIf { !it.isEmpty }?.toByteArray()?.toImmutableBytes()
 

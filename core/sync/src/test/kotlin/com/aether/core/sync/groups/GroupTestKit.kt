@@ -57,6 +57,8 @@ import com.aether.core.sync.outbox.OutboxProcessor
 import com.aether.core.sync.outbox.SessionEnvelopeSealer
 import com.aether.core.sync.selfsync.AccountStateSync
 import com.aether.core.sync.selfsync.ChatRefs
+import com.aether.core.sync.share.CalendarRepository
+import com.aether.core.sync.share.CalendarRsvpInterceptor
 import com.aether.core.sync.testing.RecordingTimer
 import com.aether.core.sync.testing.TestTransactions
 import com.aether.core.sync.testing.inMemoryDatabase
@@ -323,6 +325,7 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
         clock = clock,
         scope = scope,
     )
+    val calendar = CalendarRepository(messages, db.chatDao(), db.dbMetaDao(), outbox, addressing, self, clock)
     var extraHandlers: Set<GroupEventHandler> = emptySet()
     val applier by lazy {
         GroupEventApplier(
@@ -348,7 +351,12 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
                 polls = db.pollDao(),
             ) { userId },
             applier,
-            listOf(ChannelEventInterceptor(channels), LiveLocationInterceptor(locations), GroupPostingInterceptor(db.groupDao())),
+            listOf(
+                ChannelEventInterceptor(channels),
+                LiveLocationInterceptor(locations),
+                CalendarRsvpInterceptor(calendar),
+                GroupPostingInterceptor(db.groupDao()),
+            ),
             listOf(EveryoneMentionFilter(db.groupDao())),
         )
     }

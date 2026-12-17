@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Place
@@ -79,6 +80,7 @@ import com.aether.feature.chat.media.LocalChatMediaHost
 import com.aether.feature.chat.model.AttachmentUi
 import com.aether.feature.chat.model.ChecklistUi
 import com.aether.feature.chat.model.ContactUi
+import com.aether.feature.chat.model.EventUi
 import com.aether.feature.chat.model.LocationUi
 import com.aether.feature.chat.model.MessageKind
 import com.aether.feature.chat.model.MessageUiModel
@@ -121,6 +123,7 @@ class MessageContentActions(
     val onOpenContact: (ContactUi) -> Unit,
     val onOpenLink: (String) -> Unit,
     val onPlayVoice: (MessageUiModel) -> Unit,
+    val onOpenEvent: (MessageUiModel) -> Unit = {},
 )
 
 /**
@@ -180,6 +183,7 @@ private fun KindContent(message: MessageUiModel, actions: MessageContentActions,
         MessageKind.STICKER -> message.attachments.firstOrNull()?.let { Sticker(it) }
         MessageKind.LOCATION -> message.location?.let { LocationCard(it, actions, ink, secondary) }
         MessageKind.CONTACT -> message.contact?.let { ContactCard(it, actions, ink, secondary) }
+        MessageKind.EVENT -> message.event?.let { EventCard(message, it, actions, ink, secondary) }
         MessageKind.POLL -> message.poll?.let { PollContent(message, it, actions, ink, secondary) }
         MessageKind.CHECKLIST -> message.checklist?.let { ChecklistContent(message, it, actions, ink, secondary) }
         MessageKind.SYSTEM, MessageKind.CALL_EVENT -> Unit
@@ -472,6 +476,33 @@ private fun ContactCard(contact: ContactUi, actions: MessageContentActions, ink:
                 style = AetherTheme.typography.labelSmall,
                 color = ink,
             )
+        }
+    }
+}
+
+/** Phase 116 — calendar invite: title, time and place; tapping opens RSVP and "Add to calendar". */
+@Composable
+private fun EventCard(message: MessageUiModel, event: EventUi, actions: MessageContentActions, ink: Color, secondary: Color) {
+    Row(
+        Modifier
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(ink.copy(alpha = 0.08f))
+            .clickable { actions.onOpenEvent(message) }
+            .padding(12.dp)
+            .widthIn(min = 200.dp)
+            .testTag("event-card"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(ink.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Event, contentDescription = null, tint = ink)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(event.title, style = AetherTheme.typography.bodyEmphasis, color = ink)
+            Text(event.whenText, style = AetherTheme.typography.caption, color = secondary)
+            event.location?.let { Text(it, style = AetherTheme.typography.caption, color = secondary) }
+            Text(stringResource(R.string.chat_event_open), style = AetherTheme.typography.labelSmall, color = ink)
         }
     }
 }

@@ -142,6 +142,7 @@ internal fun kindLabel(kind: MessageKind): Int = when (kind) {
     MessageKind.STICKER -> R.string.chat_sticker
     MessageKind.LOCATION -> R.string.chat_location
     MessageKind.CONTACT -> R.string.chat_contact
+    MessageKind.EVENT -> R.string.chat_event
     MessageKind.POLL -> R.string.chat_poll
     MessageKind.CHECKLIST -> R.string.chat_checklist
     else -> R.string.chat_unsupported

@@ -186,4 +186,36 @@
     <string name="groups_location_permission">Location permission was denied</string>
     <string name="groups_location_unavailable">Your position is not available right now</string>
     <string name="groups_location_failed">Could not share the location</string>
+
+    <!-- Phase 116: contact cards and calendar invites -->
+    <string name="groups_share_failed">Could not send. Try again.</string>
+    <string name="groups_share_contact_title">Share contact</string>
+    <string name="groups_share_contact_search">Search contacts</string>
+    <string name="groups_share_contact_phone">From your phone\'s contacts</string>
+    <string name="groups_share_contact_phone_hint">Sent as a vCard they can save in one tap</string>
+    <string name="groups_share_contact_aether">On Aether</string>
+    <string name="groups_share_contact_aether_hint">Shared without their phone number: others can message them on Aether</string>
+    <string name="groups_share_contact_empty">No Aether contacts yet</string>
+    <string name="groups_share_contact_unreadable">That contact could not be read</string>
+    <string name="groups_share_contact_privacy">Everything shown here is sent, end-to-end encrypted.</string>
+    <string name="groups_share_contact_send">Send contact</string>
+    <string name="groups_event_create_title">New event</string>
+    <string name="groups_event_title">What\'s happening?</string>
+    <string name="groups_event_location">Where (optional)</string>
+    <string name="groups_event_notes">Notes (optional)</string>
+    <string name="groups_event_send">Send invite</string>
+    <string name="groups_event_30m">30 min</string>
+    <string name="groups_event_1h">1 hour</string>
+    <string name="groups_event_2h">2 hours</string>
+    <string name="groups_event_all_day">All day</string>
+    <string name="groups_event_title_bar">Event</string>
+    <string name="groups_event_missing">This event is no longer available</string>
+    <string name="groups_event_add_to_calendar">Add to calendar</string>
+    <string name="groups_event_responses">Responses</string>
+    <string name="groups_event_going">Going</string>
+    <string name="groups_event_maybe">Maybe</string>
+    <string name="groups_event_declined">Can\'t go</string>
+    <string name="groups_event_going_count">Going · %1$d</string>
+    <string name="groups_event_maybe_count">Maybe · %1$d</string>
+    <string name="groups_event_declined_count">Can\'t go · %1$d</string>
 </resources>

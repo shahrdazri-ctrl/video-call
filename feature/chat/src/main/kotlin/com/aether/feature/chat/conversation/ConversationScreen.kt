@@ -1,6 +1,9 @@
 package com.aether.feature.chat.conversation
 
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.provider.ContactsContract
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -81,6 +84,7 @@ import com.aether.feature.chat.conversation.components.UnreadDividerRow
 import com.aether.feature.chat.emoji.EmojiCatalog
 import com.aether.feature.chat.media.ChatMediaViewModel
 import com.aether.feature.chat.media.LocalChatMediaHost
+import com.aether.feature.chat.model.ContactUi
 import com.aether.feature.chat.model.MessageUiModel
 import com.aether.feature.chat.model.ReplyPreviewUi
 import com.aether.feature.chat.model.TimelineItem
@@ -306,6 +310,7 @@ fun ConversationScreen(
     val replyAuthor: (ReplyPreviewUi) -> String = { reply -> if (reply.isOwn) you else authorName(items, reply.authorId) }
     val uriHandler = LocalUriHandler.current
     val mediaHost = LocalChatMediaHost.current
+    val hostContext = LocalContext.current
 
     InitialUnreadScroll(items, listState)
     ReadMarking(items, listState, vm)
@@ -321,7 +326,11 @@ fun ConversationScreen(
             onOpenMedia = { message, _ -> vm.openMedia(message) },
             onOpenViewOnce = vm::openViewOnce,
             onOpenLocation = { uriHandler.openUri("geo:${it.latitude},${it.longitude}") },
-            onOpenContact = { contact -> contact.aetherUserId?.let { actions.onNavigate(AetherDestination.ContactInfo(it)) } },
+            onOpenContact = { contact ->
+                val user = contact.aetherUserId
+                if (user != null) actions.onNavigate(AetherDestination.ContactInfo(user)) else saveContact(hostContext, contact)
+            },
+            onOpenEvent = { message -> actions.onNavigate(AetherDestination.CalendarEvent(message.chatId, message.id)) },
             onOpenLink = { uriHandler.openUri(it) },
             onPlayVoice = { message -> mediaHost?.playVoice(message, voiceRun(message, items.itemSnapshotList)) },
         )
@@ -787,6 +796,14 @@ private fun Overlays(
                     close()
                     state.header?.chatId?.let { actions.onNavigate(AetherDestination.ShareLocation(it)) }
                 },
+                onContact = {
+                    close()
+                    state.header?.chatId?.let { actions.onNavigate(AetherDestination.ShareContact(it)) }
+                },
+                onEvent = {
+                    close()
+                    state.header?.chatId?.let { actions.onNavigate(AetherDestination.CreateEvent(it)) }
+                },
             )
             ConversationSheet.Poll -> PollComposerContent { poll ->
                 vm.sendContent(poll)
@@ -813,3 +830,13 @@ private const val JUMP_WAIT_MILLIS = 1_500L
 private const val UNREAD_WAIT_MILLIS = 2_000L
 private const val TOAST_MILLIS = 2_000L
 private const val SHORT_ID = 8
+
+/** "Save to contacts" for a shared card that is not an Aether account: the system editor, pre-filled. */
+private fun saveContact(context: Context, contact: ContactUi) {
+    val intent = Intent(ContactsContract.Intents.Insert.ACTION).setType(ContactsContract.RawContacts.CONTENT_TYPE)
+        .putExtra(ContactsContract.Intents.Insert.NAME, contact.displayName)
+    contact.phoneNumbers.getOrNull(0)?.let { intent.putExtra(ContactsContract.Intents.Insert.PHONE, it) }
+    contact.phoneNumbers.getOrNull(1)?.let { intent.putExtra(ContactsContract.Intents.Insert.SECONDARY_PHONE, it) }
+    contact.phoneNumbers.getOrNull(2)?.let { intent.putExtra(ContactsContract.Intents.Insert.TERTIARY_PHONE, it) }
+    runCatching { context.startActivity(intent) }.onFailure { if (it !is ActivityNotFoundException) throw it }
+}

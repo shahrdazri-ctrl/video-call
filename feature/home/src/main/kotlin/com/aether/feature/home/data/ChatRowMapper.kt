@@ -8,6 +8,7 @@ import com.aether.core.database.relation.ChatListItem
 import com.aether.core.designsystem.avatar.AvatarUiModel
 import com.aether.core.designsystem.icon.MessageTickStatus
 import com.aether.core.sync.chat.ChatActivity
+import com.aether.core.sync.chat.MessageText
 import com.aether.feature.home.model.ActivityKind
 import com.aether.feature.home.model.ChatKind
 import com.aether.feature.home.model.ChatPreview
@@ -64,7 +65,7 @@ class ChatRowMapper(private val zone: ZoneId, private val locale: Locale) {
             last.isRevoked -> ChatPreview.Deleted
             else -> ChatPreview.Message(
                 kind = previewKind(last.type),
-                text = last.body?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.take(MAX_PREVIEW),
+                text = MessageText.of(last.type, last.body)?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.take(MAX_PREVIEW),
                 fromSelf = last.isOutgoing,
                 sender = when {
                     last.isOutgoing -> null

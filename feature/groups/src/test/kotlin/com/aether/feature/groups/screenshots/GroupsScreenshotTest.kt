@@ -21,6 +21,9 @@ import com.aether.feature.groups.invite.JoinGroupScreen
 import com.aether.feature.groups.invite.JoinGroupUiState
 import com.aether.feature.groups.location.ShareLocationScreen
 import com.aether.feature.groups.permissions.GroupPermissionsScreen
+import com.aether.feature.groups.share.CreateEventScreen
+import com.aether.feature.groups.share.EventScreen
+import com.aether.feature.groups.share.ShareContactScreen
 import com.aether.feature.groups.testing.GroupSamples
 import com.aether.feature.groups.testing.GroupsUnderTest
 import com.aether.feature.groups.testing.GroupsVariant
@@ -31,6 +34,7 @@ import com.aether.feature.groups.testing.RecordingInfoActions
 import com.aether.feature.groups.testing.RecordingInviteActions
 import com.aether.feature.groups.testing.RecordingLocationActions
 import com.aether.feature.groups.testing.RecordingPermissionsActions
+import com.aether.feature.groups.testing.RecordingShareActions
 import com.aether.feature.groups.testing.recordingNavigation
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.collections.immutable.toPersistentList
@@ -56,6 +60,10 @@ enum class GroupsScenario {
     ChannelOwner,
     ShareLocation,
     LiveLocation,
+    ShareContact,
+    PickedContact,
+    CreateEvent,
+    Event,
 }
 
 /**
@@ -174,6 +182,29 @@ private fun Scenario(scenario: GroupsScenario) {
             snackbar = remember { SnackbarHostState() },
             onRequestPermission = {},
         )
+        GroupsScenario.ShareContact -> ShareContactScreen(
+            GroupSamples.shareContact(),
+            RecordingShareActions(),
+            onBack = {},
+            snackbar = remember { SnackbarHostState() },
+            onPickPhoneContact = {},
+        )
+        GroupsScenario.PickedContact -> ShareContactScreen(
+            GroupSamples.pickedContact(),
+            RecordingShareActions(),
+            onBack = {},
+            snackbar = remember { SnackbarHostState() },
+            onPickPhoneContact = {},
+        )
+        GroupsScenario.CreateEvent -> CreateEventScreen(
+            GroupSamples.createEvent(),
+            RecordingShareActions(),
+            onBack = {},
+            snackbar = remember { SnackbarHostState() },
+            onPickDate = {},
+            onPickTime = {},
+        )
+        GroupsScenario.Event -> EventScreen(GroupSamples.event(), RecordingShareActions(), onBack = {}, onAddToCalendar = {})
         GroupsScenario.CreateCommunity -> CreateCommunityScreen(
             GroupSamples.createCommunity(),
             RecordingCommunityActions(),

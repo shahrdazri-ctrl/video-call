@@ -21,6 +21,7 @@ enum class MessageKind {
     STICKER,
     LOCATION,
     CONTACT,
+    EVENT,
     POLL,
     CHECKLIST,
     SYSTEM,
@@ -92,6 +93,9 @@ data class ChecklistUi(val title: String, val items: ImmutableList<ChecklistItem
 data class LocationUi(val latitude: Double, val longitude: Double, val label: String?, val address: String?, val isLive: Boolean)
 
 @Immutable
+data class EventUi(val title: String, val whenText: String, val location: String?)
+
+@Immutable
 data class ContactUi(val displayName: String, val phoneNumbers: ImmutableList<String>, val aetherUserId: String?)
 
 @Immutable
@@ -132,6 +136,7 @@ data class MessageUiModel(
     val checklist: ChecklistUi? = null,
     val location: LocationUi? = null,
     val contact: ContactUi? = null,
+    val event: EventUi? = null,
     val linkPreview: LinkPreviewUi? = null,
     val threadReplyCount: Int = 0,
     val canEdit: Boolean = false,

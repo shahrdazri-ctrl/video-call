@@ -45,6 +45,7 @@ sealed interface OutgoingContent {
         val phoneNumbers: List<String>,
         val emails: List<String> = emptyList(),
         val aetherUserId: String? = null,
+        val organization: String? = null,
     ) : OutgoingContent
 
     data class Poll(
@@ -63,6 +64,9 @@ sealed interface OutgoingContent {
     }
 
     data class Checklist(val title: String, val items: List<String>) : OutgoingContent
+
+    /** A calendar invite (Phase 116); the message body is the event's RFC 5545 text. */
+    data class Event(val event: com.aether.core.sync.share.CalendarEvent) : OutgoingContent
 }
 
 /** A transcoded file ready to become an attachment row. Byte arrays are copied into immutable storage. */

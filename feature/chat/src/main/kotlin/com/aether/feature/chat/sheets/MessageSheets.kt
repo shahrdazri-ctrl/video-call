@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.Schedule
@@ -232,10 +233,19 @@ fun SendOptionsContent(onSilent: () -> Unit, onSchedule: () -> Unit, onViewOnce:
 
 /** Attachment sheet entries: camera and location (other features, by route), poll and checklist composers. */
 @Composable
-fun AttachContent(onCamera: () -> Unit, onPoll: () -> Unit, onChecklist: () -> Unit, onLocation: () -> Unit = {}) {
+fun AttachContent(
+    onCamera: () -> Unit,
+    onPoll: () -> Unit,
+    onChecklist: () -> Unit,
+    onLocation: () -> Unit = {},
+    onContact: () -> Unit = {},
+    onEvent: () -> Unit = {},
+) {
     SheetTitle(stringResource(R.string.chat_attach))
     SheetRow(Icons.Rounded.CameraAlt, stringResource(R.string.chat_attach_camera), onCamera, tag = "attach-camera")
     SheetRow(Icons.Rounded.Place, stringResource(R.string.chat_location), onLocation, tag = "attach-location")
+    SheetRow(Icons.Rounded.Person, stringResource(R.string.chat_contact), onContact, tag = "attach-contact")
+    SheetRow(Icons.Rounded.Event, stringResource(R.string.chat_event), onEvent, tag = "attach-event")
     SheetRow(Icons.Rounded.Poll, stringResource(R.string.chat_attach_poll), onPoll, tag = "attach-poll")
     SheetRow(Icons.Rounded.Checklist, stringResource(R.string.chat_attach_checklist), onChecklist, tag = "attach-checklist")
 }

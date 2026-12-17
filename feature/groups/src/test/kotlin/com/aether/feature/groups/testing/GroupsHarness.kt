@@ -14,6 +14,7 @@ import com.aether.core.sync.groups.AdminAction
 import com.aether.core.sync.groups.GroupAction
 import com.aether.core.sync.groups.GroupPolicyFlags
 import com.aether.core.sync.groups.SlowMode
+import com.aether.core.sync.share.RsvpResponse
 import com.aether.feature.groups.channel.ChannelPostUi
 import com.aether.feature.groups.channel.ChannelUiState
 import com.aether.feature.groups.channel.ReactionChipUi
@@ -33,6 +34,14 @@ import com.aether.feature.groups.permissions.AdminLogRowUi
 import com.aether.feature.groups.permissions.GroupPermissionsUiState
 import com.aether.feature.groups.permissions.LogPersonUi
 import com.aether.feature.groups.permissions.PermissionToggleUi
+import com.aether.feature.groups.share.CreateEventUiState
+import com.aether.feature.groups.share.EventUiState
+import com.aether.feature.groups.share.PickedContactUi
+import com.aether.feature.groups.share.RsvpRowUi
+import com.aether.feature.groups.share.ShareContactUiState
+import com.aether.feature.groups.share.ShareableContact
+import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 
@@ -183,6 +192,49 @@ object GroupSamples {
         position = PositionUi(38.71388, -9.13945, 18f),
         label = if (live) "" else "Miradouro de Santa Luzia",
         liveUntil = if (live) "11:41 AM" else null,
+    )
+
+    fun shareContact() = ShareContactUiState(
+        contacts = persistentListOf(
+            ShareableContact(userId(1), "Ana Silva", "ana"),
+            ShareableContact(userId(2), "Bruno Costa", null),
+            ShareableContact(userId(3), "Inês Duarte", "ines.d"),
+        ),
+    )
+
+    fun pickedContact() = ShareContactUiState(
+        picked = PickedContactUi(
+            "Rui Costa",
+            persistentListOf("+351 912 345 678", "+351 213 000 000"),
+            persistentListOf("rui@example.org"),
+            "Livraria Bertrand",
+        ),
+    )
+
+    fun createEvent() = CreateEventUiState(
+        title = "December meetup",
+        date = LocalDate.of(2026, 12, 20),
+        time = LocalTime.of(18, 0),
+        location = "Livraria Bertrand, Chiado",
+        dateLabel = "Dec 20, 2026",
+        timeLabel = "6:00 PM",
+    )
+
+    fun event() = EventUiState(
+        loading = false,
+        title = "December meetup",
+        whenText = "Sunday, December 20, 2026 · 6:00 PM – 8:00 PM",
+        location = "Livraria Bertrand, Chiado",
+        notes = "Bring the book you finished this month.",
+        organizer = "Ana Silva",
+        mine = RsvpResponse.GOING,
+        going = 2,
+        maybe = 1,
+        responses = persistentListOf(
+            RsvpRowUi(userId(2), "Bruno Costa", RsvpResponse.GOING),
+            RsvpRowUi(userId(0), "You", RsvpResponse.GOING),
+            RsvpRowUi(userId(3), "Inês Duarte", RsvpResponse.MAYBE),
+        ),
     )
 
     fun header(role: GroupRole = GroupRole.OWNER, pending: Int = 0) = GroupHeaderUi(

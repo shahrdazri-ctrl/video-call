@@ -1,9 +1,11 @@
 package com.aether.feature.groups.testing
 
+import android.net.Uri
 import com.aether.core.database.model.GroupRole
 import com.aether.core.sync.groups.GroupAction
 import com.aether.core.sync.groups.SlowMode
 import com.aether.core.sync.location.LiveDuration
+import com.aether.core.sync.share.RsvpResponse
 import com.aether.feature.groups.channel.ChannelActions
 import com.aether.feature.groups.community.CommunityActions
 import com.aether.feature.groups.community.CreateCommunityActions
@@ -15,6 +17,13 @@ import com.aether.feature.groups.info.MemberUi
 import com.aether.feature.groups.invite.GroupInviteActions
 import com.aether.feature.groups.location.ShareLocationActions
 import com.aether.feature.groups.permissions.GroupPermissionsActions
+import com.aether.feature.groups.share.CreateEventActions
+import com.aether.feature.groups.share.EventActions
+import com.aether.feature.groups.share.EventLength
+import com.aether.feature.groups.share.ShareContactActions
+import com.aether.feature.groups.share.ShareableContact
+import java.time.LocalDate
+import java.time.LocalTime
 
 /** Records every call as a readable string ("toggle:<id>") so tests can assert interaction order. */
 open class Recorder {
@@ -193,5 +202,61 @@ class RecordingLocationActions : ShareLocationActions {
 
     override fun onStopLive() {
         calls += "stop"
+    }
+}
+
+class RecordingShareActions : ShareContactActions, CreateEventActions, EventActions {
+    val calls = mutableListOf<String>()
+
+    override fun onQuery(value: String) {
+        calls += "query:$value"
+    }
+
+    override fun onShareAether(contact: ShareableContact) {
+        calls += "aether:${contact.userId}"
+    }
+
+    override fun onPhoneContactPicked(uri: Uri?) {
+        calls += "picked:$uri"
+    }
+
+    override fun onSendPicked() {
+        calls += "sendPicked"
+    }
+
+    override fun onClearPicked() {
+        calls += "clearPicked"
+    }
+
+    override fun onTitle(value: String) {
+        calls += "title:$value"
+    }
+
+    override fun onDate(date: LocalDate) {
+        calls += "date:$date"
+    }
+
+    override fun onTime(time: LocalTime) {
+        calls += "time:$time"
+    }
+
+    override fun onLength(length: EventLength) {
+        calls += "length:${length.name}"
+    }
+
+    override fun onLocation(value: String) {
+        calls += "location:$value"
+    }
+
+    override fun onNotes(value: String) {
+        calls += "notes:$value"
+    }
+
+    override fun onSend() {
+        calls += "send"
+    }
+
+    override fun onRespond(response: RsvpResponse) {
+        calls += "rsvp:${response.name}"
     }
 }
