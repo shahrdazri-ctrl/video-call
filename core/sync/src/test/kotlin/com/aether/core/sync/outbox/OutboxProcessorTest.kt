@@ -17,6 +17,7 @@ import com.aether.core.proto.wire.encryptedMessage
 import com.aether.core.proto.wire.serverError
 import com.aether.core.proto.wire.serverFrame
 import com.aether.core.proto.wire.serverReceipt
+import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.core.sync.testing.Fixtures
 import com.aether.core.sync.testing.TestTransactions
 import com.aether.core.sync.testing.inMemoryDatabase
@@ -74,7 +75,7 @@ class OutboxProcessorTest {
         transaction = TestTransactions(db),
         outbox = db.outboxDao(),
         messages = db.messageDao(),
-        ulids = fx.ulids,
+        hlc = HybridLogicalClock(clock),
         sealer = PassThroughSealer { missing },
         transport = { _, frame ->
             synchronized(sent) { sent += frame }

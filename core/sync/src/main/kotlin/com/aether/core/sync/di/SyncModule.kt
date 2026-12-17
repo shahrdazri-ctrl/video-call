@@ -1,7 +1,6 @@
 package com.aether.core.sync.di
 
 import com.aether.core.common.dispatchers.AetherDispatchers
-import com.aether.core.common.id.UlidGenerator
 import com.aether.core.common.time.Clock
 import com.aether.core.crypto.prekey.PreKeyServerApi
 import com.aether.core.crypto.session.SessionManager
@@ -16,6 +15,7 @@ import com.aether.core.network.nqe.NetworkQualityEstimator
 import com.aether.core.network.nqe.ReceiptMode
 import com.aether.core.network.relay.DeviceCredentials
 import com.aether.core.network.scheduler.PriorityFrameScheduler
+import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.core.sync.outbox.OutboundEnvelopeSealer
 import com.aether.core.sync.outbox.OutboxProcessor
 import com.aether.core.sync.outbox.OutboxTransport
@@ -71,7 +71,7 @@ object OutboxModule {
         transaction: DatabaseTransactionRunner,
         outbox: OutboxDao,
         messages: MessageDao,
-        ulids: UlidGenerator,
+        hlc: HybridLogicalClock,
         sealer: OutboundEnvelopeSealer,
         transport: OutboxTransport,
         clock: Clock,
@@ -81,7 +81,7 @@ object OutboxModule {
         transaction = transaction,
         outbox = outbox,
         messages = messages,
-        ulids = ulids,
+        hlc = hlc,
         sealer = sealer,
         transport = transport,
         clock = clock,

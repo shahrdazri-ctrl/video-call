@@ -136,11 +136,9 @@ class SyncEngine(
             transaction {
                 applied = 0
                 failed = 0
-                for (item in opened) {
-                    when (item) {
-                        is Opened.Decrypted -> if (applier.apply(item, receivedAt)) applied++
-                        is Opened.Failed -> failed++
-                    }
+                failed = opened.count { it is Opened.Failed }
+                for (item in applier.order(opened.filterIsInstance<Opened.Decrypted>())) {
+                    if (applier.apply(item, receivedAt)) applied++
                 }
             }
         }

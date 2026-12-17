@@ -14,12 +14,18 @@ import com.aether.core.database.relation.MessageBundle
 import com.aether.core.proto.WireIds.toUlidOrNull
 import com.aether.core.proto.wire.Content
 import com.aether.core.proto.wire.MediaAttachment
+import com.aether.core.sync.crdt.HybridLogicalClock
+import com.aether.core.sync.crdt.OpStamp
+import com.google.protobuf.ByteString
 import java.time.Instant
 
 /** Applies one decrypted envelope to the database; called inside the sync engine's batch transaction. */
 fun interface InboundApplier {
     /** Returns true if the envelope changed local state (false for duplicates and stale operations). */
     suspend fun apply(item: Opened.Decrypted, receivedAt: Instant): Boolean
+
+    /** Order in which one batch is applied (default: arrival order). */
+    fun order(items: List<Opened.Decrypted>): List<Opened.Decrypted> = items
 }
 
 /**
@@ -54,10 +60,22 @@ class ContentApplier(
             replyToMessageId = runCatching { content.reply.messageId.toUlidOrNull() }.getOrNull(),
             threadRootId = runCatching { content.threadRoot.toUlidOrNull() }.getOrNull(),
             expireTimerSeconds = content.expireTimerS.takeIf { it > 0 }?.toLong(),
+            hlc = HybridLogicalClock.of(id),
         )
         val mentionsSelf = content.mentionsList.isNotEmpty()
         return messages.insertIncoming(MessageBundle(message), countAsUnread = true, mentionsSelf = mentionsSelf)
     }
+
+    /**
+     * New messages first (arrival order), then operations sorted by (HLC, operation ULID): an operation never runs
+     * before a message it targets from the same batch, and concurrent operations resolve independently of arrival.
+     */
+    override fun order(items: List<Opened.Decrypted>): List<Opened.Decrypted> {
+        val (ops, plain) = items.partition { it.content.isOperation() }
+        return plain + ops.sortedBy { item -> item.envelope.id.toUlidOrNullSafe()?.let(OpStamp::of) }
+    }
+
+    private fun ByteString.toUlidOrNullSafe(): Ulid? = runCatching { toUlidOrNull() }.getOrNull()
 
     private suspend fun resolveChat(item: Opened.Decrypted): Ulid {
         ensureUser(item.senderUser, item.envelope.serverTs)

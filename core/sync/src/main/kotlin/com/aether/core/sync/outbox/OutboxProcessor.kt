@@ -2,7 +2,6 @@ package com.aether.core.sync.outbox
 
 import com.aether.core.common.dispatchers.AetherDispatchers
 import com.aether.core.common.id.Ulid
-import com.aether.core.common.id.UlidGenerator
 import com.aether.core.common.log.SafeLogger
 import com.aether.core.common.time.Clock
 import com.aether.core.database.DatabaseTransactionRunner
@@ -22,6 +21,7 @@ import com.aether.core.proto.wire.ServerError
 import com.aether.core.proto.wire.ServerFrame
 import com.aether.core.proto.wire.ackBatch
 import com.aether.core.proto.wire.clientFrame
+import com.aether.core.sync.crdt.HybridLogicalClock
 import java.io.IOException
 import java.time.Instant
 import kotlin.random.Random
@@ -73,7 +73,8 @@ class OutboxProcessor(
     private val transaction: DatabaseTransactionRunner,
     private val outbox: OutboxDao,
     private val messages: MessageDao,
-    private val ulids: UlidGenerator,
+    /** Mints every row id: one clock orders messages and operations consistently (see `HybridLogicalClock`). */
+    private val hlc: HybridLogicalClock,
     private val sealer: OutboundEnvelopeSealer,
     private val transport: OutboxTransport,
     private val clock: Clock,
@@ -141,8 +142,9 @@ class OutboxProcessor(
         groupId: Ulid? = null,
         flags: Int = 0,
         priority: OutboxPriority = OutboxPriority.P1_TEXT_MESSAGES,
+        operationId: Ulid = hlc.nextOperationId(),
     ): OutboxEntity {
-        val id = ulids.next()
+        val id = operationId
         return entry(
             kind = kind,
             priority = priority,
@@ -189,7 +191,7 @@ class OutboxProcessor(
         payload: OutboxPayload,
         idempotencyKey: String,
         notBefore: Instant? = null,
-        id: Ulid = ulids.next(),
+        id: Ulid = hlc.nextOperationId(),
     ): OutboxEntity {
         val now = now()
         return OutboxEntity(
