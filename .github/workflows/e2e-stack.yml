@@ -1,0 +1,39 @@
+name: Backend e2e stack
+
+# Phase 195: docker compose stack (PostgreSQL, Redis, MinIO, Coturn, LiveKit, gateway) plus the multi-client smoke
+# test (scripts/run_e2e_stack.sh). Every credential is generated per run.
+on:
+  push:
+    branches: ["main"]
+    paths: ["backend/**", "proto/**", "scripts/run_e2e_stack.sh", ".github/workflows/e2e-stack.yml"]
+  pull_request:
+    paths: ["backend/**", "proto/**", "scripts/run_e2e_stack.sh", ".github/workflows/e2e-stack.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-stack-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  stack-smoke:
+    name: docker compose up + smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: backend/go.sum
+      - name: Smoke client tests (in-process gateway)
+        working-directory: backend
+        run: go test -count=1 ./internal/smoke/...
+      - name: Stack + smoke
+        run: scripts/run_e2e_stack.sh
+      - name: Tear down
+        if: always()
+        working-directory: backend
+        run: docker compose -p aether-e2e down -v --remove-orphans

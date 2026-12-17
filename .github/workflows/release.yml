@@ -1,0 +1,158 @@
+name: Release build
+
+# Phases 191 (R8 full mode + keep-rule verification), 192 (App Bundle, per-ABI APKs, size budget) and 194
+# (reproducible builds, signing from repository secrets, SHA-256 manifests).
+on:
+  push:
+    branches: ["main", "release/**"]
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "**/consumer-rules.pro"
+      - "scripts/verify_release_shrinking.py"
+      - "scripts/check_apk_size.py"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+
+jobs:
+  shrunk-release:
+    name: R8 full-mode release · keep-rule verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      # No signing secrets here: the release variant falls back to the debug key so the APK can be installed.
+      - name: Assemble release APK and App Bundle
+        run: ./gradlew :app:assembleRelease :app:bundleRelease
+      - name: Verify R8 kept JNI, reflection and generated code
+        run: python3 scripts/verify_release_shrinking.py
+      - name: Size budget (arm64-v8a < 25 MB) and bundle ABIs
+        run: python3 scripts/check_apk_size.py --aab app/build/outputs/bundle/release/app-release.aab
+      - name: Per-ABI APKs
+        run: |
+          ./gradlew :app:assembleRelease -Paether.abiSplits=true
+          python3 scripts/check_apk_size.py
+      - name: Upload release APK and mapping
+        uses: actions/upload-artifact@v4
+        with:
+          name: aether-release-debug-signed
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+            app/build/outputs/mapping/release/mapping.txt
+
+  # Phase 194: two independent release builds of the same commit (different checkout paths, no shared build
+  # cache) must produce byte-identical APK/AAB contents.
+  reproducible:
+    name: Reproducible release build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: first
+      - uses: actions/checkout@v4
+        with:
+          path: elsewhere/second
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - name: First build
+        working-directory: first
+        run: ./gradlew --no-build-cache :app:assembleRelease :app:bundleRelease
+      - name: Second build (separate directory, fresh daemon, no build cache)
+        working-directory: elsewhere/second
+        run: |
+          ./gradlew --stop
+          ./gradlew --no-build-cache --rerun-tasks :app:assembleRelease :app:bundleRelease
+      - name: Compare artifacts
+        run: |
+          mkdir -p a b
+          cp first/app/build/outputs/apk/release/*.apk first/app/build/outputs/bundle/release/*.aab a/
+          cp elsewhere/second/app/build/outputs/apk/release/*.apk elsewhere/second/app/build/outputs/bundle/release/*.aab b/
+          python3 first/scripts/artifact_digest.py compare a b
+
+  # Phase 194: signed release from repository secrets. The keystore exists only in $RUNNER_TEMP for this job and is
+  # deleted afterwards; nothing secret is committed. Tags require the secrets (no debug-key fallback).
+  signed-release:
+    name: Signed release artifacts
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: shrunk-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: release
+    env:
+      KEYSTORE_B64: ${{ secrets.AETHER_RELEASE_KEYSTORE_B64 }}
+      AETHER_KEYSTORE_PASSWORD: ${{ secrets.AETHER_RELEASE_KEYSTORE_PASSWORD }}
+      AETHER_KEY_ALIAS: ${{ secrets.AETHER_RELEASE_KEY_ALIAS }}
+      AETHER_KEY_PASSWORD: ${{ secrets.AETHER_RELEASE_KEY_PASSWORD }}
+      EXPECTED_CERT_SHA256: ${{ vars.AETHER_RELEASE_CERT_SHA256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Materialise keystore from secrets
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::AETHER_RELEASE_KEYSTORE_B64 is not configured"; exit 1
+          fi
+          umask 077
+          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          echo "AETHER_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Build signed APKs and App Bundle
+        run: |
+          ./gradlew -Paether.requireReleaseSigning=true :app:bundleRelease
+          ./gradlew -Paether.requireReleaseSigning=true -Paether.abiSplits=true :app:assembleRelease
+      - name: Verify signatures and certificate
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          for apk in app/build/outputs/apk/release/*.apk; do
+            "$apksigner" verify --verbose "$apk"
+            digest=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            if [ -n "$EXPECTED_CERT_SHA256" ] && [ "$digest" != "$EXPECTED_CERT_SHA256" ]; then
+              echo "::error::$apk signed by $digest, expected $EXPECTED_CERT_SHA256"; exit 1
+            fi
+          done
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab
+      - name: SHA-256 manifest
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab dist/
+          cp app/build/outputs/mapping/release/mapping.txt dist/
+          (cd dist && python3 ../scripts/artifact_digest.py sums ./*.apk ./*.aab > SHA256SUMS)
+          (cd dist && python3 ../scripts/artifact_digest.py content ./*.apk ./*.aab > CONTENT-SHA256)
+          python3 scripts/artifact_digest.py verify dist/SHA256SUMS
+          cat dist/SHA256SUMS
+      - name: Upload signed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: aether-release-signed
+          path: dist/
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"

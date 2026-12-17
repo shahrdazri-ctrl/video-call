@@ -445,4 +445,18 @@
     <string name="linked_devices_empty">No hay otros dispositivos vinculados.</string>
     <string name="linked_devices_loading">Comprobando tus dispositivos…</string>
     <string name="linked_devices_offline">No se pudo conectar con el servidor. Se muestra la última lista conocida.</string>
+    <!-- Phase 193: zero-PII crash reports -->
+    <string name="settings_diagnostics_title">Informes de fallos</string>
+    <string name="settings_root_diagnostics_summary">Opcional, privado, revísalo antes de compartir</string>
+    <string name="settings_diagnostics_opt_in">Guardar informes de fallos en este dispositivo</string>
+    <string name="settings_diagnostics_opt_in_summary">Solo ubicaciones del código. Se eliminan mensajes, números de teléfono e ID de chats.</string>
+    <string name="settings_diagnostics_footer">Los informes nunca salen de tu dispositivo por sí solos. Abre uno para leer el JSON exacto y compártelo solo si quieres. Al desactivar esta opción se eliminan todos los informes guardados.</string>
+    <string name="settings_diagnostics_reports">Informes guardados</string>
+    <string name="settings_diagnostics_empty">No hay informes de fallos guardados</string>
+    <string name="settings_diagnostics_delete_all">Eliminar todos los informes</string>
+    <string name="settings_diagnostics_inspect_footer">Esto es exactamente lo que se compartirá, carácter por carácter.</string>
+    <string name="settings_diagnostics_share">Compartir informe</string>
+    <string name="settings_diagnostics_delete">Eliminar informe</string>
+    <string name="settings_diagnostics_share_chooser">Compartir informe de fallo</string>
+    <string name="settings_diagnostics_share_subject">Informe de fallo de Aether</string>
 </resources>

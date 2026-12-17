@@ -72,6 +72,7 @@ sealed interface AetherDestination {
     @Serializable data object LinkedDevices : AetherDestination
     @Serializable data object Language : AetherDestination
     @Serializable data object Accessibility : AetherDestination
+    @Serializable data object Diagnostics : AetherDestination
     @Serializable data object NetworkLab : AetherDestination
 }
 

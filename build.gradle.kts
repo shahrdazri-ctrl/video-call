@@ -62,3 +62,15 @@ val verifyModuleBoundaries by tasks.registering {
         logger.lifecycle("Module boundaries OK (${edges.get().size} project edges checked)")
     }
 }
+
+/*
+ * Phase 194 — reproducible builds. Every JAR/ZIP the build produces (library class jars, AAR contents, source and
+ * test archives) gets fixed timestamps and a stable entry order, so release artifacts depend only on the commit.
+ * AGP already writes APK/AAB entries with fixed timestamps; scripts/verify_reproducible_build.sh checks the result.
+ */
+subprojects {
+    tasks.withType<AbstractArchiveTask>().configureEach {
+        isPreserveFileTimestamps = false
+        isReproducibleFileOrder = true
+    }
+}
