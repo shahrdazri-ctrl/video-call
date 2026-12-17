@@ -8,14 +8,20 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 
 val LocalAetherColors = staticCompositionLocalOf { AetherColorSchemes.obsidianVelvet }
+val LocalAetherTypography = staticCompositionLocalOf { AetherTypography.forFontScale(1f) }
 
 /** Accessors for the current Aether design tokens, mirroring `MaterialTheme`. */
 object AetherTheme {
     val colors: AetherColorScheme
         @Composable @ReadOnlyComposable
         get() = LocalAetherColors.current
+
+    val typography: AetherTypography
+        @Composable @ReadOnlyComposable
+        get() = LocalAetherTypography.current
 }
 
 /** Picks the default palette for the system dark/light mode. */
@@ -38,7 +44,13 @@ fun AetherTheme(
         val seed = if (dynamicColor) DynamicColorBlending.systemSeed(context, palette.isDark) else null
         if (seed == null) base else DynamicColorBlending.blend(base, seed)
     }
-    CompositionLocalProvider(LocalAetherColors provides colors) {
-        MaterialTheme(colorScheme = remember(colors) { colors.toMaterialColorScheme() }, content = content)
+    val fontScale = LocalDensity.current.fontScale
+    val typography = remember(fontScale) { AetherTypography.forFontScale(fontScale) }
+    CompositionLocalProvider(LocalAetherColors provides colors, LocalAetherTypography provides typography) {
+        MaterialTheme(
+            colorScheme = remember(colors) { colors.toMaterialColorScheme() },
+            typography = remember(typography) { typography.toMaterialTypography() },
+            content = content,
+        )
     }
 }
