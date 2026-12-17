@@ -1,0 +1,581 @@
+// Aether wire schema v1 (Phase 005).
+//
+// Design rules (compactness first, every byte matters on SURVIVAL_2G links):
+//  * Hot fields use tags 1..15 so their key fits in a single byte.
+//  * All identifiers (users, messages, groups, calls, media, stories) are raw 16-byte ULIDs in `bytes` fields,
+//    never 26-char strings. Device ids are small varints.
+//  * Lists of ids are encoded as a single `bytes` field holding N concatenated 16-byte ULIDs (no per-item tag),
+//    numeric lists are `packed` repeated varints.
+//  * Timestamps are unix epoch milliseconds as varints.
+//  * The plaintext inner `Content` is serialized, then Zstd-dictionary compressed (Phase 006 header format:
+//    1-byte flag + dictionary version), and only then encrypted into `EncryptedMessage.ciphertext`.
+//    Compression therefore always happens before encryption (ciphertext is incompressible).
+//  * Outer ClientFrame/ServerFrame bytes are framed by the transport with the same compression header.
+//
+// Generated for Kotlin/Java (protobuf-lite) in :core:proto and for Go in backend/internal/wire.
+syntax = "proto3";
+
+package aether.wire.v1;
+
+option java_package = "com.aether.core.proto.wire";
+option java_multiple_files = true;
+option go_package = "github.com/aether/backend/internal/wire;wire";
+
+// ---------------------------------------------------------------------------------------------------------------
+// Transport envelopes
+// ---------------------------------------------------------------------------------------------------------------
+
+// Everything a device sends to the relay gateway over QUIC/HTTP3 or the WebSocket fallback.
+message ClientFrame {
+  // Client-chosen monotonically increasing frame number; echoed back in ServerFrame.ack_seq.
+  uint32 seq = 1;
+  oneof body {
+    EncryptedMessage send = 2;
+    AckBatch ack = 3;
+    PresenceUpdate presence = 4;
+    CallSignal call = 5;
+    SyncCursor sync = 6;
+    GroupEvent group = 7;
+    StoryFrame story = 8;
+    Ping ping = 9;
+    PreKeyBundleRequest prekey_request = 10;
+  }
+}
+
+// Everything the relay gateway pushes to a device.
+message ServerFrame {
+  uint32 seq = 1;
+  oneof body {
+    EncryptedMessage deliver = 2;
+    AckBatch ack = 3;
+    PresenceUpdate presence = 4;
+    CallSignal call = 5;
+    SyncCursor sync = 6;
+    GroupEvent group = 7;
+    StoryFrame story = 8;
+    Pong pong = 9;
+    PreKeyBundle prekey_bundle = 10;
+    ServerReceipt receipt = 11;
+    ServerError error = 12;
+  }
+  // ClientFrame.seq values this frame acknowledges at the transport level.
+  repeated uint32 ack_seq = 13 [packed = true];
+}
+
+message Ping {
+  uint64 client_ts = 1;
+}
+
+message Pong {
+  uint64 client_ts = 1;
+  uint64 server_ts = 2;
+}
+
+// Server accepted (persisted / fanned out) a message sent by this device.
+message ServerReceipt {
+  bytes message_id = 1;
+  uint64 server_ts = 2;
+  // Recipient devices that were online and received it immediately; the rest were mailboxed.
+  uint32 delivered_devices = 3;
+  uint32 queued_devices = 4;
+}
+
+message ServerError {
+  enum Code {
+    CODE_UNSPECIFIED = 0;
+    BAD_FRAME = 1;
+    UNAUTHORIZED = 2;
+    RATE_LIMITED = 3;
+    UNKNOWN_RECIPIENT = 4;
+    STALE_DEVICE_LIST = 5;
+    PAYLOAD_TOO_LARGE = 6;
+    INTERNAL = 7;
+    PREKEYS_EXHAUSTED = 8;
+  }
+  Code code = 1;
+  string message = 2;
+  // ClientFrame.seq the error refers to (0 if none).
+  uint32 ref_seq = 3;
+  // Retry hint for RATE_LIMITED.
+  uint32 retry_after_ms = 4;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Messages
+// ---------------------------------------------------------------------------------------------------------------
+
+message EncryptedMessage {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    // Double Ratchet message on an established session.
+    CIPHERTEXT = 1;
+    // First message of a PQXDH session (carries the initiator's ephemeral key + ML-KEM ciphertext).
+    PREKEY = 2;
+    // Group message encrypted with a Sender Key.
+    SENDER_KEY = 3;
+    // 1:1 encrypted distribution of a Sender Key for a group epoch.
+    SENDER_KEY_DISTRIBUTION = 4;
+    // Sealed-sender envelope: sender identity is inside the ciphertext only.
+    UNIDENTIFIED_SENDER = 5;
+  }
+  enum Flag {
+    FLAG_NONE = 0;
+    // Do not ring / notify (silent message).
+    SILENT = 1;
+    // High-priority push wake-up (calls, mentions).
+    URGENT = 2;
+    // Do not persist in the offline mailbox (typing-class, ephemeral signals).
+    EPHEMERAL = 4;
+    // Message is a multi-device self-sync copy.
+    SELF_SYNC = 8;
+  }
+  // 16-byte ULID chosen by the sender (the outbox id); also the de-duplication key.
+  bytes id = 1;
+  bytes sender_user = 2;
+  uint32 sender_device = 3;
+  // Recipient user id (1:1) or group id (for SENDER_KEY).
+  bytes recipient = 4;
+  // Target device for per-device ciphertexts; 0 = every device of the recipient.
+  uint32 recipient_device = 5;
+  Type type = 6;
+  // AEAD ciphertext of the compressed, serialized `Content`.
+  bytes ciphertext = 7;
+  // Assigned by the server on acceptance.
+  uint64 server_ts = 8;
+  // Bitmask of Flag values.
+  uint32 flags = 9;
+  // When `recipient` is a group, the group's id; and the Sender Key epoch used.
+  bytes group_id = 10;
+  uint32 group_epoch = 11;
+  // Scheduled delivery time (server holds the envelope until then); 0 = now.
+  uint64 deliver_at = 12;
+}
+
+// Plaintext inner payload. Never leaves the device unencrypted: serialized → Zstd dictionary → AEAD.
+message Content {
+  enum Flag {
+    CONTENT_FLAG_NONE = 0;
+    VIEW_ONCE = 1;
+    FORWARDED = 2;
+    FREQUENTLY_FORWARDED = 4;
+    SILENT_CONTENT = 8;
+    BURN_AFTER_READING = 16;
+  }
+  string text = 1;
+  Reply reply = 2;
+  repeated MediaAttachment attachments = 3;
+  Reaction reaction = 4;
+  Edit edit = 5;
+  Revoke revoke = 6;
+  Poll poll = 7;
+  PollVote poll_vote = 8;
+  ChecklistOp checklist = 9;
+  Location location = 10;
+  ContactCard contact = 11;
+  // Disappearing-message timer in seconds (0 = off).
+  uint32 expire_timer_s = 12;
+  // Bitmask of Flag values.
+  uint32 flags = 13;
+  // Thread root message id for threaded replies.
+  bytes thread_root = 14;
+  // Sender wall clock at compose time (the ULID already carries ms precision; kept for edits/schedules).
+  uint64 sent_at = 15;
+  repeated Mention mentions = 16;
+  LinkPreview link_preview = 17;
+  uint64 scheduled_for = 18;
+  // Large text messages may be shipped as an attachment; this is the inline prefix for previews.
+  bool long_text = 19;
+}
+
+message Reply {
+  bytes message_id = 1;
+  bytes author = 2;
+  // Short quote shown in the reply strip (truncated by the sender to <= 120 chars).
+  string quote = 3;
+  MediaAttachment.Kind quoted_kind = 4;
+}
+
+message Mention {
+  uint32 start = 1;
+  uint32 length = 2;
+  bytes user_id = 3;
+}
+
+message Reaction {
+  bytes target_id = 1;
+  string emoji = 2;
+  bool remove = 3;
+}
+
+message Edit {
+  bytes target_id = 1;
+  string text = 2;
+  repeated Mention mentions = 3;
+}
+
+message Revoke {
+  bytes target_id = 1;
+  // Revoked by a group admin rather than the author.
+  bool by_admin = 2;
+}
+
+message Poll {
+  bytes poll_id = 1;
+  string question = 2;
+  repeated string options = 3;
+  bool multiple_choice = 4;
+  bool anonymous = 5;
+  uint64 closes_at = 6;
+}
+
+message PollVote {
+  bytes poll_id = 1;
+  repeated uint32 option_indexes = 2 [packed = true];
+}
+
+message ChecklistOp {
+  enum Op {
+    OP_UNSPECIFIED = 0;
+    CREATE = 1;
+    ADD_ITEM = 2;
+    CHECK = 3;
+    UNCHECK = 4;
+    RENAME_ITEM = 5;
+    REMOVE_ITEM = 6;
+    REORDER = 7;
+  }
+  bytes checklist_id = 1;
+  Op op = 2;
+  uint32 item_id = 3;
+  string text = 4;
+  // For CREATE: the title; items are added with ADD_ITEM ops in the same Content batch.
+  string title = 5;
+  // For REORDER: the new item order.
+  repeated uint32 order = 6 [packed = true];
+  // Lamport clock for conflict-free merging across devices.
+  uint64 lamport = 7;
+}
+
+message Location {
+  // Degrees * 1e7 (zigzag varints: 4-5 bytes instead of 8-byte doubles).
+  sint32 lat_e7 = 1;
+  sint32 lon_e7 = 2;
+  uint32 accuracy_m = 3;
+  string name = 4;
+  string address = 5;
+  // Live location sharing: sequence number and expiry.
+  bool live = 6;
+  uint32 live_seq = 7;
+  uint64 live_until = 8;
+}
+
+message ContactCard {
+  string display_name = 1;
+  repeated string phone_numbers = 2;
+  bytes user_id = 3;
+  string organization = 4;
+  repeated string emails = 5;
+}
+
+message LinkPreview {
+  string url = 1;
+  string title = 2;
+  string description = 3;
+  bytes thumb_hash = 4;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Media
+// ---------------------------------------------------------------------------------------------------------------
+
+message MediaAttachment {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    IMAGE = 1;
+    VIDEO = 2;
+    VOICE_NOTE = 3;
+    AUDIO = 4;
+    FILE = 5;
+    STICKER = 6;
+    VIDEO_CIRCLE = 7;
+    GIF = 8;
+  }
+  // Media object id (16-byte ULID) used by the chunked upload/download API.
+  bytes media_id = 1;
+  Kind kind = 2;
+  string mime = 3;
+  // Plaintext size in bytes.
+  uint64 size = 4;
+  // 32-byte media key; per-chunk AES-256-GCM keys are HKDF(media_key, chunk_index).
+  bytes media_key = 5;
+  // SHA-256 of the full plaintext (integrity after reassembly).
+  bytes sha256 = 6;
+  // ~25-byte ThumbHash rendered instantly as a placeholder.
+  bytes thumb_hash = 7;
+  uint32 width = 8;
+  uint32 height = 9;
+  uint32 duration_ms = 10;
+  // Chunk geometry: chunk_size is 65536 for every v1 sender; carried so the format can evolve.
+  uint32 chunk_count = 11;
+  uint32 chunk_size = 12;
+  // ~8KB encrypted micro-preview fetched first on tap-to-load in SURVIVAL_2G.
+  MicroPreviewRef micro_preview = 13;
+  // SHA-256 over the concatenated per-chunk ciphertext SHA-256 digests (chunk manifest root).
+  bytes chunk_manifest_sha256 = 14;
+  string caption = 15;
+  string file_name = 16;
+  // Voice-note waveform: one byte per bucket (0..255), usually 64 buckets.
+  bytes waveform = 17;
+}
+
+message MicroPreviewRef {
+  bytes media_id = 1;
+  uint32 size = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  bytes media_key = 5;
+  bytes sha256 = 6;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Acknowledgements & sync
+// ---------------------------------------------------------------------------------------------------------------
+
+message AckBatch {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // Device persisted the envelopes; server deletes the mailbox rows.
+    SERVER_DELIVERY = 1;
+    // Recipient-visible receipts (end-to-end, relayed to the sender).
+    DELIVERED = 2;
+    READ = 3;
+    PLAYED = 4;
+    STORY_VIEWED = 5;
+  }
+  Kind kind = 1;
+  // N concatenated 16-byte message ULIDs (no per-item tag overhead).
+  bytes message_ids = 2;
+  // Conversation the receipts belong to (user or group id); empty for SERVER_DELIVERY.
+  bytes chat_id = 3;
+  // Original sender of the acknowledged messages (receipts are routed back to them).
+  bytes sender_user = 4;
+  uint64 ts = 5;
+}
+
+message SyncCursor {
+  // Last mailbox message id the device has durably stored (16-byte ULID, empty = from the start).
+  bytes after_id = 1;
+  // Server-side stream position (Redis Stream entry id) for resumption.
+  string stream_pos = 2;
+  uint32 limit = 3;
+  // Set by the server in replies: more envelopes are waiting.
+  bool has_more = 4;
+  uint64 server_ts = 5;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Keys
+// ---------------------------------------------------------------------------------------------------------------
+
+message SignedPreKey {
+  uint32 key_id = 1;
+  // X25519 public key (32 bytes).
+  bytes public_key = 2;
+  // Ed25519 signature by the identity key over public_key.
+  bytes signature = 3;
+  uint64 created_at = 4;
+}
+
+message OneTimePreKey {
+  uint32 key_id = 1;
+  bytes public_key = 2;
+}
+
+// ML-KEM-768 (Kyber) post-quantum prekey for PQXDH.
+message PqPreKey {
+  uint32 key_id = 1;
+  // ML-KEM-768 encapsulation key (1184 bytes).
+  bytes public_key = 2;
+  // Ed25519 signature by the identity key over public_key.
+  bytes signature = 3;
+  // Last-resort keys are reused when one-time PQ keys are exhausted.
+  bool last_resort = 4;
+}
+
+message PreKeyBundle {
+  bytes user_id = 1;
+  uint32 device_id = 2;
+  uint32 registration_id = 3;
+  // Ed25519 identity public key (32 bytes); X25519 form is derived.
+  bytes identity_key = 4;
+  SignedPreKey signed_prekey = 5;
+  // Absent when the device has run out of one-time prekeys.
+  OneTimePreKey one_time_prekey = 6;
+  PqPreKey pq_prekey = 7;
+}
+
+message PreKeyBundleRequest {
+  bytes user_id = 1;
+  // 0 = bundles for all of the user's devices.
+  uint32 device_id = 2;
+}
+
+message PreKeyUpload {
+  bytes identity_key = 1;
+  SignedPreKey signed_prekey = 2;
+  repeated OneTimePreKey one_time_prekeys = 3;
+  repeated PqPreKey pq_prekeys = 4;
+  PqPreKey last_resort_pq_prekey = 5;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Groups, presence, stories
+// ---------------------------------------------------------------------------------------------------------------
+
+message GroupEvent {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    CREATED = 1;
+    MEMBERS_ADDED = 2;
+    MEMBERS_REMOVED = 3;
+    MEMBER_LEFT = 4;
+    ROLE_CHANGED = 5;
+    METADATA_CHANGED = 6;
+    SENDER_KEY_ROTATED = 7;
+    INVITE_LINK_RESET = 8;
+    DELETED = 9;
+  }
+  enum Role {
+    ROLE_UNSPECIFIED = 0;
+    MEMBER = 1;
+    ADMIN = 2;
+    OWNER = 3;
+  }
+  bytes group_id = 1;
+  Type type = 2;
+  // Sender Key epoch after this event (rotated on every membership change).
+  uint32 epoch = 3;
+  bytes actor = 4;
+  // N concatenated 16-byte member ULIDs affected by the event.
+  bytes members = 5;
+  Role role = 6;
+  // Title/description/avatar encrypted under the group master key (server never sees them).
+  bytes encrypted_metadata = 7;
+  uint64 ts = 8;
+}
+
+message PresenceUpdate {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    OFFLINE = 1;
+    ONLINE = 2;
+    TYPING = 3;
+    RECORDING_VOICE = 4;
+    IN_CALL = 5;
+    PAUSED = 6;
+  }
+  bytes user_id = 1;
+  State state = 2;
+  // Typing/recording scope (user or group id).
+  bytes chat_id = 3;
+  uint64 last_seen = 4;
+}
+
+message StoryFrame {
+  enum Audience {
+    AUDIENCE_UNSPECIFIED = 0;
+    CONTACTS = 1;
+    CLOSE_FRIENDS = 2;
+    SELECTED = 3;
+    CHANNEL = 4;
+  }
+  bytes story_id = 1;
+  bytes author = 2;
+  uint64 created_at = 3;
+  uint32 ttl_s = 4;
+  Audience audience = 5;
+  // Encrypted StoryContent (compressed before encryption, like Content).
+  bytes ciphertext = 6;
+  // Placeholder for progressive prefetch, rendered before any media byte arrives.
+  bytes thumb_hash = 7;
+  // Total encrypted media bytes, used to budget prefetch per network profile.
+  uint32 media_bytes = 8;
+  // Set when this frame announces deletion of a story.
+  bool deleted = 9;
+}
+
+// Plaintext of StoryFrame.ciphertext.
+message StoryContent {
+  MediaAttachment media = 1;
+  string text = 2;
+  // Background colour (ARGB) for text-only stories.
+  fixed32 background_argb = 3;
+  repeated Mention mentions = 4;
+  LinkPreview link = 5;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Calls
+// ---------------------------------------------------------------------------------------------------------------
+
+message CallSignal {
+  bytes call_id = 1;
+  bytes from_user = 2;
+  uint32 from_device = 3;
+  bytes to_user = 4;
+  uint32 to_device = 5;
+  // Nested payload types are named distinctly from the oneof fields so Go wrappers never collide.
+  oneof payload {
+    SdpOffer offer = 6;
+    SdpAnswer answer = 7;
+    IceCandidates ice = 8;
+    IceRestartOffer ice_restart = 9;
+    HangupDetail hangup = 10;
+    TurnCredentialsRequest turn_request = 11;
+    TurnCredentials turn_credentials = 12;
+    RingingNotice ringing = 13;
+  }
+
+  message SdpOffer {
+    string sdp = 1;
+    bool video = 2;
+  }
+  message SdpAnswer {
+    string sdp = 1;
+  }
+  message IceCandidate {
+    string candidate = 1;
+    string sdp_mid = 2;
+    uint32 sdp_mline_index = 3;
+  }
+  message IceCandidates {
+    repeated IceCandidate candidates = 1;
+  }
+  message IceRestartOffer {
+    // New offer with fresh ICE credentials (network change, 2G drop).
+    string sdp = 1;
+  }
+  message HangupDetail {
+    enum Reason {
+      REASON_UNSPECIFIED = 0;
+      NORMAL = 1;
+      BUSY = 2;
+      DECLINED = 3;
+      TIMEOUT = 4;
+      FAILED = 5;
+      ANSWERED_ELSEWHERE = 6;
+    }
+    Reason reason = 1;
+  }
+  message TurnCredentialsRequest {}
+  message RingingNotice {}
+}
+
+message TurnCredentials {
+  // "<expiry-unix-seconds>:<userId>".
+  string username = 1;
+  // base64(HMAC-SHA1(shared_secret, username)).
+  string password = 2;
+  uint32 ttl_s = 3;
+  repeated string uris = 4;
+}
