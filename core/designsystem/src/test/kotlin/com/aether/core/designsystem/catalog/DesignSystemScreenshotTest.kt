@@ -95,13 +95,14 @@ class DesignSystemScreenshotTest(private val component: CatalogComponent, privat
 @Composable
 private fun VariantEnvironment(variant: SnapshotVariant, content: @Composable () -> Unit) {
     val baseContext = LocalContext.current
+    val baseConfiguration = LocalConfiguration.current
     val baseDensity = LocalDensity.current
     val locale = variant.locale
-    val localized = remember(locale) {
+    val localized = remember(locale, baseConfiguration) {
         if (locale == null) {
             null
         } else {
-            val config = Configuration(baseContext.resources.configuration).apply { setLocale(locale) }
+            val config = Configuration(baseConfiguration).apply { setLocale(locale) }
             baseContext.createConfigurationContext(config) to config
         }
     }
