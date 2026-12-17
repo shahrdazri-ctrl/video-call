@@ -24,6 +24,7 @@ import com.aether.core.sync.fanout.SenderKeyDistributor
 import com.aether.core.sync.fanout.SenderKeyPolicy
 import com.aether.core.sync.fanout.SenderKeyShareLedger
 import com.aether.core.sync.groups.AdminLogEventHandler
+import com.aether.core.sync.groups.CommunityRepository
 import com.aether.core.sync.groups.ContentFilter
 import com.aether.core.sync.groups.ContentInterceptor
 import com.aether.core.sync.groups.EveryoneMentionFilter
@@ -184,6 +185,7 @@ abstract class GroupsDataModule {
             self: SelfUserId,
             @GroupsScope scope: CoroutineScope,
             adminLog: GroupAdminLog,
+            communities: CommunityDao,
         ): GroupRepository = GroupRepository(
             transaction,
             groups,
@@ -198,7 +200,19 @@ abstract class GroupsDataModule {
             self,
             scope,
             adminLog,
+            communities,
         )
+
+        @Provides
+        @Singleton
+        fun provideCommunityRepository(
+            communities: CommunityDao,
+            groups: GroupDao,
+            repository: GroupRepository,
+            ulids: UlidGenerator,
+            clock: Clock,
+            self: SelfUserId,
+        ): CommunityRepository = CommunityRepository(communities, groups, repository, ulids, clock, self)
 
         @Provides
         @Singleton

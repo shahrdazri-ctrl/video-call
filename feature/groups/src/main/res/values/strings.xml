@@ -127,4 +127,17 @@
     <string name="groups_join_request">Ask to join</string>
     <string name="groups_join_requested">Request sent. You\'ll be added when an admin accepts it.</string>
     <string name="groups_join_open">Open group</string>
+
+    <!-- Phase 113: communities -->
+    <string name="groups_community_announcements">Announcements</string>
+    <string name="groups_community_announcements_hint">Only admins can post here</string>
+    <string name="groups_community_topics">Topics</string>
+    <string name="groups_community_add_topic">New topic</string>
+    <string name="groups_community_topic_name">Topic name</string>
+    <string name="groups_community_create">Create</string>
+    <string name="groups_community_new">New community</string>
+    <string name="groups_community_name">Community name</string>
+    <string name="groups_community_description">What is it about?</string>
+    <string name="groups_community_starter_topics">Starter topics</string>
+    <string name="groups_community_members">Members</string>
 </resources>

@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.aether.core.database.model.GroupRole
+import com.aether.feature.groups.community.CommunityScreen
+import com.aether.feature.groups.community.CreateCommunityScreen
 import com.aether.feature.groups.create.CreateGroupScreen
 import com.aether.feature.groups.create.CreateGroupStep
 import com.aether.feature.groups.create.CreateGroupUiState
@@ -20,6 +22,7 @@ import com.aether.feature.groups.permissions.GroupPermissionsScreen
 import com.aether.feature.groups.testing.GroupSamples
 import com.aether.feature.groups.testing.GroupsUnderTest
 import com.aether.feature.groups.testing.GroupsVariant
+import com.aether.feature.groups.testing.RecordingCommunityActions
 import com.aether.feature.groups.testing.RecordingCreateActions
 import com.aether.feature.groups.testing.RecordingInfoActions
 import com.aether.feature.groups.testing.RecordingInviteActions
@@ -43,6 +46,8 @@ enum class GroupsScenario {
     PermissionsAdmin,
     InviteAdmin,
     JoinRequest,
+    Community,
+    CreateCommunity,
 }
 
 /**
@@ -124,6 +129,19 @@ private fun Scenario(scenario: GroupsScenario) {
             onBack = {},
             onRequest = {},
             onOpenGroup = {},
+            snackbar = remember { SnackbarHostState() },
+        )
+        GroupsScenario.Community -> CommunityScreen(
+            GroupSamples.community(),
+            RecordingCommunityActions(),
+            onBack = {},
+            onOpenChat = {},
+            snackbar = remember { SnackbarHostState() },
+        )
+        GroupsScenario.CreateCommunity -> CreateCommunityScreen(
+            GroupSamples.createCommunity(),
+            RecordingCommunityActions(),
+            onBack = {},
             snackbar = remember { SnackbarHostState() },
         )
     }

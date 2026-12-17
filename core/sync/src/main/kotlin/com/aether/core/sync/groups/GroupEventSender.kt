@@ -3,6 +3,7 @@ package com.aether.core.sync.groups
 import com.aether.core.common.dispatchers.AetherDispatchers
 import com.aether.core.common.id.Ulid
 import com.aether.core.crypto.primitives.Sha
+import com.aether.core.database.entity.CommunityEntity
 import com.aether.core.database.entity.GroupEntity
 import com.aether.core.database.entity.GroupMemberEntity
 import com.aether.core.database.model.GroupRole
@@ -48,7 +49,14 @@ object GroupEvents {
      * Full state snapshot (type CREATED): sent to every member at creation and to each newly added/approved member,
      * so a device that joins later can build the group from a single event.
      */
-    fun snapshot(group: GroupEntity, members: List<GroupMemberEntity>, actor: String, avatarJpeg: ByteArray?, atMillis: Long): GroupEvent =
+    fun snapshot(
+        group: GroupEntity,
+        members: List<GroupMemberEntity>,
+        actor: String,
+        avatarJpeg: ByteArray?,
+        atMillis: Long,
+        community: CommunityEntity? = null,
+    ): GroupEvent =
         groupEvent {
             groupId = group.id.toByteString()
             type = GroupEvent.Type.CREATED
@@ -63,6 +71,10 @@ object GroupEvents {
             slowModeS = group.slowModeSeconds
             joinApproval = group.joinApprovalRequired
             group.communityId?.let { communityId = it.toByteString() }
+            community?.let {
+                communityTitle = it.name
+                it.description?.let { text -> communityDescription = text }
+            }
             announcement = group.isAnnouncement
             avatarJpeg?.let { encryptedMetadata = ByteString.copyFrom(it) }
             ts = atMillis

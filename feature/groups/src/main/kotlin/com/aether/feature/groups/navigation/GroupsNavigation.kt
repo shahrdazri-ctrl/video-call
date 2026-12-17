@@ -6,6 +6,8 @@ import androidx.navigation.navDeepLink
 import androidx.navigation.toRoute
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherNavigator
+import com.aether.feature.groups.community.CommunityRoute
+import com.aether.feature.groups.community.CreateCommunityRoute
 import com.aether.feature.groups.create.CreateGroupRoute
 import com.aether.feature.groups.info.GroupInfoNavigation
 import com.aether.feature.groups.info.GroupInfoRoute
@@ -29,6 +31,15 @@ fun NavGraphBuilder.groupsGraph(navigator: AetherNavigator) {
     }
     composable<AetherDestination.GroupPermissions> { GroupPermissionsRoute(onBack = navigator::back) }
     composable<AetherDestination.GroupInvite> { GroupInviteRoute(onBack = navigator::back) }
+    composable<AetherDestination.Community> {
+        CommunityRoute(onBack = navigator::back, onOpenChat = { chatId -> navigator.navigate(AetherDestination.Chat(chatId)) })
+    }
+    composable<AetherDestination.CreateCommunity> {
+        CreateCommunityRoute(
+            onBack = navigator::back,
+            onCreated = { id -> navigator.navigate(AetherDestination.Community(id), popUpToHome = true) },
+        )
+    }
     composable<AetherDestination.JoinGroup>(
         deepLinks = listOf(navDeepLink<AetherDestination.JoinGroup>(basePath = JOIN_DEEP_LINK)),
     ) {

@@ -15,6 +15,9 @@ import com.aether.core.sync.groups.GroupAction
 import com.aether.core.sync.groups.GroupPolicyFlags
 import com.aether.core.sync.groups.SlowMode
 import com.aether.feature.groups.common.GroupAvatarUi
+import com.aether.feature.groups.community.CommunityUiState
+import com.aether.feature.groups.community.CreateCommunityUiState
+import com.aether.feature.groups.community.TopicUi
 import com.aether.feature.groups.create.ContactUi
 import com.aether.feature.groups.info.GroupHeaderUi
 import com.aether.feature.groups.info.MemberUi
@@ -119,6 +122,25 @@ object GroupSamples {
         requests = names.drop(4).take(requests).mapIndexed { i, name ->
             JoinRequestUi(userId(4 + i), name, name.substringBefore(' ').lowercase(), null)
         }.toImmutableList(),
+    )
+
+    fun community(admin: Boolean = true) = CommunityUiState(
+        loading = false,
+        name = "Alfama neighbours",
+        description = "Block 7 and around",
+        isAdmin = admin,
+        announcement = TopicUi(userId(20), "Alfama neighbours", 128, isAnnouncement = true),
+        topics = listOf("General" to 128, "Events" to 64, "Marketplace" to 97, "Lost & found" to 31)
+            .mapIndexed { i, (name, count) -> TopicUi(userId(10 + i), name, count, isAnnouncement = false) }
+            .toImmutableList(),
+    )
+
+    fun createCommunity() = CreateCommunityUiState(
+        name = "Alfama neighbours",
+        description = "Block 7 and around",
+        contacts = contacts.toImmutableList(),
+        selected = contacts.take(2).map { it.userId }.toImmutableList(),
+        topics = persistentListOf("General", "Events"),
     )
 
     fun header(role: GroupRole = GroupRole.OWNER, pending: Int = 0) = GroupHeaderUi(

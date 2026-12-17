@@ -11,6 +11,7 @@ import com.aether.core.common.time.Clock
 import com.aether.core.common.wipe
 import com.aether.core.database.DatabaseTransactionRunner
 import com.aether.core.database.dao.ChatDao
+import com.aether.core.database.dao.CommunityDao
 import com.aether.core.database.dao.GroupDao
 import com.aether.core.database.dao.UserDao
 import com.aether.core.database.entity.ChatEntity
@@ -46,6 +47,7 @@ import kotlinx.coroutines.launch
  *
  * The group's id doubles as its timeline chat id (the inbound path addresses group traffic by `group_id`).
  */
+@Suppress("LongParameterList") // Distinct collaborators of the groups data layer, all injected; grouping them would hide intent.
 class GroupRepository(
     private val transaction: DatabaseTransactionRunner,
     private val groups: GroupDao,
@@ -60,6 +62,7 @@ class GroupRepository(
     private val self: SelfUserId,
     private val scope: CoroutineScope,
     private val adminLog: GroupAdminLog,
+    private val communities: CommunityDao,
 ) {
     private fun now(): Instant = Instant.ofEpochMilli(clock.nowMillis())
 
@@ -169,7 +172,8 @@ class GroupRepository(
         transaction {
             groups.create(ChatEntity(id = id, type = ChatType.GROUP, title = name, createdAt = at, updatedAt = at), group, members)
             if (others.isNotEmpty()) {
-                events.send(id, others, GroupEvents.snapshot(group, members, selfId, spec.avatarJpeg, at.toEpochMilli()))
+                val community = spec.communityId?.let { communities.get(it) }
+                events.send(id, others, GroupEvents.snapshot(group, members, selfId, spec.avatarJpeg, at.toEpochMilli(), community))
             }
         }
         if (others.isNotEmpty()) background("distribute") { distributor.refresh(id, others) }
@@ -302,7 +306,8 @@ class GroupRepository(
             },
         )
         val avatar = avatars.read(groupId, group.avatarRemoteId)
-        events.send(groupId, newcomers, GroupEvents.snapshot(group, active, actor, avatar, at.toEpochMilli()))
+        val community = group.communityId?.let { communities.get(it) }
+        events.send(groupId, newcomers, GroupEvents.snapshot(group, active, actor, avatar, at.toEpochMilli(), community))
     }
 
     /** Removes (kicks) a member: bumps the Sender Key epoch and rotates our chain away from them. */

@@ -227,7 +227,9 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
         self,
         scope,
         adminLog,
+        db.communityDao(),
     )
+    val communities = CommunityRepository(db.communityDao(), db.groupDao(), groups, ulids, clock, self)
     val invites = GroupInviteRepository(tx, db.groupDao(), db.userDao(), db.dbMetaDao(), groups, events, distributor, clock, self)
     var extraHandlers: Set<GroupEventHandler> = emptySet()
     val applier by lazy {

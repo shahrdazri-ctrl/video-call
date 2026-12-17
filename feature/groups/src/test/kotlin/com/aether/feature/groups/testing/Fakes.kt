@@ -3,6 +3,8 @@ package com.aether.feature.groups.testing
 import com.aether.core.database.model.GroupRole
 import com.aether.core.sync.groups.GroupAction
 import com.aether.core.sync.groups.SlowMode
+import com.aether.feature.groups.community.CommunityActions
+import com.aether.feature.groups.community.CreateCommunityActions
 import com.aether.feature.groups.create.ContactUi
 import com.aether.feature.groups.create.CreateGroupActions
 import com.aether.feature.groups.info.GroupInfoActions
@@ -100,5 +102,33 @@ class RecordingInviteActions : GroupInviteActions {
 
     override fun onDecline(userId: String) {
         calls += "decline:$userId"
+    }
+}
+
+class RecordingCommunityActions : CommunityActions, CreateCommunityActions {
+    val calls = mutableListOf<String>()
+
+    override fun onAddTopic(name: String) {
+        calls += "topic:$name"
+    }
+
+    override fun onName(value: String) {
+        calls += "name:$value"
+    }
+
+    override fun onDescription(value: String) {
+        calls += "description:$value"
+    }
+
+    override fun onToggleMember(userId: String) {
+        calls += "member:$userId"
+    }
+
+    override fun onToggleTopic(topic: String) {
+        calls += "chip:$topic"
+    }
+
+    override fun onCreate() {
+        calls += "create"
     }
 }

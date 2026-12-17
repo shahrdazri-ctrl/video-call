@@ -140,6 +140,9 @@ interface CommunityDao {
     @Query("SELECT * FROM communities ORDER BY name COLLATE NOCASE")
     fun observeAll(): Flow<List<CommunityWithGroups>>
 
+    @Query("SELECT * FROM groups WHERE community_id = :id ORDER BY created_at ASC")
+    suspend fun groupsOf(id: Ulid): List<GroupEntity>
+
     @Query("UPDATE groups SET community_id = :communityId, updated_at = :at WHERE id = :groupId")
     suspend fun attachGroup(groupId: Ulid, communityId: Ulid?, at: Instant): Int
 

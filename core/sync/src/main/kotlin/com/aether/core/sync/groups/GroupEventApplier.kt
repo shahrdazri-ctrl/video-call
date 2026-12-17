@@ -7,6 +7,7 @@ import com.aether.core.database.dao.CommunityDao
 import com.aether.core.database.dao.GroupDao
 import com.aether.core.database.dao.UserDao
 import com.aether.core.database.entity.ChatEntity
+import com.aether.core.database.entity.CommunityEntity
 import com.aether.core.database.entity.GroupEntity
 import com.aether.core.database.entity.GroupMemberEntity
 import com.aether.core.database.model.ChatType
@@ -129,8 +130,13 @@ class GroupEventApplier(
         } else {
             chats.upsert(chat.copy(type = ChatType.GROUP, title = title, updatedAt = at))
         }
-        // An announcement-feed group points at its community, which must exist before the foreign key is satisfied.
-        groups.upsert(if (community != null && !communityExists(community)) group.copy(communityId = null) else group)
+        // A topic group points at its community, which must exist before the foreign key is satisfied: the snapshot
+        // carries the community's name so the umbrella can be built from any of its groups (Phase 113).
+        val umbrella = community?.let { ensureCommunity(it, event, roles[selfId] ?: GroupRole.MEMBER, sender, at) }
+        groups.upsert(if (community != null && umbrella == null) group.copy(communityId = null) else group)
+        if (umbrella != null && event.announcement && umbrella.announcementChatId != groupId) {
+            communities.upsert(umbrella.copy(announcementChatId = groupId, selfRole = roles[selfId] ?: umbrella.selfRole, updatedAt = at))
+        }
         val known = listed.filter { groups.member(groupId, it)?.status == MemberStatus.ACTIVE }.toSet()
         val rows = listed.filter { it !in known || existing == null }.map {
             GroupMemberEntity(groupId, it, roles.getValue(it), MemberStatus.ACTIVE, addedBy = sender, joinedAt = at)
@@ -150,7 +156,22 @@ class GroupEventApplier(
         }
     }
 
-    private suspend fun communityExists(id: Ulid): Boolean = communities.get(id) != null
+    private suspend fun ensureCommunity(id: Ulid, event: GroupEvent, role: GroupRole, sender: String, at: Instant): CommunityEntity? {
+        communities.get(id)?.let { return it }
+        val name = GroupLimits.normalizeName(event.communityTitle)
+        if (!GroupLimits.validName(name)) return null
+        val created = CommunityEntity(
+            id = id,
+            name = name,
+            description = event.communityDescription.takeIf { it.isNotEmpty() },
+            selfRole = role,
+            createdBy = sender,
+            createdAt = at,
+            updatedAt = at,
+        )
+        communities.upsert(created)
+        return created
+    }
 
     private suspend fun addMembers(context: GroupEventContext, action: GroupAction): Boolean {
         if (!GroupPermissionEngine.can(context.senderRole, context.group.permissions, action)) return false
