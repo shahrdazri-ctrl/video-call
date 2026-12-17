@@ -1,5 +1,6 @@
 package com.aether.core.network.http
 
+import java.net.InetAddress
 import java.util.Base64
 import javax.net.ssl.SSLPeerUnverifiedException
 import kotlinx.coroutines.runBlocking
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.assertThrows
 class HttpStackTest {
     private val serverCert = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
     private val server = MockWebServer()
+    private val loopback = InetAddress.getByName("127.0.0.1")
     private val realPin = CertificatePinner.pin(serverCert.certificate)
     private val backupPin = "sha256/" + Base64.getEncoder().encodeToString(ByteArray(32) { 7 })
     private val otherPin = "sha256/" + Base64.getEncoder().encodeToString(ByteArray(32) { 9 })
@@ -27,7 +29,9 @@ class HttpStackTest {
     @BeforeEach
     fun setUp() {
         server.useHttps(HandshakeCertificates.Builder().heldCertificate(serverCert).build().sslSocketFactory())
-        server.start()
+        // Bind to IPv4 loopback only and make the client resolve "localhost" to it; otherwise OkHttp retries a
+        // failed TLS handshake on the ::1 route and the test observes a ConnectException instead of the pin error.
+        server.start(loopback, 0)
     }
 
     @AfterEach
@@ -37,6 +41,7 @@ class HttpStackTest {
         val trust = HandshakeCertificates.Builder().addTrustedCertificate(serverCert.certificate).build()
         val ok = OkHttpClientFactory.create(CertificatePinningPolicy(pins, { now })) {
             sslSocketFactory(trust.sslSocketFactory(), trust.trustManager)
+            dns { listOf(loopback) }
         }
         return OkHttpAetherClient(ok)
     }

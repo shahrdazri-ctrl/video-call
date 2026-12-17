@@ -12,7 +12,7 @@
 | Branch with all verified work | `main` (also on `claude/stoic-pascal-hvp5qw`) |
 | Phases complete & verified | **127 / 200**. Each has a ledger row and a commit hash. |
 | Phases remaining | **73**: 019, 020, 081–120, 140, 160–166, 178–200 |
-| CI | `.github/workflows/android.yml`. It runs three jobs: build + lint + unit tests; an API 34 emulator running `connectedDebugAndroidTest`; and Go backend tests. |
+| CI | `.github/workflows/android.yml`. It runs three jobs: build + lint + unit tests; an API 34 emulator running `connectedDebugAndroidTest`; and Go backend tests. **Until phase 019 lands, `:app` is excluded with `-x :app:*` and is assembled in a non-blocking step.** WP1 removes those exclusions. |
 | Installable app? | **Not yet.** `:app` is still the phase-003 shell. Its Hilt graph is incomplete; see §4. |
 
 ### What is done (verified)
@@ -193,7 +193,8 @@ Phases 019 and 020. Start from branch handoff/wip-integration: `git checkout -b 
    DeferredInitializer after the first frame. Add a StrictMode policy in debug builds.
 5. Split into phase-019 commit(s). Then run the phase-020 gate:
    ./gradlew assembleDebug testDebugUnitTest detekt ktlintCheck lintDebug verifyModuleBoundaries and
-   cd backend && go test ./... — fix everything and commit phase-020. Push and confirm the CI emulator
+   cd backend && go test ./... — fix everything and commit phase-020. In .github/workflows/android.yml,
+   remove every `-x :app:*` exclusion and the `continue-on-error` on the "Assemble :app" step. Push and confirm the CI emulator
    job is green (it runs connectedDebugAndroidTest).
 ```
 
