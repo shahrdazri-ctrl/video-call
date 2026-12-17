@@ -1,0 +1,23 @@
+package com.aether.core.database
+
+import android.content.Context
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.core.app.ApplicationProvider
+import com.aether.core.common.time.FakeClock
+
+/** JVM databases use the framework SQLite factory: SQLCipher's natives only ship for Android ABIs. */
+object TestDatabases {
+    val context: Context get() = ApplicationProvider.getApplicationContext()
+
+    fun inMemory(clock: FakeClock = FakeClock()): AetherDatabase =
+        AetherDatabaseBuilder.build(context, FrameworkSQLiteOpenHelperFactory(), name = null, clock = clock) {
+            allowMainThreadQueries()
+        }
+
+    fun onDisk(name: String, clock: FakeClock = FakeClock()): AetherDatabase {
+        context.deleteDatabase(name)
+        return AetherDatabaseBuilder.build(context, FrameworkSQLiteOpenHelperFactory(), name = name, clock = clock) {
+            allowMainThreadQueries()
+        }
+    }
+}
