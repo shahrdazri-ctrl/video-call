@@ -35,7 +35,9 @@ type frameIO interface {
 
 type wsIO struct{ c *websocket.Conn }
 
-func (w wsIO) write(ctx context.Context, f []byte) error { return w.c.Write(ctx, websocket.MessageBinary, f) }
+func (w wsIO) write(ctx context.Context, f []byte) error {
+	return w.c.Write(ctx, websocket.MessageBinary, f)
+}
 func (w wsIO) read(ctx context.Context) ([]byte, error) {
 	_, b, err := w.c.Read(ctx)
 	return b, err

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/aether/backend/internal/config"
+	"github.com/aether/backend/internal/ulid"
 )
 
 func TestInMemoryGatewayServesHealthAndAuth(t *testing.T) {
@@ -30,7 +31,7 @@ func TestInMemoryGatewayServesHealthAndAuth(t *testing.T) {
 	defer gw.Close()
 	srv := httptest.NewServer(gw.Handler)
 	defer srv.Close()
-	for path, want := range map[string]int{"/healthz": 200, "/readyz": 200, "/v1/devices": 401, "/v1/relay/ws": 401} {
+	for path, want := range map[string]int{"/healthz": 200, "/readyz": 200, "/v1/devices": 401, "/v1/relay/ws": 401, "/v1/media/" + ulid.New().String(): 403} {
 		resp, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)

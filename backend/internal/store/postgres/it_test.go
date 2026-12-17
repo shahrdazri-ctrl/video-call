@@ -99,3 +99,8 @@ func TestIntegrationMailbox(t *testing.T) {
 	s := New(itPool(t))
 	storetest.Mailbox(t, s, s)
 }
+
+func TestIntegrationMedia(t *testing.T) {
+	s := New(itPool(t))
+	storetest.Media(t, s, s)
+}

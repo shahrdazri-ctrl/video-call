@@ -17,3 +17,8 @@ func TestMailbox(t *testing.T) {
 	s := New()
 	storetest.Mailbox(t, s, s)
 }
+
+func TestMedia(t *testing.T) {
+	s := New()
+	storetest.Media(t, s, s)
+}

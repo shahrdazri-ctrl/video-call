@@ -332,3 +332,98 @@ func Mailbox(t *testing.T, accounts store.AccountStore, mb store.MailboxStore) {
 		t.Fatal("mailbox survived device removal")
 	}
 }
+
+// Media exercises store.MediaStore.
+func Media(t *testing.T, accounts store.AccountStore, ms store.MediaStore) {
+	ctx := context.Background()
+	owner := register(t, accounts)
+	now := time.Now().Truncate(time.Millisecond)
+	m := store.MediaObject{ID: ulid.New(), OwnerID: owner.ID, TotalSize: 65536*2 + 10, ChunkSize: 65536, ChunkCount: 3,
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	if err := ms.CreateMedia(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if err := ms.CreateMedia(ctx, m); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("duplicate create: %v", err)
+	}
+	if _, err := ms.GetMedia(ctx, ulid.New()); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("missing media: %v", err)
+	}
+	got, err := ms.GetMedia(ctx, m.ID)
+	if err != nil || got.TotalSize != m.TotalSize || got.ChunkCount != 3 || got.OwnerID != owner.ID || !got.CompletedAt.IsZero() {
+		t.Fatalf("get: %+v %v", got, err)
+	}
+	chunk := func(i, size int) store.MediaChunk {
+		sum := make([]byte, 32)
+		sum[0], sum[1] = byte(i), byte(size)
+		return store.MediaChunk{MediaID: m.ID, Index: i, Size: size, SHA256: sum, ObjectKey: "media/" + m.ID.String() + "/" + string(rune('0'+i))}
+	}
+	if _, err := ms.PutChunk(ctx, chunk(3, 10), now); !errors.Is(err, store.ErrInvalidInput) {
+		t.Fatalf("out-of-range chunk: %v", err)
+	}
+	if _, err := ms.PutChunk(ctx, store.MediaChunk{MediaID: ulid.New(), Index: 0, Size: 1, SHA256: make([]byte, 32), ObjectKey: "x"}, now); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("chunk for missing media: %v", err)
+	}
+	upd, err := ms.PutChunk(ctx, chunk(2, 10), now)
+	if err != nil || upd.Received != 10 {
+		t.Fatalf("chunk 2: %+v %v", upd, err)
+	}
+	// Idempotent replay with the same digest, conflict with a different one.
+	if upd, err = ms.PutChunk(ctx, chunk(2, 10), now); err != nil || upd.Received != 10 {
+		t.Fatalf("replay: %+v %v", upd, err)
+	}
+	bad := chunk(2, 10)
+	bad.SHA256 = randBytes(32)
+	if _, err := ms.PutChunk(ctx, bad, now); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("digest conflict: %v", err)
+	}
+	if upd, err = ms.PutChunk(ctx, chunk(0, 65536), now); err != nil || !upd.CompletedAt.IsZero() {
+		t.Fatalf("chunk 0: %+v %v", upd, err)
+	}
+	done := now.Add(time.Second)
+	if upd, err = ms.PutChunk(ctx, chunk(1, 65536), done); err != nil || upd.Received != m.TotalSize || !upd.CompletedAt.Equal(done) {
+		t.Fatalf("completion: %+v %v", upd, err)
+	}
+	cs, err := ms.Chunks(ctx, m.ID)
+	if err != nil || len(cs) != 3 {
+		t.Fatalf("chunks: %v %v", cs, err)
+	}
+	for i, c := range cs {
+		if c.Index != i || !bytes.Equal(c.SHA256, chunk(i, c.Size).SHA256) || c.ObjectKey == "" {
+			t.Fatalf("chunk %d: %+v", i, c)
+		}
+	}
+	if _, err := ms.Chunks(ctx, ulid.New()); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("chunks of missing media: %v", err)
+	}
+	// Concurrent writers of distinct chunks all land exactly once.
+	m2 := store.MediaObject{ID: ulid.New(), OwnerID: owner.ID, TotalSize: 65536 * 8, ChunkSize: 65536, ChunkCount: 8, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	if err := ms.CreateMedia(ctx, m2); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c := chunk(i, 65536)
+			c.MediaID = m2.ID
+			if _, err := ms.PutChunk(ctx, c, now); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if got, _ := ms.GetMedia(ctx, m2.ID); got.Received != m2.TotalSize || got.CompletedAt.IsZero() {
+		t.Fatalf("concurrent completion: %+v", got)
+	}
+	if err := ms.DeleteMedia(ctx, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := ms.DeleteMedia(ctx, m.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("double delete: %v", err)
+	}
+	if _, err := ms.Chunks(ctx, m.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("chunks survived delete: %v", err)
+	}
+}

@@ -75,7 +75,9 @@ type env struct {
 func newEnv(t *testing.T, bus relay.Bus) *env { return newEnvWith(t, memory.New(), bus) }
 
 // newEnvSharing builds a second relay replica over the same storage.
-func newEnvSharing(t *testing.T, other *env, bus relay.Bus) *env { return newEnvWith(t, other.mem, bus) }
+func newEnvSharing(t *testing.T, other *env, bus relay.Bus) *env {
+	return newEnvWith(t, other.mem, bus)
+}
 
 func newEnvWith(t *testing.T, m *memory.Store, bus relay.Bus) *env {
 	t.Helper()

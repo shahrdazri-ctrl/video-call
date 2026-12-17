@@ -666,4 +666,3 @@ func TestCBORDecoderRejectsMalformed(t *testing.T) {
 		t.Fatalf("%v %v %v", v, rest, err)
 	}
 }
-

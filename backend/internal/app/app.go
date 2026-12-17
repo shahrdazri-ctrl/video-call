@@ -11,6 +11,7 @@ import (
 	"github.com/aether/backend/internal/auth"
 	"github.com/aether/backend/internal/codec"
 	"github.com/aether/backend/internal/config"
+	"github.com/aether/backend/internal/media"
 	"github.com/aether/backend/internal/relay"
 	"github.com/aether/backend/internal/server"
 	"github.com/aether/backend/internal/store"
@@ -24,6 +25,9 @@ type Stores struct {
 	Accounts store.AccountStore
 	Keys     store.KeyStore
 	Mailbox  store.MailboxStore
+	Media    store.MediaStore
+	// Blobs holds media chunk bytes (MinIO/S3, or memory in development).
+	Blobs media.BlobStore
 	// Bus is the realtime fan-out; nil means an in-process bus (single replica).
 	Bus relay.Bus
 }
@@ -33,6 +37,7 @@ type App struct {
 	Handler http.Handler
 	Auth    *auth.Service
 	Relay   *relay.Relay
+	Media   *media.Service
 	Checks  []server.Check
 	closers []func()
 }
@@ -49,9 +54,13 @@ func OpenStores(ctx context.Context, cfg *config.Config, logger *slog.Logger) (S
 	if cfg.DatabaseURL == "" {
 		logger.Warn("AETHER_DATABASE_URL not set: using in-memory stores (data is lost on restart)")
 		m := memory.New()
-		st := Stores{Accounts: m, Keys: m, Mailbox: m}
+		st := Stores{Accounts: m, Keys: m, Mailbox: m, Media: m}
+		blobChecks, err := openBlobs(ctx, cfg, &st, logger)
+		if err != nil {
+			return Stores{}, nil, nil, err
+		}
 		checks, closeBus := openBus(cfg, &st, logger)
-		return st, checks, closeBus, nil
+		return st, append(blobChecks, checks...), closeBus, nil
 	}
 	pool, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -69,10 +78,33 @@ func OpenStores(ctx context.Context, cfg *config.Config, logger *slog.Logger) (S
 	}
 	logger.Info("database migrated", "applied", applied)
 	pg := postgres.New(pool)
-	st := Stores{Accounts: pg, Keys: pg, Mailbox: pg}
+	st := Stores{Accounts: pg, Keys: pg, Mailbox: pg, Media: pg}
+	blobChecks, err := openBlobs(ctx, cfg, &st, logger)
+	if err != nil {
+		pool.Close()
+		return Stores{}, nil, nil, err
+	}
 	busChecks, closeBus := openBus(cfg, &st, logger)
-	checks := append([]server.Check{{Name: "postgres", Ping: pool.Ping}}, busChecks...)
+	checks := append([]server.Check{{Name: "postgres", Ping: pool.Ping}}, blobChecks...)
+	checks = append(checks, busChecks...)
 	return st, checks, func() { closeBus(); pool.Close() }, nil
+}
+
+// openBlobs attaches MinIO/S3 chunk storage when AETHER_S3_ENDPOINT is set.
+func openBlobs(ctx context.Context, cfg *config.Config, st *Stores, logger *slog.Logger) ([]server.Check, error) {
+	if cfg.S3Endpoint == "" {
+		logger.Warn("AETHER_S3_ENDPOINT not set: media chunks are kept in memory")
+		st.Blobs = media.NewMemoryBlobs()
+		return nil, nil
+	}
+	b, err := media.NewMinIOBlobs(ctx, media.MinIOConfig{
+		Endpoint: cfg.S3Endpoint, AccessKey: cfg.S3AccessKey, SecretKey: cfg.S3SecretKey, Bucket: cfg.S3Bucket, UseSSL: cfg.S3UseSSL,
+	})
+	if err != nil {
+		return nil, err
+	}
+	st.Blobs = b
+	return []server.Check{{Name: "minio", Ping: b.Ping}}, nil
 }
 
 // openBus attaches Redis Streams fan-out when AETHER_REDIS_ADDR is set.
@@ -122,6 +154,18 @@ func New(cfg *config.Config, st Stores, checks []server.Check, sender auth.OTPSe
 	})
 	a.closers = append(a.closers, a.Relay.Close)
 	a.Relay.Routes(mux, a.Auth.Middleware)
+
+	blobs := st.Blobs
+	if blobs == nil {
+		blobs = media.NewMemoryBlobs()
+	}
+	a.Media = &media.Service{
+		Store:     st.Media,
+		Blobs:     blobs,
+		Signer:    media.NewSigner(cfg.URLSigningKey, cfg.MediaURLTTL, nil),
+		PublicURL: cfg.PublicURL,
+	}
+	a.Media.Routes(mux, a.Auth.Middleware)
 	a.Handler = mux
 	return a, nil
 }
