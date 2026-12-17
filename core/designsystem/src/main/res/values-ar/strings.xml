@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aether_nav_chats">الدردشات</string>
+    <string name="aether_nav_stories">القصص</string>
+    <string name="aether_nav_calls">المكالمات</string>
+    <string name="aether_nav_communities">المجتمعات</string>
+    <plurals name="aether_unread_badge_description">
+        <item quantity="zero">لا رسائل غير مقروءة</item>
+        <item quantity="one">رسالة واحدة غير مقروءة</item>
+        <item quantity="two">رسالتان غير مقروءتين</item>
+        <item quantity="few">%d رسائل غير مقروءة</item>
+        <item quantity="many">%d رسالة غير مقروءة</item>
+        <item quantity="other">%d رسالة غير مقروءة</item>
+    </plurals>
+    <string name="aether_badge_overflow">+99</string>
+</resources>

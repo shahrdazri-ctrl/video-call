@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aether_nav_chats">Chats</string>
+    <string name="aether_nav_stories">Stories</string>
+    <string name="aether_nav_calls">Calls</string>
+    <string name="aether_nav_communities">Communities</string>
+    <plurals name="aether_unread_badge_description">
+        <item quantity="one">%d unread</item>
+        <item quantity="other">%d unread</item>
+    </plurals>
+    <string name="aether_badge_overflow">99+</string>
+</resources>
