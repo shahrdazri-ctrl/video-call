@@ -1,0 +1,52 @@
+package com.aether.core.network.http
+
+import com.aether.core.common.log.SafeLogger
+import java.util.concurrent.Executor
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.OkHttpClient
+import org.chromium.net.CronetEngine
+
+/** Supplies a Cronet engine, or null when it cannot be created on this device. */
+fun interface CronetEngineSource {
+    suspend fun createOrNull(): CronetEngine?
+}
+
+/**
+ * Chooses the HTTP engine once per process: Cronet (QUIC/HTTP3, 0-RTT) when the Play Services provider loads,
+ * OkHttp (HTTP/2 over TLS) otherwise. Both enforce the same pins. The Cronet engine is also handed to the relay
+ * transport for its HTTP/3 bidirectional stream (Phase 063).
+ */
+class AetherHttpStack(
+    private val cronetSource: CronetEngineSource,
+    val okHttp: OkHttpClient,
+    private val cronetExecutor: Executor,
+) {
+    private val mutex = Mutex()
+    private var resolved = false
+    private var cronet: CronetEngine? = null
+    private var client: AetherHttpClient? = null
+
+    /** The Cronet engine, or null when this device fell back to OkHttp. Resolves lazily, off the main thread. */
+    suspend fun cronetEngine(): CronetEngine? {
+        resolve()
+        return cronet
+    }
+
+    suspend fun client(): AetherHttpClient {
+        resolve()
+        return checkNotNull(client)
+    }
+
+    private suspend fun resolve() = mutex.withLock {
+        if (resolved) return@withLock
+        cronet = cronetSource.createOrNull()
+        client = cronet?.let { CronetAetherClient(it, cronetExecutor) } ?: OkHttpAetherClient(okHttp)
+        resolved = true
+        SafeLogger.i(TAG) { "HTTP engine: ${client?.engine}" }
+    }
+
+    private companion object {
+        const val TAG = "HttpStack"
+    }
+}

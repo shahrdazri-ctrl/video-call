@@ -1,0 +1,33 @@
+package com.aether.core.network.http
+
+/**
+ * Deployment configuration of the networking stack, provided by `:app` (debug/release flavours point at
+ * different gateways).
+ *
+ * @property apiBaseUrl `https://host[:port]` of the gateway (REST, relay, media). Always TLS (TLS 1.3 on the server).
+ * @property quicHosts hosts known to speak HTTP/3 on [quicPort]; Cronet races QUIC for them from the first request
+ *   instead of waiting for an `Alt-Svc` header (the gateway advertises one too).
+ * @property pins certificate pins; see [PinSet] for the rotation rules.
+ * @property linkPreviewProxyUrl optional privacy proxy base URL for link previews (Phase 076); defaults to the gateway.
+ */
+data class NetworkConfig(
+    val apiBaseUrl: String,
+    val quicHosts: List<String> = emptyList(),
+    val quicPort: Int = DEFAULT_TLS_PORT,
+    val pins: List<PinSet> = emptyList(),
+    val userAgent: String = "Aether-Android",
+    val linkPreviewProxyUrl: String? = null,
+) {
+    init {
+        require(apiBaseUrl.startsWith("https://")) { "the gateway is only reachable over TLS" }
+    }
+
+    /** Host part of [apiBaseUrl]. */
+    val apiHost: String get() = apiBaseUrl.removePrefix("https://").substringBefore('/').substringBefore(':')
+
+    fun url(path: String): String = apiBaseUrl.trimEnd('/') + "/" + path.trimStart('/')
+
+    companion object {
+        const val DEFAULT_TLS_PORT = 443
+    }
+}
