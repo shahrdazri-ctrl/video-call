@@ -29,6 +29,7 @@ import io.livekit.android.audio.ScreenAudioCapturer
 import io.livekit.android.e2ee.E2EEOptions
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.room.Room
+import io.livekit.android.room.participant.AudioTrackPublishDefaults
 import io.livekit.android.room.participant.Participant
 import io.livekit.android.room.track.DataPublishReliability
 import io.livekit.android.room.track.LocalAudioTrack
@@ -82,6 +83,8 @@ class LiveKitGroupCall(
     clock: Clock,
     audioTaps: CallAudioTaps,
     dispatcher: CoroutineDispatcher,
+    /** Opus bitrate cap for the microphone (8 kbps for push-to-talk, Phase 158); `null` = LiveKit default. */
+    audioBitrateBps: Int? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val keyRing = CallMediaKeyRing(localParticipantId)
@@ -112,6 +115,7 @@ class LiveKitGroupCall(
             adaptiveStream = false,
             dynacast = true,
             e2eeOptions = E2EEOptions(keyProvider, LivekitModels.Encryption.Type.GCM),
+            audioTrackPublishDefaults = AudioTrackPublishDefaults(audioBitrateBps, true, audioBitrateBps == null),
         ),
         LiveKitOverrides(
             audioOptions = AudioOptions(
@@ -124,7 +128,7 @@ class LiveKitGroupCall(
         ),
     )
 
-    fun connect(video: Boolean) = scope.launch {
+    fun connect(video: Boolean, micEnabled: Boolean = true) = scope.launch {
         scope.launch { room.events.events.collect(::onRoomEvent) }
         scope.launch {
             keyDistributor.incoming.collect { incoming ->
@@ -134,7 +138,7 @@ class LiveKitGroupCall(
         }
         try {
             room.connect(grant.url, grant.token, ConnectOptions(autoSubscribe = false))
-            room.localParticipant.setMicrophoneEnabled(true)
+            room.localParticipant.setMicrophoneEnabled(micEnabled)
             if (video && network.profile.value.allowsVideo) room.localParticipant.setCameraEnabled(true)
             rekey()
             applySubscriptions()
