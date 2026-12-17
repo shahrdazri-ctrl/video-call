@@ -2,6 +2,7 @@ package com.aether.core.database.converter
 
 import androidx.room.TypeConverter
 import com.aether.core.common.id.Ulid
+import com.aether.core.database.model.ImmutableBytes
 import java.time.Instant
 
 /**
@@ -9,6 +10,7 @@ import java.time.Instant
  * - [Ulid] is stored as its canonical 26-char Crockford Base32 text, which sorts identically to the binary
  *   form, so `ORDER BY id` is chronological.
  * - [Instant] is stored as epoch milliseconds (INTEGER), the resolution used by every wire timestamp.
+ * - [ImmutableBytes] is stored as a BLOB.
  */
 object CoreConverters {
     @TypeConverter
@@ -26,4 +28,12 @@ object CoreConverters {
     @TypeConverter
     @JvmStatic
     fun millisToInstant(value: Long?): Instant? = value?.let(Instant::ofEpochMilli)
+
+    @TypeConverter
+    @JvmStatic
+    fun bytesToBlob(value: ImmutableBytes?): ByteArray? = value?.toByteArray()
+
+    @TypeConverter
+    @JvmStatic
+    fun blobToBytes(value: ByteArray?): ImmutableBytes? = value?.let(ImmutableBytes::of)
 }
