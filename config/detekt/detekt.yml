@@ -1,0 +1,172 @@
+# Aether Detekt configuration — builds upon the default rule set.
+# Security hygiene (law 5): raw android.util.Log / println are forbidden everywhere except SafeLogger,
+# so plaintext, keys, tokens and phone numbers can never reach Logcat unredacted.
+build:
+  maxIssues: 0
+
+config:
+  validation: true
+  warningsAsErrors: false
+
+complexity:
+  LongMethod:
+    threshold: 120
+    excludes: ['**/test/**', '**/androidTest/**']
+  LongParameterList:
+    functionThreshold: 12
+    constructorThreshold: 14
+    ignoreDefaultParameters: true
+    ignoreAnnotated: ['Composable', 'Inject']
+  TooManyFunctions:
+    active: false
+  CyclomaticComplexMethod:
+    threshold: 30
+    ignoreSimpleWhenEntries: true
+  LargeClass:
+    threshold: 800
+  NestedBlockDepth:
+    threshold: 6
+  ComplexCondition:
+    threshold: 6
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+    excludes: ['**/test/**', '**/androidTest/**']
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Z][A-Za-z0-9_]*'
+  MatchingDeclarationName:
+    active: false
+  ConstructorParameterNaming:
+    privateParameterPattern: '_?[a-z][A-Za-z0-9]*'
+  VariableNaming:
+    privateVariablePattern: '_?[a-z][A-Za-z0-9]*'
+
+style:
+  MagicNumber:
+    active: false
+  MaxLineLength:
+    maxLineLength: 140
+  ReturnCount:
+    max: 6
+  ThrowsCount:
+    max: 6
+  WildcardImport:
+    active: true
+    excludeImports: ['java.util.*', 'kotlinx.android.synthetic.*']
+  UnusedPrivateMember:
+    ignoreAnnotated: ['Preview', 'Composable']
+  UnusedPrivateProperty:
+    active: true
+  ForbiddenComment:
+    active: true
+    comments:
+      - reason: 'Zero-debt policy (law 1): no deferred work markers.'
+        value: 'TODO'
+      - reason: 'Zero-debt policy (law 1).'
+        value: 'FIXME'
+      - reason: 'Zero-debt policy (law 1).'
+        value: 'HACK'
+  ForbiddenMethodCall:
+    active: true
+    methods:
+      - reason: 'Use com.aether.core.common.log.SafeLogger (PII redaction).'
+        value: 'kotlin.io.println'
+      - reason: 'Use com.aether.core.common.log.SafeLogger (PII redaction).'
+        value: 'android.util.Log.d'
+      - reason: 'Use com.aether.core.common.log.SafeLogger (PII redaction).'
+        value: 'android.util.Log.v'
+      - reason: 'Use com.aether.core.common.log.SafeLogger (PII redaction).'
+        value: 'android.util.Log.i'
+      - reason: 'Use com.aether.core.common.log.SafeLogger (PII redaction).'
+        value: 'android.util.Log.w'
+      - reason: 'Use com.aether.core.common.log.SafeLogger (PII redaction).'
+        value: 'android.util.Log.e'
+      - reason: 'Use java.security.MessageDigest.isEqual / ConstantTime.equals for secrets.'
+        value: 'java.util.Arrays.equals'
+    excludes: ['**/test/**', '**/androidTest/**', '**/SafeLogger.kt', '**/AndroidLogSink.kt']
+  UseCheckOrError:
+    active: true
+  DestructuringDeclarationWithTooManyEntries:
+    maxDestructuringEntries: 4
+  LoopWithTooManyJumpStatements:
+    maxJumpCount: 3
+  UnnecessaryAbstractClass:
+    active: false
+  SerialVersionUIDInSerializableClass:
+    active: false
+
+exceptions:
+  TooGenericExceptionCaught:
+    active: true
+    allowedExceptionNameRegex: '_|(ignore|expected|e|t).*'
+    excludes: ['**/test/**', '**/androidTest/**']
+  SwallowedException:
+    active: true
+    allowedExceptionNameRegex: '_|(ignore|expected).*'
+  TooGenericExceptionThrown:
+    active: true
+  InstanceOfCheckForException:
+    active: false
+
+potential-bugs:
+  LateinitUsage:
+    active: false
+  UnsafeCallOnNullableType:
+    active: true
+    excludes: ['**/test/**', '**/androidTest/**']
+
+formatting:
+  active: true
+  android: true
+  autoCorrect: true
+  MaximumLineLength:
+    maxLineLength: 140
+  FunctionNaming:
+    active: false
+  Filename:
+    active: false
+  PropertyName:
+    active: false
+  NoWildcardImports:
+    active: true
+  TrailingCommaOnCallSite:
+    active: false
+  TrailingCommaOnDeclarationSite:
+    active: false
+  MultiLineIfElse:
+    active: false
+  ArgumentListWrapping:
+    active: false
+  ParameterListWrapping:
+    active: false
+  Wrapping:
+    active: false
+  Indentation:
+    active: false
+  ImportOrdering:
+    active: false
+  AnnotationOnSeparateLine:
+    active: false
+  CommentWrapping:
+    active: false
+  PackageName:
+    active: false
+  NoBlankLineBeforeRbrace:
+    active: true
+  SpacingBetweenDeclarationsWithAnnotations:
+    active: false
+  SpacingBetweenDeclarationsWithComments:
+    active: false
+  BlockCommentInitialStarAlignment:
+    active: false
+  KdocWrapping:
+    active: false
+  EnumWrapping:
+    active: false
+  ParameterWrapping:
+    active: false
+  PropertyWrapping:
+    active: false
+  ContextReceiverMapping:
+    active: false

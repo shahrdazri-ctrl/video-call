@@ -8,3 +8,4 @@ contain its own hash).
 | Phase | Title | Status | Key files | Verification | Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | 001 | Repository initialization & toolchain lock | DONE | `.gitignore`, `.editorconfig`, `.gitattributes`, `gradle/libs.versions.toml`, `gradlew`, `settings.gradle.kts`, `scripts/ledger_backfill.sh` | `./gradlew --version` → Gradle 8.14.3, Kotlin 2.0.21 (Gradle-embedded), JVM 21 | pending |
+| 002 | Gradle convention plugins (`build-logic`) | DONE | `build-logic/convention/**` (application, library, compose, hilt, feature, jvm.library, quality), `config/detekt/detekt.yml`, `compose_compiler_config.conf` | `./gradlew -p build-logic convention:assemble` → BUILD SUCCESSFUL | pending |
