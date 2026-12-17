@@ -4,6 +4,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherNavigator
+import com.aether.feature.auth.contacts.AddContactRoute
 import com.aether.feature.auth.onboarding.OnboardingScreen
 import com.aether.feature.auth.phone.AuthExit
 import com.aether.feature.auth.phone.PhoneAuthRoute
@@ -23,6 +24,9 @@ fun NavGraphBuilder.authGraph(navigator: AetherNavigator) {
                 AuthExit.ProfileSetup -> navigator.navigate(AetherDestination.ProfileSetup)
             }
         })
+    }
+    composable<AetherDestination.AddContact> {
+        AddContactRoute()
     }
     composable<AetherDestination.ProfileSetup> {
         ProfileSetupRoute(onDone = { navigator.navigate(AetherDestination.Home, popUpToHome = true) })

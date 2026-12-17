@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Phase 084: contact discovery reads the address book on device; numbers are only sent as blinded OPRF queries. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+</manifest>

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -112,6 +113,15 @@ type Config struct {
 	Sender OTPSender
 	RP     RelyingParty
 	Now    func() time.Time
+	// Discovery, when set, indexes each verified number for privacy-preserving contact discovery (Phase 084).
+	Discovery DiscoveryIndex
+}
+
+// DiscoveryIndex computes a number's contact-discovery entry while the number is in memory (StartPhone) and
+// publishes it for the account once the OTP is verified. Implemented by the directory package.
+type DiscoveryIndex interface {
+	Entry(e164 string) (bucket int, tag []byte, err error)
+	Publish(ctx context.Context, userID ulid.ID, bucket int, tag []byte) error
 }
 
 // Service implements registration, authentication, the device registry and prekey distribution.
@@ -154,9 +164,13 @@ func (s *Service) StartPhone(ctx context.Context, rawPhone string) (ulid.ID, tim
 			return ulid.ID{}, 0, err
 		}
 	}
-	if err := s.cfg.Accounts.CreateVerification(ctx, store.VerificationSession{
-		ID: id, PhoneHash: hash, CodeHash: codeHash(id[:], code), ExpiresAt: now.Add(otpTTL),
-	}); err != nil {
+	session := store.VerificationSession{ID: id, PhoneHash: hash, CodeHash: codeHash(id[:], code), ExpiresAt: now.Add(otpTTL)}
+	if s.cfg.Discovery != nil {
+		if session.DiscoveryBucket, session.DiscoveryTag, err = s.cfg.Discovery.Entry(phone); err != nil {
+			return ulid.ID{}, 0, err
+		}
+	}
+	if err := s.cfg.Accounts.CreateVerification(ctx, session); err != nil {
 		return ulid.ID{}, 0, err
 	}
 	if s.cfg.DevOTP == "" {
@@ -199,12 +213,22 @@ func (s *Service) VerifyPhone(ctx context.Context, sessionID ulid.ID, code strin
 	if err := s.checkRegistrationLock(ctx, v.PhoneHash, lockToken); err != nil {
 		return store.User{}, err
 	}
-	return s.cfg.Accounts.Register(ctx, store.Registration{
+	user, err := s.cfg.Accounts.Register(ctx, store.Registration{
 		User:              store.User{ID: ulid.New(), PhoneHash: v.PhoneHash},
 		IdentityKey:       reg.IdentityKey,
 		IdentityAgreement: agreementOf(reg),
 		Primary:           store.Device{AuthKey: reg.AuthKey, RegistrationID: reg.RegistrationID, EncryptedName: reg.EncryptedName},
 	})
+	if err != nil {
+		return store.User{}, err
+	}
+	if s.cfg.Discovery != nil && v.DiscoveryTag != nil {
+		// Discoverability is not worth failing a completed registration over; the next registration republishes it.
+		if err := s.cfg.Discovery.Publish(ctx, user.ID, v.DiscoveryBucket, v.DiscoveryTag); err != nil {
+			slog.WarnContext(ctx, "discovery entry not published", "err", err)
+		}
+	}
+	return user, nil
 }
 
 // PasskeyChallenge is returned to start a WebAuthn ceremony.

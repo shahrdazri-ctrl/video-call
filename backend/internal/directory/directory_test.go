@@ -3,6 +3,7 @@ package directory
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -19,12 +20,17 @@ type env struct {
 	mux   *http.ServeMux
 	store *memory.Store
 	now   time.Time
+	key   OPRFKey
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	e := &env{store: memory.New(), now: time.Unix(1_700_000_000, 0)}
-	svc := &Service{Store: e.store, LookupsPerMinute: 3, Now: func() time.Time { return e.now }}
+	key, err := NewOPRFKey([]byte("test-pepper"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &env{store: memory.New(), now: time.Unix(1_700_000_000, 0), key: key}
+	svc := &Service{Store: e.store, LookupsPerMinute: 3, OPRF: &e.key, DiscoveryPerDay: 600, Now: func() time.Time { return e.now }}
 	e.mux = http.NewServeMux()
 	// Test middleware: the principal's user id comes from a header (the real one verifies a bearer token).
 	authed := func(next http.Handler) http.Handler {
@@ -44,7 +50,7 @@ func newEnv(t *testing.T) *env {
 func (e *env) user(t *testing.T) ulid.ID {
 	t.Helper()
 	u, err := e.store.Register(context.Background(), store.Registration{
-		User:        store.User{ID: ulid.New(), PhoneHash: bytes.Repeat([]byte{byte(time.Now().UnixNano())}, 32)},
+		User:        store.User{ID: ulid.New(), PhoneHash: randomBytes(32)},
 		IdentityKey: bytes.Repeat([]byte{7}, 32),
 		Primary:     store.Device{AuthKey: bytes.Repeat([]byte{9}, 32), RegistrationID: 1},
 	})
@@ -65,6 +71,12 @@ func (e *env) do(user ulid.ID, method, path string, body any) *httptest.Response
 	rec := httptest.NewRecorder()
 	e.mux.ServeHTTP(rec, req)
 	return rec
+}
+
+func randomBytes(n int) []byte {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return b
 }
 
 func TestNormalizeUsername(t *testing.T) {

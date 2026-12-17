@@ -137,14 +137,25 @@ func New(cfg *config.Config, st Stores, checks []server.Check, sender auth.OTPSe
 	if err != nil {
 		return nil, err
 	}
+	var discovery *directory.OPRFKey
+	var index auth.DiscoveryIndex
+	if st.Directory != nil {
+		key, err := directory.NewOPRFKey(cfg.PhonePepper)
+		if err != nil {
+			return nil, err
+		}
+		discovery = &key
+		index = directory.Index{Key: key, Store: st.Directory}
+	}
 	a.Auth = auth.NewService(auth.Config{
-		Accounts: st.Accounts,
-		Keys:     st.Keys,
-		Tokens:   auth.NewTokens(cfg.JWTSigningKey, cfg.JWTIssuer, cfg.AccessTTL, nil),
-		Phones:   auth.NewPhoneHasher(cfg.PhonePepper),
-		DevOTP:   cfg.DevOTP,
-		Sender:   sender,
-		RP:       auth.RelyingParty{ID: cfg.WebAuthnRPID, Origins: cfg.WebAuthnOrigins},
+		Accounts:  st.Accounts,
+		Keys:      st.Keys,
+		Tokens:    auth.NewTokens(cfg.JWTSigningKey, cfg.JWTIssuer, cfg.AccessTTL, nil),
+		Phones:    auth.NewPhoneHasher(cfg.PhonePepper),
+		DevOTP:    cfg.DevOTP,
+		Sender:    sender,
+		RP:        auth.RelyingParty{ID: cfg.WebAuthnRPID, Origins: cfg.WebAuthnOrigins},
+		Discovery: index,
 	})
 	mux := http.NewServeMux()
 	health := server.HealthHandler(checks)
@@ -192,7 +203,7 @@ func New(cfg *config.Config, st Stores, checks []server.Check, sender auth.OTPSe
 	a.Relay.SetCallHandler(signaler.Handle)
 	(&linkpreview.Service{Client: linkpreview.NewClient()}).Routes(mux, a.Auth.Middleware)
 	if st.Directory != nil {
-		(&directory.Service{Store: st.Directory}).Routes(mux, a.Auth.Middleware)
+		(&directory.Service{Store: st.Directory, OPRF: discovery}).Routes(mux, a.Auth.Middleware)
 	}
 	if objects, ok := blobs.(backup.Objects); ok {
 		(&backup.Service{Objects: objects}).Routes(mux, a.Auth.Middleware)

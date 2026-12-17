@@ -49,15 +49,17 @@ func mapErr(err error) error {
 }
 
 func (s *Store) CreateVerification(ctx context.Context, v store.VerificationSession) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO verification_sessions (id, phone_hash, code_hash, attempts, expires_at)
-		VALUES ($1, $2, $3, $4, $5)`, v.ID[:], v.PhoneHash, v.CodeHash, v.Attempts, v.ExpiresAt)
+	_, err := s.pool.Exec(ctx, `INSERT INTO verification_sessions
+		(id, phone_hash, code_hash, attempts, expires_at, discovery_bucket, discovery_tag)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`, v.ID[:], v.PhoneHash, v.CodeHash, v.Attempts, v.ExpiresAt, v.DiscoveryBucket, v.DiscoveryTag)
 	return mapErr(err)
 }
 
 func (s *Store) GetVerification(ctx context.Context, id ulid.ID) (store.VerificationSession, error) {
 	v := store.VerificationSession{ID: id}
-	err := s.pool.QueryRow(ctx, `SELECT phone_hash, code_hash, attempts, expires_at FROM verification_sessions WHERE id = $1`,
-		id[:]).Scan(&v.PhoneHash, &v.CodeHash, &v.Attempts, &v.ExpiresAt)
+	err := s.pool.QueryRow(ctx, `SELECT phone_hash, code_hash, attempts, expires_at, discovery_bucket, discovery_tag
+		FROM verification_sessions WHERE id = $1`,
+		id[:]).Scan(&v.PhoneHash, &v.CodeHash, &v.Attempts, &v.ExpiresAt, &v.DiscoveryBucket, &v.DiscoveryTag)
 	return v, mapErr(err)
 }
 

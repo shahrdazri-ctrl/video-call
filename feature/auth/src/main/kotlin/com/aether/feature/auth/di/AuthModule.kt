@@ -1,6 +1,8 @@
 package com.aether.feature.auth.di
 
 import android.content.Context
+import com.aether.feature.auth.contacts.ContactsRepository
+import com.aether.feature.auth.contacts.DeviceContactsRepository
 import com.aether.feature.auth.data.AccountAuthRepository
 import com.aether.feature.auth.data.AuthRepository
 import com.aether.feature.auth.phone.DefaultRegionSource
@@ -30,6 +32,9 @@ abstract class AuthModule {
 
     @Binds
     abstract fun bindProfileRepository(impl: AccountProfileRepository): ProfileRepository
+
+    @Binds
+    abstract fun bindContactsRepository(impl: DeviceContactsRepository): ContactsRepository
 
     @Binds
     abstract fun bindAvatarProcessor(impl: AvatarRenderer): AvatarProcessor

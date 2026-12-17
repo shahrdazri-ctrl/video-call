@@ -33,4 +33,5 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.work.testing)
     testImplementation(libs.zstd.jni)
+    testImplementation(libs.bouncycastle.prov)
 }

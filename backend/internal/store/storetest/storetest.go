@@ -39,13 +39,19 @@ func Accounts(t *testing.T, s store.AccountStore) {
 	now := time.Now()
 
 	t.Run("verification lifecycle", func(t *testing.T) {
-		v := store.VerificationSession{ID: ulid.New(), PhoneHash: randBytes(32), CodeHash: randBytes(32), ExpiresAt: now.Add(time.Minute)}
+		v := store.VerificationSession{
+			ID: ulid.New(), PhoneHash: randBytes(32), CodeHash: randBytes(32), ExpiresAt: now.Add(time.Minute),
+			DiscoveryBucket: 4242, DiscoveryTag: randBytes(32),
+		}
 		if err := s.CreateVerification(ctx, v); err != nil {
 			t.Fatal(err)
 		}
 		got, err := s.GetVerification(ctx, v.ID)
 		if err != nil || !bytes.Equal(got.CodeHash, v.CodeHash) {
 			t.Fatalf("get: %v", err)
+		}
+		if got.DiscoveryBucket != 4242 || !bytes.Equal(got.DiscoveryTag, v.DiscoveryTag) {
+			t.Fatalf("discovery entry not kept: %d", got.DiscoveryBucket)
 		}
 		for want := 1; want <= 3; want++ {
 			if n, err := s.BumpVerificationAttempts(ctx, v.ID); err != nil || n != want {
@@ -607,6 +613,33 @@ func Directory(t *testing.T, accounts store.AccountStore, s store.DirectoryStore
 		t.Fatalf("cleared username = %q", name)
 	}
 	if err := s.SetUsername(ctx, ulid.New(), "ghost_user"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unknown user: %v", err)
+	}
+
+	// Contact discovery index.
+	tagA, tagB := randBytes(32), randBytes(32)
+	if err := s.SetDiscovery(ctx, a.ID, 7, tagA); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetDiscovery(ctx, b.ID, 9, tagB); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.DiscoveryEntries(ctx, []int{7, 8})
+	if err != nil || len(got) != 1 || got[0].UserID != a.ID || got[0].Bucket != 7 || !bytes.Equal(got[0].Tag, tagA) {
+		t.Fatalf("bucket 7 = %+v, %v", got, err)
+	}
+	// The number moved to account b: a's entry is replaced.
+	if err := s.SetDiscovery(ctx, b.ID, 7, tagA); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.DiscoveryEntries(ctx, []int{7, 9})
+	if len(got) != 1 || got[0].UserID != b.ID {
+		t.Fatalf("after move = %+v", got)
+	}
+	if got, _ := s.DiscoveryEntries(ctx, nil); len(got) != 0 {
+		t.Fatalf("no buckets = %+v", got)
+	}
+	if err := s.SetDiscovery(ctx, ulid.New(), 1, randBytes(32)); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown user: %v", err)
 	}
 }

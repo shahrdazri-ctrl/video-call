@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -828,5 +829,44 @@ func TestPushEndpointRegistry(t *testing.T) {
 	}
 	if d, _ := e.store.GetDevice(t.Context(), uid, 1); d.Push != nil {
 		t.Fatal("endpoint not cleared")
+	}
+}
+
+type fakeDiscovery struct {
+	entries   []string
+	published map[ulid.ID]int
+}
+
+func (f *fakeDiscovery) Entry(e164 string) (int, []byte, error) {
+	f.entries = append(f.entries, e164)
+	return len(e164), bytes.Repeat([]byte{byte(len(f.entries))}, 32), nil
+}
+
+func (f *fakeDiscovery) Publish(_ context.Context, id ulid.ID, bucket int, _ []byte) error {
+	f.published[id] = bucket
+	return nil
+}
+
+func TestVerifiedNumbersArePublishedForContactDiscovery(t *testing.T) {
+	e := newEnv(t, "123456", nil)
+	index := &fakeDiscovery{published: map[ulid.ID]int{}}
+	e.svc.cfg.Discovery = index
+	user := e.registerPhone("+14155550111", newKeys())
+	id, err := ulid.Parse(user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(index.entries) != 1 || index.entries[0] != "+14155550111" {
+		t.Fatalf("entry computed for %v", index.entries)
+	}
+	if index.published[id] != len("+14155550111") {
+		t.Fatalf("published %v", index.published)
+	}
+	// An abandoned verification publishes nothing.
+	if _, _, err := e.svc.StartPhone(context.Background(), "+14155550112"); err != nil {
+		t.Fatal(err)
+	}
+	if len(index.published) != 1 {
+		t.Fatalf("unverified number published: %v", index.published)
 	}
 }

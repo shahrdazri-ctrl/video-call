@@ -17,10 +17,15 @@ type Service struct {
 	Store store.DirectoryStore
 	// LookupsPerMinute caps username resolutions per account (anti-enumeration); 0 means 30.
 	LookupsPerMinute int
-	Now              func() time.Time
+	// OPRF enables POST /v1/discovery (contact discovery); nil leaves the route unregistered.
+	OPRF *OPRFKey
+	// DiscoveryPerDay caps OPRF evaluations per account per day; 0 means 5000.
+	DiscoveryPerDay int
+	Now             func() time.Time
 
 	mu      sync.Mutex
 	windows map[ulid.ID]*window
+	quota   map[ulid.ID]*window
 }
 
 type window struct {
@@ -35,6 +40,16 @@ func (s *Service) Routes(mux *http.ServeMux, authed func(http.Handler) http.Hand
 	mux.Handle("PUT /v1/account/username", authed(http.HandlerFunc(s.claim)))
 	mux.Handle("DELETE /v1/account/username", authed(http.HandlerFunc(s.release)))
 	mux.Handle("GET /v1/usernames/{username}", authed(http.HandlerFunc(s.lookup)))
+	if s.OPRF != nil {
+		mux.Handle("POST /v1/discovery", authed(http.HandlerFunc(s.discover)))
+	}
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }
 
 func (s *Service) claim(w http.ResponseWriter, r *http.Request) {
@@ -88,10 +103,7 @@ func (s *Service) lookup(w http.ResponseWriter, r *http.Request) {
 
 // allow is a fixed one-minute window per account.
 func (s *Service) allow(id ulid.ID) bool {
-	now := time.Now()
-	if s.Now != nil {
-		now = s.Now()
-	}
+	now := s.now()
 	limit := s.LookupsPerMinute
 	if limit <= 0 {
 		limit = defaultLookups

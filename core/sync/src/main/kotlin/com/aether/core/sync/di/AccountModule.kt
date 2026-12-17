@@ -23,6 +23,8 @@ import com.aether.core.sync.backup.BackupKeySource
 import com.aether.core.sync.backup.StoredBackupKeySource
 import com.aether.core.sync.calls.CallKeySender
 import com.aether.core.sync.calls.GroupCallRooms
+import com.aether.core.sync.discovery.DiscoveryApi
+import com.aether.core.sync.discovery.HttpDiscoveryApi
 import com.aether.core.sync.outbox.OutboxProcessor
 import com.aether.core.sync.prekey.PreKeyBundleSource
 import com.aether.core.sync.prekey.SessionBootstrapper
@@ -48,6 +50,9 @@ abstract class AccountModule {
 
     @Binds
     abstract fun bindAuthTokenCache(impl: AccountStore): AuthTokenCache
+
+    @Binds
+    abstract fun bindDiscoveryApi(impl: HttpDiscoveryApi): DiscoveryApi
 
     @Binds
     abstract fun bindPushEndpointRegistry(impl: AccountPushEndpointRegistry): PushEndpointRegistry

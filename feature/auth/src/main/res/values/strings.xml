@@ -80,4 +80,24 @@
     <string name="studio_cancel">Cancel</string>
     <string name="studio_use">Use photo</string>
     <string name="studio_camera_permission">Camera access is needed to take a photo.</string>
+    <string name="contacts_title">Add people</string>
+    <string name="contacts_body">Aether checks your address book privately: numbers are blinded on this device and never uploaded.</string>
+    <string name="contacts_find">Find friends from contacts</string>
+    <string name="contacts_finding">Checking your contacts privately…</string>
+    <string name="contacts_found">Checked %1$d numbers, %2$d on Aether.</string>
+    <string name="contacts_denied">Contacts access is off. You can still add people by username or QR code.</string>
+    <string name="contacts_failed">Could not reach Aether. Try again.</string>
+    <string name="contacts_username">Add by username</string>
+    <string name="contacts_add">Add</string>
+    <string name="contacts_added">Added to your contacts.</string>
+    <string name="contacts_not_found">No one has that username.</string>
+    <string name="contacts_self">That’s you.</string>
+    <string name="contacts_invalid_code">That is not an Aether contact code.</string>
+    <string name="contacts_my_code">Your code</string>
+    <string name="contacts_my_code_description">Your Aether contact QR code. Scanning it adds you without sharing your number.</string>
+    <string name="contacts_scan">Scan a code</string>
+    <string name="contacts_scan_close">Close scanner</string>
+    <string name="contacts_scan_hint">Point the camera at an Aether contact code.</string>
+    <string name="contacts_on_aether">On Aether (%1$d)</string>
+    <string name="contacts_empty">No contacts yet.</string>
 </resources>

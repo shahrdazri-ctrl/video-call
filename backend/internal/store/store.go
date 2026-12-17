@@ -80,6 +80,10 @@ type VerificationSession struct {
 	CodeHash  []byte
 	Attempts  int
 	ExpiresAt time.Time
+	// DiscoveryBucket/DiscoveryTag are the number's contact-discovery entry, published on successful registration;
+	// DiscoveryTag is nil when discovery is disabled.
+	DiscoveryBucket int
+	DiscoveryTag    []byte
 }
 
 type ChallengePurpose string
@@ -277,4 +281,16 @@ type DirectoryStore interface {
 	Username(ctx context.Context, userID ulid.ID) (string, error)
 	// UserByUsername resolves a normalized username (ErrNotFound when unclaimed).
 	UserByUsername(ctx context.Context, username string) (ulid.ID, error)
+	// SetDiscovery records the account's contact-discovery bucket and OPRF tag (never the number), replacing any
+	// previous entry and any other account's entry with the same tag (the number moved). ErrNotFound for unknown users.
+	SetDiscovery(ctx context.Context, userID ulid.ID, bucket int, tag []byte) error
+	// DiscoveryEntries returns every entry in the given buckets.
+	DiscoveryEntries(ctx context.Context, buckets []int) ([]DiscoveryEntry, error)
+}
+
+// DiscoveryEntry is one registered number in the contact-discovery index.
+type DiscoveryEntry struct {
+	UserID ulid.ID
+	Bucket int
+	Tag    []byte
 }

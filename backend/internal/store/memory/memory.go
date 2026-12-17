@@ -49,6 +49,7 @@ type Store struct {
 	chunks        map[ulid.ID]map[int]store.MediaChunk
 	usernames     map[ulid.ID]string
 	usernameOwner map[string]ulid.ID
+	discovery     map[ulid.ID]store.DiscoveryEntry
 }
 
 var (
@@ -75,6 +76,7 @@ func New() *Store {
 		chunks:        map[ulid.ID]map[int]store.MediaChunk{},
 		usernames:     map[ulid.ID]string{},
 		usernameOwner: map[string]ulid.ID{},
+		discovery:     map[ulid.ID]store.DiscoveryEntry{},
 	}
 }
 
@@ -695,4 +697,36 @@ func (s *Store) UserByUsername(_ context.Context, username string) (ulid.ID, err
 		return ulid.ID{}, store.ErrNotFound
 	}
 	return id, nil
+}
+
+func (s *Store) SetDiscovery(_ context.Context, id ulid.ID, bucket int, tag []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.users[id]; !ok {
+		return store.ErrNotFound
+	}
+	for other, e := range s.discovery {
+		if other != id && bytes.Equal(e.Tag, tag) {
+			delete(s.discovery, other)
+		}
+	}
+	s.discovery[id] = store.DiscoveryEntry{UserID: id, Bucket: bucket, Tag: append([]byte(nil), tag...)}
+	return nil
+}
+
+func (s *Store) DiscoveryEntries(_ context.Context, buckets []int) ([]store.DiscoveryEntry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	want := make(map[int]bool, len(buckets))
+	for _, b := range buckets {
+		want[b] = true
+	}
+	var out []store.DiscoveryEntry
+	for _, e := range s.discovery {
+		if want[e.Bucket] {
+			out = append(out, store.DiscoveryEntry{UserID: e.UserID, Bucket: e.Bucket, Tag: append([]byte(nil), e.Tag...)})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return bytes.Compare(out[i].UserID[:], out[j].UserID[:]) < 0 })
+	return out, nil
 }
