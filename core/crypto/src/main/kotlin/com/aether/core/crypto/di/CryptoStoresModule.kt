@@ -1,0 +1,28 @@
+package com.aether.core.crypto.di
+
+import com.aether.core.common.time.Clock
+import com.aether.core.crypto.identity.IdentityStore
+import com.aether.core.crypto.identity.PersistentIdentityStore
+import com.aether.core.crypto.identity.PersistentPreKeyStore
+import com.aether.core.crypto.identity.PreKeyStore
+import com.aether.core.crypto.keystore.SecureBlobStore
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import java.security.SecureRandom
+import javax.inject.Singleton
+
+/** Default (hardware-sealed file) implementations of the crypto persistence interfaces. */
+@Module
+@InstallIn(SingletonComponent::class)
+object CryptoStoresModule {
+    @Provides
+    @Singleton
+    fun provideIdentityStore(@CryptoStorage blobs: SecureBlobStore, clock: Clock, random: SecureRandom): IdentityStore =
+        PersistentIdentityStore(blobs, clock, random)
+
+    @Provides
+    @Singleton
+    fun providePreKeyStore(@CryptoStorage blobs: SecureBlobStore, random: SecureRandom): PreKeyStore = PersistentPreKeyStore(blobs, random)
+}
