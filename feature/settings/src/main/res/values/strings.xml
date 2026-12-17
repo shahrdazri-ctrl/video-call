@@ -226,4 +226,19 @@
     <string name="settings_theme_low_power_wallpaper">Still wallpaper</string>
     <string name="settings_theme_low_power_wallpaper_summary">Freeze the animation to save battery</string>
     <string name="settings_theme_reset">Reset to defaults</string>
+    <!-- Phase 171: Per-chat themes and wallpapers -->
+    <string name="settings_chat_appearance_title">Chat appearance</string>
+    <string name="settings_chat_appearance_title_named">Appearance · %1$s</string>
+    <string name="settings_chat_appearance_preview">This chat</string>
+    <string name="settings_chat_appearance_app_default">App theme</string>
+    <string name="settings_chat_appearance_theme">Theme</string>
+    <string name="settings_chat_appearance_bubble_color">Your bubble color</string>
+    <string name="settings_chat_appearance_wallpaper">Wallpaper</string>
+    <string name="settings_chat_appearance_reset">Use app appearance</string>
+    <string name="settings_gradient_sapphire">Sapphire</string>
+    <string name="settings_gradient_jade">Jade</string>
+    <string name="settings_gradient_rose">Rose</string>
+    <string name="settings_gradient_amber">Amber</string>
+    <string name="settings_gradient_violet">Violet</string>
+    <string name="settings_gradient_graphite">Graphite</string>
 </resources>

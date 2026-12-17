@@ -2,6 +2,8 @@ package com.aether.core.database.di
 
 import android.content.Context
 import com.aether.core.common.dispatchers.AetherDispatchers
+import com.aether.core.database.prefs.ChatAppearanceRepository
+import com.aether.core.database.prefs.ChatAppearanceStore
 import com.aether.core.database.prefs.JsonPreferencesStore
 import com.aether.core.database.prefs.PrivacyPreferences
 import com.aether.core.database.prefs.PrivacyPreferencesRepository
@@ -64,6 +66,23 @@ object PreferencesModule {
             defaultValue = SecurityPreferencesRepository.DEFAULT,
             scope = scope,
             tag = SecurityPreferencesRepository.TAG,
+        ),
+    )
+
+    @Provides
+    @Singleton
+    fun provideChatAppearance(
+        @ApplicationContext context: Context,
+        @PreferencesScope scope: CoroutineScope,
+    ): ChatAppearanceRepository = ChatAppearanceRepository(
+        JsonPreferencesStore.create(
+            context = context,
+            fileName = ChatAppearanceRepository.FILE_NAME,
+            serializer = ChatAppearanceStore.serializer(),
+            defaultValue = ChatAppearanceRepository.DEFAULT,
+            scope = scope,
+            tag = ChatAppearanceRepository.TAG,
+            sanitize = ChatAppearanceRepository.sanitize,
         ),
     )
 }

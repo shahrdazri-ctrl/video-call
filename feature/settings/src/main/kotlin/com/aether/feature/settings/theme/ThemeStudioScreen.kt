@@ -257,14 +257,21 @@ private fun PaletteSwatch(palette: AetherPalette, selected: Boolean, onSelect: (
 
 /** Animated thumbnails of every mesh preset; animation pauses (static snapshot) in low-power mode. */
 @Composable
-internal fun WallpaperGallery(selected: MeshWallpaperPreset, onSelect: (MeshWallpaperPreset) -> Unit, lowPower: Boolean) {
+internal fun WallpaperGallery(
+    selected: MeshWallpaperPreset?,
+    onSelect: (MeshWallpaperPreset?) -> Unit,
+    lowPower: Boolean,
+    appDefaultLabel: String? = null,
+) {
     val colors = AetherTheme.colors
     LazyRow(
         Modifier.fillMaxWidth().selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
     ) {
-        items(MeshWallpaperPreset.entries, key = { it.name }) { preset ->
+        val options: List<MeshWallpaperPreset?> =
+            if (appDefaultLabel != null) listOf(null) + MeshWallpaperPreset.entries else MeshWallpaperPreset.entries
+        items(options, key = { it?.name ?: APP_DEFAULT_KEY }) { preset ->
             val isSelected = preset == selected
             val shape = RoundedCornerShape(18.dp)
             Column(
@@ -283,12 +290,12 @@ internal fun WallpaperGallery(selected: MeshWallpaperPreset, onSelect: (MeshWall
                 ) {
                     AetherMeshGradient(
                         modifier = Modifier.fillMaxSize(),
-                        colors = preset.colors(colors.isDark) ?: colors.meshColors,
+                        colors = preset?.colors(colors.isDark) ?: colors.meshColors,
                         lowPower = lowPower,
                     )
                 }
                 Text(
-                    stringResource(preset.labelRes()),
+                    preset?.let { stringResource(it.labelRes()) } ?: appDefaultLabel.orEmpty(),
                     style = AetherTheme.typography.labelSmall,
                     color = colors.ink,
                     modifier = Modifier.padding(top = 6.dp).size(width = TileWidth, height = MinTouchTarget / 2),
@@ -298,6 +305,7 @@ internal fun WallpaperGallery(selected: MeshWallpaperPreset, onSelect: (MeshWall
     }
 }
 
+private const val APP_DEFAULT_KEY = "app-default"
 private val SwatchSize = 56.dp
 private val SwatchWidth = 76.dp
 private val TileWidth = 84.dp
@@ -306,7 +314,7 @@ private val TileHeight = 120.dp
 object ThemeStudioTestTags {
     const val HUE_WHEEL = "theme-hue-wheel"
     fun palette(palette: AetherPalette) = "theme-palette-${palette.name}"
-    fun wallpaper(preset: MeshWallpaperPreset) = "theme-wallpaper-${preset.name}"
+    fun wallpaper(preset: MeshWallpaperPreset?) = "theme-wallpaper-${preset?.name ?: APP_DEFAULT_KEY}"
 }
 
 @Composable
@@ -353,7 +361,7 @@ private fun WallpaperSection(
     SettingsSection(title = stringResource(R.string.settings_theme_wallpapers)) {
         WallpaperGallery(
             selected = preferences.meshWallpaper,
-            onSelect = actions.onWallpaper,
+            onSelect = { preset -> preset?.let(actions.onWallpaper) },
             lowPower = preferences.lowPowerWallpaper,
         )
         SettingsSliderRow(

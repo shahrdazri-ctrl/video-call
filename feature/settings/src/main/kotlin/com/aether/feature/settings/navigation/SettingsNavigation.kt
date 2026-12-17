@@ -4,6 +4,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherNavigator
+import com.aether.feature.settings.appearance.ChatAppearanceRoute
 import com.aether.feature.settings.privacy.PrivacyDashboardRoute
 import com.aether.feature.settings.root.SettingsRootRoute
 import com.aether.feature.settings.security.SecurityCenterRoute
@@ -25,5 +26,8 @@ fun NavGraphBuilder.settingsGraph(navigator: AetherNavigator) {
     }
     composable<AetherDestination.ThemeStudio> {
         ThemeStudioRoute(onBack = navigator::back)
+    }
+    composable<AetherDestination.ChatAppearance> {
+        ChatAppearanceRoute(onBack = navigator::back)
     }
 }
