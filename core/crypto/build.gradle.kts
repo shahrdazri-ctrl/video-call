@@ -15,6 +15,8 @@ dependencies {
     ksp(libs.androidx.hilt.compiler)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.lifecycle.process)
+    implementation(variantOf(libs.zstd.jni) { artifactType("aar") })
 
     testImplementation(libs.androidx.work.testing)
+    testImplementation(libs.zstd.jni)
 }
