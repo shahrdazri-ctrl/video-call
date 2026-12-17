@@ -12,6 +12,9 @@
             <meta-data
                 android:name="com.aether.app.debug.LeakDiagnosticsInitializer"
                 android:value="androidx.startup" />
+            <meta-data
+                android:name="com.aether.app.debug.DebugDiagnosticsInitializer"
+                android:value="androidx.startup" />
         </provider>
     </application>
 </manifest>
