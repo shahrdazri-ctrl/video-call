@@ -9,6 +9,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import com.aether.core.designsystem.bubble.BubbleGeometry
+import com.aether.core.designsystem.bubble.LocalAetherBubbleGeometry
 import com.aether.core.designsystem.haptics.AetherHaptics
 import com.aether.core.designsystem.haptics.LocalAetherHaptics
 import com.aether.core.designsystem.haptics.rememberAetherHaptics
@@ -36,6 +38,10 @@ object AetherTheme {
     val haptics: AetherHaptics
         @Composable @ReadOnlyComposable
         get() = LocalAetherHaptics.current
+
+    val bubbleGeometry: BubbleGeometry
+        @Composable @ReadOnlyComposable
+        get() = LocalAetherBubbleGeometry.current
 }
 
 /** Picks the default palette for the system dark/light mode. */
