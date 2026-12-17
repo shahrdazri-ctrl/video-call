@@ -9,6 +9,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import com.aether.core.designsystem.motion.AetherMotionScheme
+import com.aether.core.designsystem.motion.LocalAetherMotion
+import com.aether.core.designsystem.motion.rememberAetherMotionScheme
 
 val LocalAetherColors = staticCompositionLocalOf { AetherColorSchemes.obsidianVelvet }
 val LocalAetherTypography = staticCompositionLocalOf { AetherTypography.forFontScale(1f) }
@@ -22,6 +25,10 @@ object AetherTheme {
     val typography: AetherTypography
         @Composable @ReadOnlyComposable
         get() = LocalAetherTypography.current
+
+    val motion: AetherMotionScheme
+        @Composable @ReadOnlyComposable
+        get() = LocalAetherMotion.current
 }
 
 /** Picks the default palette for the system dark/light mode. */
@@ -46,7 +53,12 @@ fun AetherTheme(
     }
     val fontScale = LocalDensity.current.fontScale
     val typography = remember(fontScale) { AetherTypography.forFontScale(fontScale) }
-    CompositionLocalProvider(LocalAetherColors provides colors, LocalAetherTypography provides typography) {
+    val motion = rememberAetherMotionScheme()
+    CompositionLocalProvider(
+        LocalAetherColors provides colors,
+        LocalAetherTypography provides typography,
+        LocalAetherMotion provides motion,
+    ) {
         MaterialTheme(
             colorScheme = remember(colors) { colors.toMaterialColorScheme() },
             typography = remember(typography) { typography.toMaterialTypography() },
