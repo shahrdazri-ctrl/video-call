@@ -76,4 +76,9 @@
     <string name="media_doc_truncated">Preview shows the first 512 KB</string>
     <string name="media_doc_unreadable">This document can’t be previewed</string>
     <string name="media_doc_unknown_artist">Unknown artist</string>
+    <string name="media_pip_play">Play</string>
+    <string name="media_pip_pause">Pause</string>
+    <string name="media_pip_close">Close video</string>
+    <string name="media_pip_expand">Open full screen</string>
+    <string name="media_pip_system">Picture-in-picture</string>
 </resources>
