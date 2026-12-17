@@ -67,6 +67,9 @@ func New(cfg Config) *Relay {
 	return &Relay{cfg: cfg, ctx: ctx, cancel: cancel}
 }
 
+// SetCallHandler installs the CallSignal handler. Call it before serving sessions.
+func (r *Relay) SetCallHandler(h CallHandler) { r.cfg.Calls = h }
+
 // Close stops scheduled deliveries.
 func (r *Relay) Close() {
 	r.cancel()
@@ -281,8 +284,12 @@ func (s *session) handle(ctx context.Context, cf *wire.ClientFrame) ([]*wire.Ser
 			return []*wire.ServerFrame{errorFrame(wire.ServerError_BAD_FRAME, "call signalling is not enabled", cf.Seq)}, nil
 		}
 		frames, err := r.cfg.Calls(ctx, s.p, b.Call)
+		var coded interface{ ServerErrorCode() wire.ServerError_Code }
+		if errors.As(err, &coded) {
+			return []*wire.ServerFrame{errorFrame(coded.ServerErrorCode(), err.Error(), cf.Seq)}, nil
+		}
 		if err != nil {
-			return []*wire.ServerFrame{errorFrame(wire.ServerError_UNKNOWN_RECIPIENT, err.Error(), cf.Seq)}, nil
+			return nil, err
 		}
 		if len(frames) == 0 {
 			frames = []*wire.ServerFrame{{}}

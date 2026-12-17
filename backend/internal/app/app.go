@@ -5,10 +5,12 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 
 	"github.com/aether/backend/internal/auth"
+	"github.com/aether/backend/internal/calls"
 	"github.com/aether/backend/internal/codec"
 	"github.com/aether/backend/internal/config"
 	"github.com/aether/backend/internal/media"
@@ -30,6 +32,8 @@ type Stores struct {
 	Blobs media.BlobStore
 	// Bus is the realtime fan-out; nil means an in-process bus (single replica).
 	Bus relay.Bus
+	// Redis, when configured, also backs the shared group-call room registry.
+	Redis *redis.Client
 }
 
 // App is a fully wired gateway.
@@ -38,6 +42,7 @@ type App struct {
 	Auth    *auth.Service
 	Relay   *relay.Relay
 	Media   *media.Service
+	Calls   *calls.Service
 	Checks  []server.Check
 	closers []func()
 }
@@ -115,6 +120,7 @@ func openBus(cfg *config.Config, st *Stores, logger *slog.Logger) ([]server.Chec
 	}
 	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, Password: cfg.RedisPassword})
 	st.Bus = relay.NewRedisBus(rdb)
+	st.Redis = rdb
 	ping := func(ctx context.Context) error { return rdb.Ping(ctx).Err() }
 	return []server.Check{{Name: "redis", Ping: ping}}, func() { _ = rdb.Close() }
 }
@@ -166,6 +172,19 @@ func New(cfg *config.Config, st Stores, checks []server.Check, sender auth.OTPSe
 		PublicURL: cfg.PublicURL,
 	}
 	a.Media.Routes(mux, a.Auth.Middleware)
+
+	turn := &calls.TURN{Secret: []byte(cfg.TURNSecret), URIs: cfg.TURNURIs, TTL: cfg.TURNTTL}
+	var rooms calls.RoomRegistry = calls.NewMemoryRooms()
+	if st.Redis != nil {
+		rooms = calls.NewRedisRooms(st.Redis)
+	}
+	a.Calls = &calls.Service{TURN: turn, Broker: &calls.Broker{
+		Rooms: rooms, URL: cfg.LiveKitURL, APIKey: cfg.LiveKitAPIKey, APISecret: cfg.LiveKitAPISecret,
+		TokenTTL: 6 * time.Hour, RoomTTL: 24 * time.Hour,
+	}}
+	a.Calls.Routes(mux, a.Auth.Middleware)
+	signaler := &calls.Signaler{Accounts: st.Accounts, Router: a.Relay, TURN: turn}
+	a.Relay.SetCallHandler(signaler.Handle)
 	a.Handler = mux
 	return a, nil
 }
