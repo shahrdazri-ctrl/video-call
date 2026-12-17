@@ -1,0 +1,6 @@
+* text=auto eol=lf
+PHASE_LEDGER.md merge=union
+*.zdict binary
+*.png binary
+*.ttf binary
+*.jar binary

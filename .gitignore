@@ -1,0 +1,29 @@
+# Gradle / Android
+.gradle/
+build/
+!build-logic/
+build-logic/**/build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+# Signing material is NEVER committed (Phase 194)
+*.jks
+*.keystore
+keystore.properties
+# Backend
+backend/bin/
+backend/.env
+*.test
+coverage.out
+# OS / misc
+.DS_Store
+*.log
+/tools/zdict/samples/out/
