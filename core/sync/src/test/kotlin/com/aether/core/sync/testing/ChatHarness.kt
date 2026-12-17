@@ -12,6 +12,7 @@ import com.aether.core.network.relay.DeviceCredentials
 import com.aether.core.sync.chat.ChatAddressing
 import com.aether.core.sync.chat.ExpirationScheduler
 import com.aether.core.sync.chat.MessageDispatcher
+import com.aether.core.sync.chat.OutgoingGuard
 import com.aether.core.sync.chat.ResolvedChatPrivacy
 import com.aether.core.sync.chat.RoomChatRepository
 import com.aether.core.sync.chat.RoomMessageRepository
@@ -41,7 +42,10 @@ class RecordingTimer : WorkTimer {
 }
 
 /** The real chat data layer (Room + outbox + CRDT + schedulers) on an in-memory database, without a network. */
-class ChatHarness(val clock: FakeClock = FakeClock()) : AutoCloseable {
+class ChatHarness(
+    val clock: FakeClock = FakeClock(),
+    guard: (AetherDatabase) -> OutgoingGuard = { OutgoingGuard.ALLOW_ALL },
+) : AutoCloseable {
     val fx = Fixtures(clock)
     val db: AetherDatabase = inMemoryDatabase(clock)
     val hlc = HybridLogicalClock(clock)
@@ -109,6 +113,7 @@ class ChatHarness(val clock: FakeClock = FakeClock()) : AutoCloseable {
         clock = clock,
         dispatchers = dispatchers,
         accountState = accountState,
+        guard = guard(db),
     )
 
     val chats = RoomChatRepository(

@@ -293,6 +293,20 @@ abstract class MessageDao {
     // region Scheduled & silent sends
 
     @Transaction
+    /**
+     * When the local user last posted (or is scheduled to post) in [chatId], ignoring failed sends: the reference point of
+     * a group's Slow Mode (Phase 111).
+     */
+    @Query(
+        """
+        SELECT MAX(COALESCE(scheduled_at, timestamp)) FROM messages
+        WHERE chat_id = :chatId AND is_outgoing = 1 AND status != :failed AND thread_root_id IS NULL
+        """,
+    )
+    protected abstract suspend fun lastOutgoingAtExcept(chatId: Ulid, failed: MessageStatus): Instant?
+
+    open suspend fun lastOutgoingAt(chatId: Ulid): Instant? = lastOutgoingAtExcept(chatId, MessageStatus.FAILED)
+
     @Query("SELECT * FROM messages WHERE chat_id = :chatId AND scheduled_at IS NOT NULL ORDER BY scheduled_at ASC")
     abstract fun observeScheduled(chatId: Ulid): Flow<List<MessageWithRelations>>
 

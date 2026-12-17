@@ -110,11 +110,12 @@ abstract class GroupDao {
     @Query(
         """
         UPDATE groups SET permissions = :permissions, slow_mode_seconds = :slowModeSeconds, join_approval_required = :approval,
-            updated_at = :at
-        WHERE id = :id
+            updated_at = :at, hlc = :hlc
+        WHERE id = :id AND hlc < :hlc
         """,
     )
-    abstract suspend fun setPolicy(id: Ulid, permissions: Long, slowModeSeconds: Int, approval: Boolean, at: Instant): Int
+    /** Last-writer-wins on the group's HLC: concurrent policy edits by two admins converge on every device. */
+    abstract suspend fun setPolicy(id: Ulid, permissions: Long, slowModeSeconds: Int, approval: Boolean, at: Instant, hlc: Long): Int
 
     @Query("UPDATE groups SET invite_link_token = :token, updated_at = :at WHERE id = :id")
     abstract suspend fun setInviteToken(id: Ulid, token: String?, at: Instant): Int

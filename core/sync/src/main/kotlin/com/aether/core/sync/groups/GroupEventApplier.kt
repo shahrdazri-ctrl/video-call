@@ -82,6 +82,7 @@ class GroupEventApplier(
             GroupEvent.Type.ROLE_CHANGED -> roleChanged(context)
             GroupEvent.Type.METADATA_CHANGED -> metadataChanged(context)
             GroupEvent.Type.DELETED -> deleted(context)
+            GroupEvent.Type.POLICY_CHANGED -> policyChanged(context)
             GroupEvent.Type.SENDER_KEY_ROTATED -> senderRole != GroupRole.UNKNOWN
             else -> handlers.firstOrNull { event.type in it.types }?.apply(context) ?: false
         }
@@ -220,6 +221,13 @@ class GroupEventApplier(
         val version = if (bytes.isEmpty) null else avatars.write(context.groupId, bytes.toByteArray())
         groups.get(context.groupId)?.let { groups.upsert(it.copy(avatarRemoteId = version, updatedAt = context.at)) }
         return true
+    }
+
+    private suspend fun policyChanged(context: GroupEventContext): Boolean {
+        if (!GroupPermissionEngine.canEditPolicy(context.senderRole)) return false
+        val event = context.event
+        val slowMode = SlowMode.fromSeconds(event.slowModeS)
+        return groups.setPolicy(context.groupId, event.permissions, slowMode.seconds, event.joinApproval, context.at, context.stamp) > 0
     }
 
     private suspend fun deleted(context: GroupEventContext): Boolean {

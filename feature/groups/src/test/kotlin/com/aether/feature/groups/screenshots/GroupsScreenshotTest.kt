@@ -13,11 +13,13 @@ import com.aether.feature.groups.create.CreateGroupStep
 import com.aether.feature.groups.create.CreateGroupUiState
 import com.aether.feature.groups.info.GroupInfoScreen
 import com.aether.feature.groups.info.GroupInfoUiState
+import com.aether.feature.groups.permissions.GroupPermissionsScreen
 import com.aether.feature.groups.testing.GroupSamples
 import com.aether.feature.groups.testing.GroupsUnderTest
 import com.aether.feature.groups.testing.GroupsVariant
 import com.aether.feature.groups.testing.RecordingCreateActions
 import com.aether.feature.groups.testing.RecordingInfoActions
+import com.aether.feature.groups.testing.RecordingPermissionsActions
 import com.aether.feature.groups.testing.recordingNavigation
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.collections.immutable.toPersistentList
@@ -34,6 +36,7 @@ enum class GroupsScenario {
     CreateMembers,
     CreateDetails,
     GroupInfoOwner,
+    PermissionsAdmin,
 }
 
 /**
@@ -96,5 +99,11 @@ private fun Scenario(scenario: GroupsScenario) {
                 onPickIcon = {},
             )
         }
+        GroupsScenario.PermissionsAdmin -> GroupPermissionsScreen(
+            state = GroupSamples.permissions(),
+            actions = RecordingPermissionsActions(),
+            onBack = {},
+            snackbar = remember { SnackbarHostState() },
+        )
     }
 }

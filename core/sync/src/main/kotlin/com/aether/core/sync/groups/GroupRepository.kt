@@ -8,6 +8,7 @@ import com.aether.core.common.id.Ulid
 import com.aether.core.common.id.UlidGenerator
 import com.aether.core.common.log.SafeLogger
 import com.aether.core.common.time.Clock
+import com.aether.core.common.wipe
 import com.aether.core.database.DatabaseTransactionRunner
 import com.aether.core.database.dao.ChatDao
 import com.aether.core.database.dao.GroupDao
@@ -58,6 +59,7 @@ class GroupRepository(
     private val clock: Clock,
     private val self: SelfUserId,
     private val scope: CoroutineScope,
+    private val adminLog: GroupAdminLog,
 ) {
     private fun now(): Instant = Instant.ofEpochMilli(clock.nowMillis())
 
@@ -171,6 +173,8 @@ class GroupRepository(
             }
         }
         if (others.isNotEmpty()) background("distribute") { distributor.refresh(id, others) }
+        adminLog.ensureKey(id).wipe()
+        logAdminAction(id, AdminAction.GROUP_CREATED, others)
         return id
     }
 
@@ -188,6 +192,7 @@ class GroupRepository(
             val icon = avatars.read(groupId, group.avatarRemoteId) ?: ByteArray(0)
             events.broadcast(groupId, recipients(groupId), metadataEvent(group, selfId, normalized, desc, icon, at))
         }
+        logAdminAction(groupId, AdminAction.INFO_CHANGED, detail = "info")
     }
 
     /** Sets (or with `null` clears) the group icon. */
@@ -204,7 +209,44 @@ class GroupRepository(
                 metadataEvent(group, selfId, group.name, group.description, jpeg ?: ByteArray(0), at),
             )
         }
+        logAdminAction(groupId, AdminAction.INFO_CHANGED, detail = "icon")
     }
+
+    /**
+     * Changes the permission toggles, Slow Mode and join approval (admins only). Toggle bits this client does not know
+     * (set by a newer client) are preserved.
+     */
+    suspend fun setPolicy(groupId: Ulid, toggles: Long, slowMode: SlowMode, joinApproval: Boolean) {
+        val selfId = self()
+        val at = now()
+        val changed = transaction {
+            val (group, role) = requireActive(groupId, selfId)
+            if (!GroupPermissionEngine.canEditPolicy(role)) throw GroupException.PermissionDenied("edit policy")
+            val permissions = (group.permissions and GroupPolicyFlags.TOGGLE_MASK.inv()) or (toggles and GroupPolicyFlags.TOGGLE_MASK)
+            val unchanged = permissions == group.permissions && slowMode.seconds == group.slowModeSeconds
+            if (unchanged && joinApproval == group.joinApprovalRequired) return@transaction false
+            val stamp = hlc.now()
+            groups.setPolicy(groupId, permissions, slowMode.seconds, joinApproval, at, stamp)
+            events.broadcast(
+                groupId,
+                recipients(groupId),
+                groupEvent {
+                    this.groupId = groupId.toByteString()
+                    type = GroupEvent.Type.POLICY_CHANGED
+                    Ulid.parseOrNull(selfId)?.let { actor = it.toByteString() }
+                    this.permissions = permissions
+                    slowModeS = slowMode.seconds
+                    this.joinApproval = joinApproval
+                    ts = at.toEpochMilli()
+                },
+            )
+            true
+        }
+        if (changed) logAdminAction(groupId, AdminAction.POLICY_CHANGED, detail = policySummary(toggles, slowMode, joinApproval))
+    }
+
+    /** Admin Action Log of [groupId], newest first (empty unless the local user is an admin holding the log key). */
+    fun observeAdminLog(groupId: Ulid): Flow<List<AdminLogEntry>> = adminLog.observe(groupId)
 
     // endregion
     // region Membership
@@ -234,7 +276,10 @@ class GroupRepository(
             announceNewMembers(groupId, selfId, candidates, GroupEvent.Type.MEMBERS_ADDED, at)
             newEpoch
         }
-        if (added.isNotEmpty()) background("distribute") { distributor.refresh(groupId, recipients(groupId)) }
+        if (added.isNotEmpty()) {
+            background("distribute") { distributor.refresh(groupId, recipients(groupId)) }
+            logAdminAction(groupId, AdminAction.MEMBERS_ADDED, added)
+        }
         return added
     }
 
@@ -281,6 +326,7 @@ class GroupRepository(
             distributor.forgetSenders(groupId, listOf(userId))
             distributor.refresh(groupId, remaining)
         }
+        logAdminAction(groupId, AdminAction.MEMBER_REMOVED, listOf(userId))
     }
 
     /** Leaves the group; an owner first hands ownership to the most senior remaining member. */
@@ -296,6 +342,7 @@ class GroupRepository(
                     val stamp = hlc.now()
                     groups.setRole(groupId, successor.userId, GroupRole.OWNER, stamp)
                     events.send(groupId, others.map { it.userId }, roleEvent(groupId, selfId, successor.userId, GroupRole.OWNER, at))
+                    handOverAdminLogKey(groupId, selfId, successor.userId, at)
                 }
             }
             val me = requireNotNull(groups.member(groupId, selfId))
@@ -322,7 +369,9 @@ class GroupRepository(
             groups.setRole(groupId, userId, role, hlc.now())
             if (role == GroupRole.OWNER) groups.setRole(groupId, selfId, GroupRole.ADMIN, hlc.now())
             events.broadcast(groupId, recipients(groupId), roleEvent(groupId, selfId, userId, role, at))
+            if (GroupPermissionEngine.isAdmin(role)) handOverAdminLogKey(groupId, selfId, userId, at)
         }
+        logAdminAction(groupId, AdminAction.ROLE_CHANGED, listOf(userId), role.name)
     }
 
     // endregion
@@ -373,6 +422,54 @@ class GroupRepository(
             ts = at.toEpochMilli()
         }
 
+    /** Gives a newly promoted admin the Admin Action Log key (pairwise only). Call inside a transaction. */
+    private suspend fun handOverAdminLogKey(groupId: Ulid, actor: String, userId: String, at: Instant) {
+        val key = adminLog.exportKey(groupId) ?: return
+        try {
+            events.send(
+                groupId,
+                listOf(userId),
+                groupEvent {
+                    this.groupId = groupId.toByteString()
+                    type = GroupEvent.Type.ADMIN_LOG
+                    Ulid.parseOrNull(actor)?.let { this.actor = it.toByteString() }
+                    adminLogKey = ByteString.copyFrom(key)
+                    ts = at.toEpochMilli()
+                },
+            )
+        } finally {
+            key.wipe()
+        }
+    }
+
+    /**
+     * Appends an entry to the encrypted Admin Action Log and shares it (pairwise) with the other admins. Only admins
+     * hold the log key; for anyone else this is a no-op. Never fails the action it records.
+     */
+    private suspend fun logAdminAction(groupId: Ulid, action: AdminAction, targets: List<String> = emptyList(), detail: String? = null) {
+        runCatching {
+            val selfId = self()
+            val sealed = adminLog.record(groupId, selfId, action, targets, detail) ?: return
+            val admins = groups.activeMembers(groupId)
+                .filter { it.userId != selfId && GroupPermissionEngine.isAdmin(it.role) }
+                .map { it.userId }
+            if (admins.isEmpty()) return
+            transaction {
+                events.send(
+                    groupId,
+                    admins,
+                    groupEvent {
+                        this.groupId = groupId.toByteString()
+                        type = GroupEvent.Type.ADMIN_LOG
+                        Ulid.parseOrNull(selfId)?.let { actor = it.toByteString() }
+                        adminLog = ByteString.copyFrom(sealed)
+                        ts = clock.nowMillis()
+                    },
+                )
+            }
+        }.onFailure { SafeLogger.w(TAG, it) { "admin log append failed" } }
+    }
+
     private fun background(what: String, block: suspend () -> Any) {
         scope.launch {
             runCatching { block() }.onFailure { SafeLogger.w(TAG, it) { "group background $what failed" } }
@@ -397,6 +494,10 @@ class GroupRepository(
         const val PAGE_SIZE = 60
         const val MAX_IN_MEMORY = 360
         const val PREVIEW_MEMBERS = 4
+
+        /** Compact, content-free summary of a policy for the log: `<toggle mask hex>/<slow mode s>/<approval 0|1>`. */
+        fun policySummary(toggles: Long, slowMode: SlowMode, joinApproval: Boolean): String =
+            "${(toggles and GroupPolicyFlags.TOGGLE_MASK).toString(16)}/${slowMode.seconds}/${if (joinApproval) 1 else 0}"
 
         /** Minimal profile row for a user first seen through a group (display name until contact sync). */
         fun placeholderUser(id: String, displayName: String?, at: Instant) =

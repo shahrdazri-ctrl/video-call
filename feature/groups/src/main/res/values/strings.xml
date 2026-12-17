@@ -66,4 +66,41 @@
     <string name="groups_leave">Leave group</string>
     <string name="groups_leave_title">Leave \"%1$s\"?</string>
     <string name="groups_leave_body">You\'ll stop receiving messages. New messages are encrypted with fresh keys you won\'t have.</string>
+
+    <!-- Phase 111: permissions, slow mode, admin log -->
+    <string name="groups_permissions_title">Permissions</string>
+    <string name="groups_permissions_members_can">Members can</string>
+    <string name="groups_permissions_read_only">Only admins can change these settings.</string>
+    <string name="groups_perm_send_messages">Send messages</string>
+    <string name="groups_perm_send_media">Send photos, videos &amp; files</string>
+    <string name="groups_perm_create_polls">Create polls</string>
+    <string name="groups_perm_edit_info">Edit group name, icon &amp; description</string>
+    <string name="groups_perm_add_members">Add members</string>
+    <string name="groups_perm_approve_requests">Approve join requests</string>
+    <string name="groups_slow_mode">Slow mode</string>
+    <string name="groups_slow_mode_hint">Members can send one message per interval. Admins are exempt.</string>
+    <string name="groups_slow_mode_off">Off</string>
+    <string name="groups_slow_mode_10s">10s</string>
+    <string name="groups_slow_mode_30s">30s</string>
+    <string name="groups_slow_mode_1m">1m</string>
+    <string name="groups_slow_mode_5m">5m</string>
+    <string name="groups_joining">Joining</string>
+    <string name="groups_join_approval">Approve new members</string>
+    <string name="groups_join_approval_hint">People joining by link wait until an admin approves them.</string>
+    <string name="groups_admin_log">Admin log</string>
+    <string name="groups_admin_log_hint">End-to-end encrypted. Only admins can read it.</string>
+    <string name="groups_admin_log_empty">No admin actions yet</string>
+    <string name="groups_log_you">You</string>
+    <string name="groups_log_former_member">A former member</string>
+    <string name="groups_log_you_object">you</string>
+    <string name="groups_log_former_member_object">a former member</string>
+    <string name="groups_log_created">%1$s created the group</string>
+    <string name="groups_log_added">%1$s added %2$s</string>
+    <string name="groups_log_removed">%1$s removed %2$s</string>
+    <string name="groups_log_role">%1$s changed the role of %2$s</string>
+    <string name="groups_log_info">%1$s edited the group info</string>
+    <string name="groups_log_policy">%1$s changed the group permissions</string>
+    <string name="groups_log_approved">%1$s approved %2$s</string>
+    <string name="groups_log_invite">%1$s reset the invite link</string>
+    <string name="groups_log_other">%1$s changed a group setting</string>
 </resources>

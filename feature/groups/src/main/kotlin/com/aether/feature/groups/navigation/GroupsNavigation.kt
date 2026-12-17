@@ -8,6 +8,7 @@ import com.aether.core.common.navigation.AetherNavigator
 import com.aether.feature.groups.create.CreateGroupRoute
 import com.aether.feature.groups.info.GroupInfoNavigation
 import com.aether.feature.groups.info.GroupInfoRoute
+import com.aether.feature.groups.permissions.GroupPermissionsRoute
 
 /**
  * Registers every `:feature:groups` destination. `:app` calls this inside its `NavHost`; navigation out of the
@@ -23,6 +24,7 @@ fun NavGraphBuilder.groupsGraph(navigator: AetherNavigator) {
     composable<AetherDestination.GroupInfo> { entry ->
         GroupInfoRoute(navigation = groupInfoNavigation(navigator, entry.toRoute<AetherDestination.GroupInfo>().groupId))
     }
+    composable<AetherDestination.GroupPermissions> { GroupPermissionsRoute(onBack = navigator::back) }
 }
 
 private fun groupInfoNavigation(navigator: AetherNavigator, groupId: String) = GroupInfoNavigation(

@@ -1,11 +1,14 @@
 package com.aether.feature.groups.testing
 
 import com.aether.core.database.model.GroupRole
+import com.aether.core.sync.groups.GroupAction
+import com.aether.core.sync.groups.SlowMode
 import com.aether.feature.groups.create.ContactUi
 import com.aether.feature.groups.create.CreateGroupActions
 import com.aether.feature.groups.info.GroupInfoActions
 import com.aether.feature.groups.info.GroupInfoNavigation
 import com.aether.feature.groups.info.MemberUi
+import com.aether.feature.groups.permissions.GroupPermissionsActions
 
 /** Records every call as a readable string ("toggle:<id>") so tests can assert interaction order. */
 open class Recorder {
@@ -62,3 +65,19 @@ fun recordingNavigation(log: MutableList<String>) = GroupInfoNavigation(
     onInvite = { log += "invite" },
     onCommunity = { log += "community:$it" },
 )
+
+class RecordingPermissionsActions : GroupPermissionsActions {
+    val calls = mutableListOf<String>()
+
+    override fun onToggle(action: GroupAction, enabled: Boolean) {
+        calls += "toggle:${action.name}:$enabled"
+    }
+
+    override fun onSlowMode(mode: SlowMode) {
+        calls += "slow:${mode.name}"
+    }
+
+    override fun onJoinApproval(enabled: Boolean) {
+        calls += "approval:$enabled"
+    }
+}

@@ -10,11 +10,20 @@ import com.aether.core.designsystem.theme.AetherPalette
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.core.designsystem.theme.LocalAetherWallpaper
 import com.aether.core.designsystem.theme.prefs.WallpaperSettings
+import com.aether.core.sync.groups.AdminAction
+import com.aether.core.sync.groups.GroupAction
+import com.aether.core.sync.groups.GroupPolicyFlags
+import com.aether.core.sync.groups.SlowMode
 import com.aether.feature.groups.common.GroupAvatarUi
 import com.aether.feature.groups.create.ContactUi
 import com.aether.feature.groups.info.GroupHeaderUi
 import com.aether.feature.groups.info.MemberUi
+import com.aether.feature.groups.permissions.AdminLogRowUi
+import com.aether.feature.groups.permissions.GroupPermissionsUiState
+import com.aether.feature.groups.permissions.LogPersonUi
+import com.aether.feature.groups.permissions.PermissionToggleUi
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 
 /** Theme × direction variants used by every `:feature:groups` golden. */
 enum class GroupsVariant(val palette: AetherPalette, val rtl: Boolean) {
@@ -50,6 +59,47 @@ object GroupSamples {
         MemberUi(userId(1), names[1], "bjorn", null, GroupRole.MODERATOR, isSelf = false),
         MemberUi(userId(2), names[2], null, null, GroupRole.MEMBER, isSelf = false),
         MemberUi(userId(3), names[3], "dalia", null, GroupRole.MEMBER, isSelf = false),
+    )
+
+    fun permissions(canEdit: Boolean = true) = GroupPermissionsUiState(
+        loading = false,
+        groupName = "Lisbon trip",
+        canEdit = canEdit,
+        toggles = GroupPolicyFlags.TOGGLES.map {
+            PermissionToggleUi(it, it == GroupAction.SEND_MESSAGES || it == GroupAction.CREATE_POLLS)
+        }.toImmutableList(),
+        slowMode = SlowMode.THIRTY_SECONDS,
+        joinApproval = true,
+        log = if (canEdit) {
+            persistentListOf(
+                AdminLogRowUi(
+                    "3",
+                    LogPersonUi(names[0]),
+                    AdminAction.MEMBER_REMOVED,
+                    persistentListOf(LogPersonUi(null)),
+                    null,
+                    "12/17/26, 9:41 AM",
+                ),
+                AdminLogRowUi(
+                    "2",
+                    LogPersonUi(null, isSelf = true),
+                    AdminAction.POLICY_CHANGED,
+                    persistentListOf(),
+                    null,
+                    "12/17/26, 9:12 AM",
+                ),
+                AdminLogRowUi(
+                    "1",
+                    LogPersonUi(null, isSelf = true),
+                    AdminAction.ROLE_CHANGED,
+                    persistentListOf(LogPersonUi(names[0])),
+                    "ADMIN",
+                    "12/16/26, 6:03 PM",
+                ),
+            )
+        } else {
+            persistentListOf()
+        },
     )
 
     fun header(role: GroupRole = GroupRole.OWNER, pending: Int = 0) = GroupHeaderUi(

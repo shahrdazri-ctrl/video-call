@@ -13,18 +13,25 @@ import com.aether.core.database.dao.CommunityDao
 import com.aether.core.database.dao.DbMetaDao
 import com.aether.core.database.dao.DeviceDao
 import com.aether.core.database.dao.GroupDao
+import com.aether.core.database.dao.MessageDao
 import com.aether.core.database.dao.UserDao
 import com.aether.core.network.relay.DeviceCredentials
+import com.aether.core.sync.chat.OutgoingGuard
 import com.aether.core.sync.crdt.HybridLogicalClock
 import com.aether.core.sync.fanout.GroupCryptoSession
 import com.aether.core.sync.fanout.LocalDeviceAddress
 import com.aether.core.sync.fanout.SenderKeyDistributor
 import com.aether.core.sync.fanout.SenderKeyPolicy
 import com.aether.core.sync.fanout.SenderKeyShareLedger
+import com.aether.core.sync.groups.AdminLogEventHandler
+import com.aether.core.sync.groups.ContentInterceptor
+import com.aether.core.sync.groups.GroupAdminLog
 import com.aether.core.sync.groups.GroupAvatarStore
 import com.aether.core.sync.groups.GroupEventApplier
 import com.aether.core.sync.groups.GroupEventHandler
 import com.aether.core.sync.groups.GroupEventSender
+import com.aether.core.sync.groups.GroupPostingInterceptor
+import com.aether.core.sync.groups.GroupPostingPolicy
 import com.aether.core.sync.groups.GroupRepository
 import com.aether.core.sync.groups.GroupSenderKeyPolicy
 import com.aether.core.sync.groups.SelfUserId
@@ -35,6 +42,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import dagger.multibindings.IntoSet
 import dagger.multibindings.Multibinds
 import java.io.File
 import javax.inject.Qualifier
@@ -59,6 +67,9 @@ annotation class GroupsScope
 abstract class GroupsDataModule {
     @Multibinds
     abstract fun groupEventHandlers(): Set<GroupEventHandler>
+
+    @Multibinds
+    abstract fun contentInterceptors(): Set<ContentInterceptor>
 
     companion object {
         @Provides
@@ -96,6 +107,29 @@ abstract class GroupsDataModule {
             SenderKeyDistributor(crypto, sessions, devices, SenderKeyShareLedger(meta, clock), policy, transport, ulids)
 
         @Provides
+        @Singleton
+        fun provideGroupAdminLog(
+            @ApplicationContext context: Context,
+            meta: DbMetaDao,
+            ulids: UlidGenerator,
+            clock: Clock,
+            dispatchers: AetherDispatchers,
+        ): GroupAdminLog = GroupAdminLog(File(context.filesDir, "group_admin_logs"), meta, ulids, clock, dispatchers)
+
+        @Provides
+        @IntoSet
+        fun provideAdminLogEventHandler(log: GroupAdminLog): GroupEventHandler = AdminLogEventHandler(log)
+
+        /** Group permissions and Slow Mode for `MessageRepository.send` (Phase 111). */
+        @Provides
+        fun provideOutgoingGuard(groups: GroupDao, messages: MessageDao, self: SelfUserId): OutgoingGuard =
+            GroupPostingPolicy(groups, messages, self)
+
+        @Provides
+        @IntoSet
+        fun provideGroupPostingInterceptor(groups: GroupDao): ContentInterceptor = GroupPostingInterceptor(groups)
+
+        @Provides
         fun provideGroupEventSender(outbox: OutboxProcessor): GroupEventSender = GroupEventSender(outbox)
 
         @Provides
@@ -119,6 +153,7 @@ abstract class GroupsDataModule {
             clock: Clock,
             self: SelfUserId,
             @GroupsScope scope: CoroutineScope,
+            adminLog: GroupAdminLog,
         ): GroupRepository = GroupRepository(
             transaction,
             groups,
@@ -132,6 +167,7 @@ abstract class GroupsDataModule {
             clock,
             self,
             scope,
+            adminLog,
         )
 
         @Provides

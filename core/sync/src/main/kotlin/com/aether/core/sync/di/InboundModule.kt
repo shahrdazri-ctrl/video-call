@@ -34,6 +34,7 @@ import com.aether.core.sync.engine.ServerAckSink
 import com.aether.core.sync.engine.SyncEngine
 import com.aether.core.sync.fanout.SenderKeyDistributor
 import com.aether.core.sync.fanout.SenderKeyEnvelopeOpener
+import com.aether.core.sync.groups.ContentInterceptor
 import com.aether.core.sync.groups.GroupEventApplier
 import com.aether.core.sync.groups.PowerFeaturesInboundApplier
 import com.aether.core.sync.inbound.ContentApplier
@@ -120,9 +121,11 @@ object InboundModule {
         selfSync: SelfSyncApplier,
         addressing: ChatAddressing,
         groupEvents: GroupEventApplier,
+        interceptors: Set<@JvmSuppressWildcards ContentInterceptor>,
     ): InboundApplier = PowerFeaturesInboundApplier(
         ContentApplier(chats, users, messages, operations, callKeys, polls, selfSync) { addressing.selfUserId() },
         groupEvents,
+        interceptors.sortedBy { it.javaClass.name },
     )
 
     @Provides

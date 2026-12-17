@@ -210,6 +210,8 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
     val avatars = GroupAvatarStore(avatarDir, dispatchers)
     val self = SelfUserId { userId }
     val events = GroupEventSender(outbox)
+    val adminLogDir: File = Files.createTempDirectory("adminlog").toFile()
+    val adminLog = GroupAdminLog(adminLogDir, db.dbMetaDao(), ulids, clock, dispatchers)
     val groups = GroupRepository(
         tx,
         db.groupDao(),
@@ -223,6 +225,7 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
         clock,
         self,
         scope,
+        adminLog,
     )
     var extraHandlers: Set<GroupEventHandler> = emptySet()
     val applier by lazy {
@@ -236,11 +239,15 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
             hlc,
             self,
             scope,
-            extraHandlers,
+            extraHandlers + AdminLogEventHandler(adminLog),
         )
     }
     val inbound by lazy {
-        PowerFeaturesInboundApplier(ContentApplier(db.chatDao(), db.userDao(), db.messageDao()), applier)
+        PowerFeaturesInboundApplier(
+            ContentApplier(db.chatDao(), db.userDao(), db.messageDao()),
+            applier,
+            listOf(GroupPostingInterceptor(db.groupDao())),
+        )
     }
 
     /** Opening outcomes in arrival order (reason codes for failures), for assertions. */

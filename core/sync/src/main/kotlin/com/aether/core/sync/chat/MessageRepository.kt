@@ -133,6 +133,8 @@ class RoomMessageRepository @Inject constructor(
     private val clock: Clock,
     private val dispatchers: AetherDispatchers,
     private val accountState: AccountStateSync,
+    /** Group permissions and Slow Mode (Phase 111); bound by the groups data module. */
+    private val guard: OutgoingGuard = OutgoingGuard.ALLOW_ALL,
 ) : MessageRepository {
     private val pagingConfig = PagingConfig(
         pageSize = PAGE_SIZE,
@@ -179,14 +181,21 @@ class RoomMessageRepository @Inject constructor(
         val id = hlc.nextOperationId()
         val at = now()
         val self = addressing.selfUserId()
-        val scheduleAt = options.scheduleAt?.takeIf { it.isAfter(at) }
+        val verdict = guard.check(chatId, content, at)
+        val throttledUntil = (verdict as? OutgoingGuard.Verdict.Delayed)?.notBefore
+        val scheduleAt = listOfNotNull(options.scheduleAt, throttledUntil).maxOrNull()?.takeIf { it.isAfter(at) }
+        val denied = verdict is OutgoingGuard.Verdict.Denied
         val base = MessageEntity(
             id = id,
             chatId = chatId,
             senderUserId = self,
             isOutgoing = true,
             type = MessageType.TEXT,
-            status = if (scheduleAt != null) MessageStatus.SCHEDULED else MessageStatus.QUEUED,
+            status = when {
+                denied -> MessageStatus.FAILED
+                scheduleAt != null -> MessageStatus.SCHEDULED
+                else -> MessageStatus.QUEUED
+            },
             timestamp = at,
             replyToMessageId = options.replyToMessageId,
             threadRootId = options.threadRootId,
@@ -199,7 +208,7 @@ class RoomMessageRepository @Inject constructor(
         val draft = compose(base, content, self, at)
         val replyTo = options.replyToMessageId?.let { messages.get(it) }
         val needsUpload = draft.bundle.attachments.filter { it.remoteId == null }
-        val immediate = scheduleAt == null && needsUpload.isEmpty()
+        val immediate = !denied && scheduleAt == null && needsUpload.isEmpty()
         val entry = if (immediate) dispatcher.entryFor(draft.bundle, replyTo, draft.poll) else null
         transaction {
             if (entry != null) messages.insertOutgoing(draft.bundle, entry) else messages.insertBundle(draft.bundle)
@@ -209,6 +218,7 @@ class RoomMessageRepository @Inject constructor(
             if (draft.checklist.isNotEmpty()) checklists.merge(draft.checklist)
         }
         if (entry != null) outbox.wake()
+        if (denied) return@withContext SendResult(id, emptyList())
         if (draft.checklist.isNotEmpty()) queueChecklistItems(chatId, id, draft.checklist)
         if (scheduleAt != null) scheduled.rearm()
         SendResult(id, needsUpload.map { it.id })
