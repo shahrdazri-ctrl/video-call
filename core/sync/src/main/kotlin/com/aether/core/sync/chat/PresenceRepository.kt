@@ -151,6 +151,13 @@ class PresenceRepository(
     }
 
     /**
+     * Every scope's non-idle activity (scope key → user id → activity), for the chat list's live second lines. Scope
+     * keys follow the same convention as [observe]: the peer id for 1:1 chats, the group id for groups.
+     */
+    fun observeActivities(): Flow<Map<String, Map<String, ChatActivity>>> =
+        activity.map { all -> all.mapValues { (_, users) -> users.mapValues { it.value.activity } } }.distinctUntilChanged()
+
+    /**
      * Presence of a chat: for 1:1 pass the peer id as [scopeKey] and [peerUserId]; for groups the group id and null.
      */
     fun observe(scopeKey: String, peerUserId: String?): Flow<ChatPresence> = combine(

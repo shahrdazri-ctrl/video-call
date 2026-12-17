@@ -1,0 +1,145 @@
+package com.aether.feature.home.data
+
+import android.content.Context
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.core.app.ApplicationProvider
+import com.aether.core.common.dispatchers.SingleAetherDispatchers
+import com.aether.core.common.id.Ulid
+import com.aether.core.common.time.FakeClock
+import com.aether.core.database.AetherDatabase
+import com.aether.core.database.AetherDatabaseBuilder
+import com.aether.core.database.entity.ChatEntity
+import com.aether.core.database.entity.DraftEntity
+import com.aether.core.database.entity.MessageEntity
+import com.aether.core.database.entity.StoryEntity
+import com.aether.core.database.entity.UserEntity
+import com.aether.core.database.model.ChatType
+import com.aether.core.database.model.MessageStatus
+import com.aether.core.database.model.MessageType
+import com.aether.core.database.model.StoryAudience
+import com.aether.core.database.model.StoryMediaType
+import com.aether.core.designsystem.avatar.StoryRingState
+import com.aether.core.sync.chat.ChatActivity
+import com.aether.feature.home.model.ActivityKind
+import com.aether.feature.home.model.ChatPreview
+import java.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class RoomHomeRepositoryTest {
+    private val clock = FakeClock(Instant.parse("2026-12-17T15:00:00Z").toEpochMilli())
+    private val db: AetherDatabase = AetherDatabaseBuilder.build(
+        ApplicationProvider.getApplicationContext<Context>(),
+        FrameworkSQLiteOpenHelperFactory(),
+        name = null,
+        clock = clock,
+    ) { allowMainThreadQueries() }
+    private val live = MutableStateFlow<Map<String, Map<String, ChatActivity>>>(emptyMap())
+    private val repository = RoomHomeRepository(
+        db.chatDao(),
+        db.storyDao(),
+        db.userDao(),
+        { live },
+        clock,
+        SingleAetherDispatchers(Dispatchers.Unconfined),
+    )
+    private val now = Instant.ofEpochMilli(clock.nowMillis())
+    private val adaChat = Ulid.parse("01HZY3J5X0T3V9G6M2Q8R4C7KD")
+    private val graceChat = Ulid.parse("01HZY3J5X0T3V9G6M2Q8R4C7KE")
+
+    @After
+    fun tearDown() = db.close()
+
+    private fun user(id: String, name: String, self: Boolean = false) =
+        UserEntity(id = id, displayName = name, isSelf = self, isContact = !self, createdAt = now, updatedAt = now)
+
+    private suspend fun seed() {
+        db.userDao().upsertAll(listOf(user("me", "Me", self = true), user("ada", "Ada"), user("grace", "Grace")))
+        db.chatDao().insert(ChatEntity(id = adaChat, type = ChatType.DIRECT, peerUserId = "ada", createdAt = now, updatedAt = now))
+        db.chatDao().insert(
+            ChatEntity(
+                id = graceChat,
+                type = ChatType.DIRECT,
+                peerUserId = "grace",
+                pinnedAt = now,
+                unreadCount = 4,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+        val message = MessageEntity(
+            id = Ulid.parse("01HZY3J5X0T3V9G6M2Q8R4C7KF"),
+            chatId = adaChat,
+            senderUserId = "ada",
+            isOutgoing = false,
+            type = MessageType.TEXT,
+            body = "Tea at five?",
+            status = MessageStatus.RECEIVED,
+            timestamp = now,
+        )
+        db.messageDao().insert(message)
+        db.messageDao().updateChatSummary(adaChat, message.id, now)
+        db.draftDao().upsert(DraftEntity(chatId = graceChat, text = "On my way", updatedAt = now))
+        db.storyDao().upsert(
+            StoryEntity(
+                id = Ulid.parse("01HZY3J5X0T3V9G6M2Q8R4C7KG"),
+                authorUserId = "ada",
+                isOutgoing = false,
+                mediaType = StoryMediaType.IMAGE,
+                body = "hi",
+                audience = StoryAudience.ALL_CONTACTS,
+                createdAt = now,
+                expiresAt = now.plusSeconds(3_600),
+            ),
+        )
+    }
+
+    @Test
+    fun homeReflectsTheDatabaseAndLiveActivity() = runBlocking {
+        seed()
+        live.value = mapOf("ada" to mapOf("ada" to ChatActivity.TYPING))
+        val home = repository.observeHome().first()
+
+        assertEquals(listOf(graceChat.toString(), adaChat.toString()), home.rows.map { it.id })
+        val grace = home.rows.first()
+        assertTrue(grace.pinned)
+        assertEquals("On my way", grace.draft)
+        assertEquals(4, home.totalUnread)
+
+        val ada = home.rows.last()
+        assertEquals("Ada", ada.title)
+        assertEquals(ChatPreview.Message(com.aether.feature.home.model.PreviewKind.Text, "Tea at five?", false, null), ada.preview)
+        assertEquals(ActivityKind.Typing, ada.activity?.kind)
+
+        assertEquals(listOf("ada"), home.stories.map { it.authorId })
+        assertEquals(StoryRingState.Unseen, home.stories.single().avatar.story)
+        assertEquals("me", home.self?.id)
+    }
+
+    @Test
+    fun aNewMessageUpdatesTheRow() = runBlocking {
+        seed()
+        val message = MessageEntity(
+            id = Ulid.parse("01HZY3J5X0T3V9G6M2Q8R4C7KH"),
+            chatId = graceChat,
+            senderUserId = "me",
+            isOutgoing = true,
+            type = MessageType.VOICE_NOTE,
+            status = MessageStatus.SENT,
+            timestamp = now.plusSeconds(5),
+        )
+        db.messageDao().insert(message)
+        db.messageDao().updateChatSummary(graceChat, message.id, message.timestamp)
+        val grace = repository.observeHome().first().rows.first { it.id == graceChat.toString() }
+        assertEquals(ChatPreview.Message(com.aether.feature.home.model.PreviewKind.Voice, null, true, null), grace.preview)
+    }
+}

@@ -69,6 +69,19 @@ class PresenceRepositoryTest {
     }
 
     @Test
+    fun allScopesAreObservableForTheChatList(): Unit = runBlocking {
+        val group = "01HZZZZZZZZZZZZZZZZZZZZZZG"
+        presence.onIncoming(update(PresenceUpdate.State.TYPING))
+        presence.onIncoming(update(PresenceUpdate.State.RECORDING_VOICE, chat = group))
+        assertEquals(
+            mapOf(peer to mapOf(peer to ChatActivity.TYPING), group to mapOf(peer to ChatActivity.RECORDING_VOICE)),
+            presence.observeActivities().first(),
+        )
+        presence.onIncoming(update(PresenceUpdate.State.PAUSED))
+        assertEquals(setOf(group), presence.observeActivities().first().keys)
+    }
+
+    @Test
     fun goingOfflineRecordsLastSeen(): Unit = runBlocking {
         h.fx.seedChat(h.db)
         val at = h.clock.nowMillis() - 60_000

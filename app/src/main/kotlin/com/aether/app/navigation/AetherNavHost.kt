@@ -10,6 +10,7 @@ import com.aether.core.common.navigation.AetherDestination
 import com.aether.feature.auth.navigation.authGraph
 import com.aether.feature.calls.navigation.callsGraph
 import com.aether.feature.chat.navigation.chatGraph
+import com.aether.feature.home.navigation.homeGraph
 import com.aether.feature.settings.navigation.settingsGraph
 
 /**
@@ -23,6 +24,7 @@ fun AetherNavHost(start: AetherDestination, deepLink: DeepLinkRequest?, modifier
     val navigator = remember(controller) { AppNavigator(controller) }
     NavHost(navController = controller, startDestination = start, modifier = modifier) {
         authGraph(navigator)
+        homeGraph(navigator)
         chatGraph(navigator)
         callsGraph(navigator)
         settingsGraph(navigator)
