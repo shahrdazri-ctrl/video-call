@@ -1,0 +1,92 @@
+package com.aether.core.database.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import com.aether.core.common.id.Ulid
+import com.aether.core.database.entity.OutboxEntity
+import com.aether.core.database.model.OutboxKind
+import com.aether.core.database.model.OutboxState
+import java.time.Instant
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Durable outgoing queue (Phase 068). Entries drain by priority lane, then ULID (FIFO within a lane). Claiming
+ * moves entries to IN_FLIGHT atomically so concurrent workers never send the same entry twice; acknowledged
+ * entries are deleted.
+ */
+@Dao
+abstract class OutboxDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    abstract suspend fun enqueue(entry: OutboxEntity)
+
+    /** Idempotent enqueue: returns `false` if an entry with the same idempotency key already exists. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    protected abstract suspend fun insertIgnoring(entry: OutboxEntity): Long
+
+    open suspend fun enqueueIfAbsent(entry: OutboxEntity): Boolean = insertIgnoring(entry) != -1L
+
+    @Query("SELECT * FROM outbox WHERE id = :id")
+    abstract suspend fun get(id: Ulid): OutboxEntity?
+
+    @Query(
+        """
+        SELECT * FROM outbox WHERE state IN (1, 4) AND next_attempt_at <= :now
+        ORDER BY priority ASC, id ASC LIMIT :limit
+        """,
+    )
+    abstract suspend fun ready(now: Instant, limit: Int): List<OutboxEntity>
+
+    @Query("UPDATE outbox SET state = 2, attempts = attempts + 1, updated_at = :at WHERE id IN (:ids) AND state IN (1, 4)")
+    protected abstract suspend fun markInFlight(ids: List<Ulid>, at: Instant): Int
+
+    /** Atomically takes up to [limit] ready entries and marks them IN_FLIGHT. */
+    @Transaction
+    open suspend fun claim(now: Instant, limit: Int): List<OutboxEntity> {
+        val batch = ready(now, limit)
+        if (batch.isEmpty()) return batch
+        markInFlight(batch.map { it.id }, now)
+        return batch.map { it.copy(state = OutboxState.IN_FLIGHT, attempts = it.attempts + 1, updatedAt = now) }
+    }
+
+    /** Server acknowledged (idempotency key accepted): the entry is done. */
+    @Query("DELETE FROM outbox WHERE id IN (:ids)")
+    abstract suspend fun acknowledge(ids: List<Ulid>): Int
+
+    @Query("UPDATE outbox SET state = 4, next_attempt_at = :nextAttemptAt, last_error_code = :errorCode, updated_at = :at WHERE id = :id")
+    abstract suspend fun scheduleRetry(id: Ulid, nextAttemptAt: Instant, errorCode: String?, at: Instant): Int
+
+    @Query("UPDATE outbox SET state = 5, last_error_code = :errorCode, updated_at = :at WHERE id = :id")
+    abstract suspend fun markPermanentFailure(id: Ulid, errorCode: String, at: Instant): Int
+
+    /** Manual "retry" on a failed bubble. */
+    @Query("UPDATE outbox SET state = 1, next_attempt_at = :at, last_error_code = NULL, updated_at = :at WHERE id = :id AND state = 5")
+    abstract suspend fun retryNow(id: Ulid, at: Instant): Int
+
+    /** On process start / network regained: in-flight entries without an ack are resent (server dedupes). */
+    @Query("UPDATE outbox SET state = 1, updated_at = :at WHERE state = 2")
+    abstract suspend fun resetInFlight(at: Instant): Int
+
+    /** Network regained: retry everything now instead of waiting out the backoff. */
+    @Query("UPDATE outbox SET next_attempt_at = :at WHERE state IN (1, 4) AND next_attempt_at > :at")
+    abstract suspend fun expediteAll(at: Instant): Int
+
+    /** Earliest time something becomes sendable, for scheduling the WorkManager wake-up. */
+    @Query("SELECT MIN(next_attempt_at) FROM outbox WHERE state IN (1, 4)")
+    abstract suspend fun nextAttemptAt(): Instant?
+
+    @Query("SELECT COUNT(*) FROM outbox WHERE state IN (1, 2, 4)")
+    abstract fun observePendingCount(): Flow<Int>
+
+    @Query("SELECT * FROM outbox WHERE chat_id = :chatId ORDER BY id ASC")
+    abstract fun observeForChat(chatId: Ulid): Flow<List<OutboxEntity>>
+
+    /** Cancels queued operations for a message (e.g. a scheduled send deleted from the tray). */
+    @Query("DELETE FROM outbox WHERE target_message_id = :messageId AND kind = :kind AND state != 2")
+    abstract suspend fun cancel(messageId: Ulid, kind: OutboxKind): Int
+
+    @Query("UPDATE outbox SET next_attempt_at = :at, updated_at = :at WHERE target_message_id = :messageId AND kind = :kind")
+    abstract suspend fun reschedule(messageId: Ulid, kind: OutboxKind, at: Instant): Int
+}

@@ -5,8 +5,29 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import com.aether.core.database.converter.CoreConverters
 import com.aether.core.database.converter.EnumConverters
+import com.aether.core.database.dao.AttachmentDao
+import com.aether.core.database.dao.BandwidthDao
+import com.aether.core.database.dao.CallLogDao
+import com.aether.core.database.dao.ChannelDao
+import com.aether.core.database.dao.ChatDao
+import com.aether.core.database.dao.ChecklistDao
+import com.aether.core.database.dao.CommunityDao
 import com.aether.core.database.dao.DbMetaDao
+import com.aether.core.database.dao.DeviceDao
+import com.aether.core.database.dao.DraftDao
+import com.aether.core.database.dao.FolderDao
+import com.aether.core.database.dao.GroupDao
+import com.aether.core.database.dao.MessageDao
 import com.aether.core.database.dao.MessageSearchDao
+import com.aether.core.database.dao.OutboxDao
+import com.aether.core.database.dao.PinDao
+import com.aether.core.database.dao.PollDao
+import com.aether.core.database.dao.ReactionDao
+import com.aether.core.database.dao.ReadReceiptDao
+import com.aether.core.database.dao.StarDao
+import com.aether.core.database.dao.StoryDao
+import com.aether.core.database.dao.SyncStateDao
+import com.aether.core.database.dao.UserDao
 import com.aether.core.database.entity.AttachmentChunkEntity
 import com.aether.core.database.entity.AttachmentEntity
 import com.aether.core.database.entity.BandwidthUsageEntity
@@ -95,6 +116,48 @@ abstract class AetherDatabase : RoomDatabase() {
     abstract fun dbMetaDao(): DbMetaDao
 
     abstract fun messageSearchDao(): MessageSearchDao
+
+    abstract fun messageDao(): MessageDao
+
+    abstract fun userDao(): UserDao
+
+    abstract fun deviceDao(): DeviceDao
+
+    abstract fun chatDao(): ChatDao
+
+    abstract fun reactionDao(): ReactionDao
+
+    abstract fun attachmentDao(): AttachmentDao
+
+    abstract fun outboxDao(): OutboxDao
+
+    abstract fun readReceiptDao(): ReadReceiptDao
+
+    abstract fun groupDao(): GroupDao
+
+    abstract fun communityDao(): CommunityDao
+
+    abstract fun channelDao(): ChannelDao
+
+    abstract fun callLogDao(): CallLogDao
+
+    abstract fun storyDao(): StoryDao
+
+    abstract fun pollDao(): PollDao
+
+    abstract fun checklistDao(): ChecklistDao
+
+    abstract fun syncStateDao(): SyncStateDao
+
+    abstract fun pinDao(): PinDao
+
+    abstract fun starDao(): StarDao
+
+    abstract fun draftDao(): DraftDao
+
+    abstract fun folderDao(): FolderDao
+
+    abstract fun bandwidthDao(): BandwidthDao
 
     companion object {
         const val VERSION = 1
