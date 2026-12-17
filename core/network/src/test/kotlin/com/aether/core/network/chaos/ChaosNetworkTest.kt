@@ -84,7 +84,7 @@ class ChaosNetworkTest {
 
     @Test
     fun `airplane flaps kill live connections and refuse new ones while down`(): Unit = runBlocking {
-        val net = ChaosNetwork(ChaosConfig.UMTS_3G.withFlaps(FlapSchedule(upMillis = 2_000, downMillis = 2_000)).scaled(0.05))
+        val net = ChaosNetwork(ChaosConfig.UMTS_3G.withFlaps(FlapSchedule(upMillis = 2_000, downMillis = 2_000)).scaled(0.75))
         val inner = object : FrameConnector {
             override val kind = TransportKind.LOCAL
 
