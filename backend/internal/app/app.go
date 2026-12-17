@@ -6,8 +6,12 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/redis/go-redis/v9"
+
 	"github.com/aether/backend/internal/auth"
+	"github.com/aether/backend/internal/codec"
 	"github.com/aether/backend/internal/config"
+	"github.com/aether/backend/internal/relay"
 	"github.com/aether/backend/internal/server"
 	"github.com/aether/backend/internal/store"
 	"github.com/aether/backend/internal/store/memory"
@@ -19,12 +23,16 @@ import (
 type Stores struct {
 	Accounts store.AccountStore
 	Keys     store.KeyStore
+	Mailbox  store.MailboxStore
+	// Bus is the realtime fan-out; nil means an in-process bus (single replica).
+	Bus relay.Bus
 }
 
 // App is a fully wired gateway.
 type App struct {
 	Handler http.Handler
 	Auth    *auth.Service
+	Relay   *relay.Relay
 	Checks  []server.Check
 	closers []func()
 }
@@ -41,7 +49,9 @@ func OpenStores(ctx context.Context, cfg *config.Config, logger *slog.Logger) (S
 	if cfg.DatabaseURL == "" {
 		logger.Warn("AETHER_DATABASE_URL not set: using in-memory stores (data is lost on restart)")
 		m := memory.New()
-		return Stores{Accounts: m, Keys: m}, nil, func() {}, nil
+		st := Stores{Accounts: m, Keys: m, Mailbox: m}
+		checks, closeBus := openBus(cfg, &st, logger)
+		return st, checks, closeBus, nil
 	}
 	pool, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -59,12 +69,31 @@ func OpenStores(ctx context.Context, cfg *config.Config, logger *slog.Logger) (S
 	}
 	logger.Info("database migrated", "applied", applied)
 	pg := postgres.New(pool)
-	return Stores{Accounts: pg, Keys: pg}, []server.Check{{Name: "postgres", Ping: pool.Ping}}, pool.Close, nil
+	st := Stores{Accounts: pg, Keys: pg, Mailbox: pg}
+	busChecks, closeBus := openBus(cfg, &st, logger)
+	checks := append([]server.Check{{Name: "postgres", Ping: pool.Ping}}, busChecks...)
+	return st, checks, func() { closeBus(); pool.Close() }, nil
+}
+
+// openBus attaches Redis Streams fan-out when AETHER_REDIS_ADDR is set.
+func openBus(cfg *config.Config, st *Stores, logger *slog.Logger) ([]server.Check, func()) {
+	if cfg.RedisAddr == "" {
+		logger.Warn("AETHER_REDIS_ADDR not set: using the in-process relay bus (single replica only)")
+		return nil, func() {}
+	}
+	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, Password: cfg.RedisPassword})
+	st.Bus = relay.NewRedisBus(rdb)
+	ping := func(ctx context.Context) error { return rdb.Ping(ctx).Err() }
+	return []server.Check{{Name: "redis", Ping: ping}}, func() { _ = rdb.Close() }
 }
 
 // New wires services and routes on top of stores.
-func New(cfg *config.Config, st Stores, checks []server.Check, sender auth.OTPSender) *App {
+func New(cfg *config.Config, st Stores, checks []server.Check, sender auth.OTPSender) (*App, error) {
 	a := &App{Checks: checks}
+	wireCodec, err := codec.New()
+	if err != nil {
+		return nil, err
+	}
 	a.Auth = auth.NewService(auth.Config{
 		Accounts: st.Accounts,
 		Keys:     st.Keys,
@@ -79,8 +108,22 @@ func New(cfg *config.Config, st Stores, checks []server.Check, sender auth.OTPSe
 	mux.Handle("GET /healthz", health)
 	mux.Handle("GET /readyz", health)
 	a.Auth.Routes(mux)
+
+	bus := st.Bus
+	if bus == nil {
+		bus = relay.NewMemoryBus()
+	}
+	a.Relay = relay.New(relay.Config{
+		Accounts: st.Accounts,
+		Mailbox:  st.Mailbox,
+		Bus:      bus,
+		Codec:    wireCodec,
+		Bundles:  a.Auth.FetchBundle,
+	})
+	a.closers = append(a.closers, a.Relay.Close)
+	a.Relay.Routes(mux, a.Auth.Middleware)
 	a.Handler = mux
-	return a
+	return a, nil
 }
 
 // OTPSender returns the configured SMS webhook sender, or nil.

@@ -264,3 +264,71 @@ func Keys(t *testing.T, accounts store.AccountStore, keys store.KeyStore) {
 		t.Fatalf("upload for missing device: %v", err)
 	}
 }
+
+// Mailbox exercises store.MailboxStore.
+func Mailbox(t *testing.T, accounts store.AccountStore, mb store.MailboxStore) {
+	ctx := context.Background()
+	now := time.Now()
+	u := register(t, accounts)
+	other := register(t, accounts)
+	var ids []ulid.ID
+	var envs []store.Envelope
+	for i := range 5 {
+		id := ulid.New()
+		ids = append(ids, id)
+		envs = append(envs, store.Envelope{UserID: u.ID, DeviceID: 1, MessageID: id, Payload: []byte{byte(i)}, ServerTS: now})
+	}
+	// A scheduled envelope, one for a device that does not exist, and one for another user.
+	scheduled := ulid.New()
+	envs = append(envs,
+		store.Envelope{UserID: u.ID, DeviceID: 1, MessageID: scheduled, Payload: []byte("later"), ServerTS: now, DeliverAt: now.Add(time.Hour)},
+		store.Envelope{UserID: u.ID, DeviceID: 5, MessageID: ulid.New(), Payload: []byte("nobody"), ServerTS: now},
+		store.Envelope{UserID: other.ID, DeviceID: 1, MessageID: ulid.New(), Payload: []byte("other"), ServerTS: now},
+	)
+	if err := mb.Enqueue(ctx, envs); err != nil {
+		t.Fatal(err)
+	}
+	// Duplicate enqueue is ignored.
+	if err := mb.Enqueue(ctx, envs[:2]); err != nil {
+		t.Fatal(err)
+	}
+	got, err := mb.Pending(ctx, u.ID, 1, 0, now, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 5 {
+		t.Fatalf("pending %d, want 5", len(got))
+	}
+	for i, e := range got {
+		if e.MessageID != ids[i] || e.Payload[0] != byte(i) {
+			t.Fatalf("order/payload at %d", i)
+		}
+		if i > 0 && e.Seq <= got[i-1].Seq {
+			t.Fatal("sequence not increasing")
+		}
+	}
+	page, _ := mb.Pending(ctx, u.ID, 1, got[1].Seq, now, 2)
+	if len(page) != 2 || page[0].MessageID != ids[2] {
+		t.Fatalf("cursor paging: %+v", page)
+	}
+	later, _ := mb.Pending(ctx, u.ID, 1, 0, now.Add(2*time.Hour), 100)
+	if len(later) != 6 || later[5].MessageID != scheduled {
+		t.Fatalf("scheduled envelope not released: %d", len(later))
+	}
+	n, err := mb.Ack(ctx, u.ID, 1, append(append([]ulid.ID(nil), ids[:3]...), ulid.New()))
+	if err != nil || n != 3 {
+		t.Fatalf("ack %d %v", n, err)
+	}
+	rest, _ := mb.Pending(ctx, u.ID, 1, 0, now, 100)
+	if len(rest) != 2 || rest[0].MessageID != ids[3] {
+		t.Fatalf("after ack: %d", len(rest))
+	}
+	// Removing a device drops its mailbox.
+	d, _ := accounts.AddDevice(ctx, store.Device{UserID: u.ID, AuthKey: randBytes(32), RegistrationID: 1})
+	_ = mb.Enqueue(ctx, []store.Envelope{{UserID: u.ID, DeviceID: d.DeviceID, MessageID: ulid.New(), Payload: []byte("x"), ServerTS: now}})
+	_ = accounts.RemoveDevice(ctx, u.ID, d.DeviceID)
+	_, _ = accounts.AddDevice(ctx, store.Device{UserID: u.ID, AuthKey: randBytes(32), RegistrationID: 1})
+	if left, _ := mb.Pending(ctx, u.ID, d.DeviceID, 0, now, 10); len(left) != 0 {
+		t.Fatal("mailbox survived device removal")
+	}
+}

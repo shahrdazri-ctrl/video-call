@@ -23,11 +23,14 @@ func TestInMemoryGatewayServesHealthAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeFn()
-	gw := New(cfg, st, checks, OTPSender(cfg))
+	gw, err := New(cfg, st, checks, OTPSender(cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer gw.Close()
 	srv := httptest.NewServer(gw.Handler)
 	defer srv.Close()
-	for path, want := range map[string]int{"/healthz": 200, "/readyz": 200, "/v1/devices": 401} {
+	for path, want := range map[string]int{"/healthz": 200, "/readyz": 200, "/v1/devices": 401, "/v1/relay/ws": 401} {
 		resp, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)

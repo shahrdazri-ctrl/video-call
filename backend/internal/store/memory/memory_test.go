@@ -12,3 +12,8 @@ func TestKeys(t *testing.T) {
 	s := New()
 	storetest.Keys(t, s, s)
 }
+
+func TestMailbox(t *testing.T) {
+	s := New()
+	storetest.Mailbox(t, s, s)
+}

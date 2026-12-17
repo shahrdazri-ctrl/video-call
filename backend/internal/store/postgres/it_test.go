@@ -94,3 +94,8 @@ func TestIntegrationKeys(t *testing.T) {
 	s := New(itPool(t))
 	storetest.Keys(t, s, s)
 }
+
+func TestIntegrationMailbox(t *testing.T) {
+	s := New(itPool(t))
+	storetest.Mailbox(t, s, s)
+}

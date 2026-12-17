@@ -47,22 +47,29 @@ func run(logger *slog.Logger) error {
 	if cfg.DevOTP != "" {
 		logger.Warn("AETHER_DEV_OTP is set: phone verification accepts a fixed code (development only)")
 	}
-	gw := app.New(cfg, stores, checks, app.OTPSender(cfg))
+	gw, err := app.New(cfg, stores, checks, app.OTPSender(cfg))
+	if err != nil {
+		return err
+	}
 	defer gw.Close()
 
 	tlsCfg, err := server.LoadTLS(cfg.TLSCertFile, cfg.TLSKeyFile)
 	if err != nil {
 		return err
 	}
+	// HTTP/3 over QUIC (UDP) is the primary transport; TCP (HTTP/2, HTTP/1.1 + WebSocket) is the TLS fallback
+	// and advertises the QUIC endpoint via Alt-Svc.
+	h3 := server.NewHTTP3(cfg.HTTPAddr, gw.Handler, tlsCfg)
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           gw.Handler,
+		Handler:           server.AltSvc(h3, gw.Handler),
 		TLSConfig:         tlsCfg,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	errc := make(chan error, 1)
+	errc := make(chan error, 2)
+	go func() { errc <- h3.ListenAndServe() }()
 	go func() { errc <- srv.ListenAndServeTLS("", "") }()
-	logger.Info("gateway listening", "addr", cfg.HTTPAddr)
+	logger.Info("gateway listening", "addr", cfg.HTTPAddr, "transports", "h3/udp, h2+ws/tcp")
 	select {
 	case err := <-errc:
 		return err
@@ -70,6 +77,9 @@ func run(logger *slog.Logger) error {
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if err := h3.Shutdown(shutdownCtx); err != nil {
+		logger.Warn("http3 shutdown", "err", err)
+	}
 	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
