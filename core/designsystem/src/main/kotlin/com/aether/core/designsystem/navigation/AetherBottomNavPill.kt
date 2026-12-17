@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,12 +38,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.R
 import com.aether.core.designsystem.glass.AetherGlassSurface
@@ -161,16 +164,26 @@ private fun NavPillItem(item: AetherNavItem, selected: Boolean, onClick: () -> U
                 modifier = Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp),
             )
         }
-        Text(
-            text = label,
-            style = AetherTheme.typography.labelSmall,
-            color = if (selected) colors.ink else colors.inkSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
+        // The pill has a fixed footprint; at very large font scales the labels would truncate to a few letters,
+        // so they collapse to icons only while the full label stays available through the item's semantics.
+        if (LocalDensity.current.fontScale <= MAX_LABEL_FONT_SCALE) {
+            Text(
+                text = label,
+                style = AetherTheme.typography.labelSmall,
+                color = if (selected) colors.ink else colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
     }
 }
+
+/** Above this font scale the nav pill shows icons only (labels remain in accessibility semantics). */
+const val MAX_LABEL_FONT_SCALE = 1.5f
+
+/** Badge counters stop growing past this font scale. */
+const val MAX_BADGE_FONT_SCALE = 1.3f
 
 /** Unread counter that springs in/out and pops on every change. */
 @Composable
@@ -208,12 +221,19 @@ fun AetherBadge(count: Int, modifier: Modifier = Modifier) {
                 },
                 label = "badgeCount",
             ) { value ->
-                Text(
-                    text = if (value > MAX_BADGE) overflow else value.toString(),
-                    style = AetherTheme.typography.timestamp,
-                    color = colors.onAccent,
-                    maxLines = 1,
-                )
+                // Badges are decorative counters (the count is also announced by the owner's semantics); cap their
+                // scaling so they never swallow the icon they annotate at extreme accessibility font sizes.
+                val density = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(MAX_BADGE_FONT_SCALE)),
+                ) {
+                    Text(
+                        text = if (value > MAX_BADGE) overflow else value.toString(),
+                        style = AetherTheme.typography.timestamp,
+                        color = colors.onAccent,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

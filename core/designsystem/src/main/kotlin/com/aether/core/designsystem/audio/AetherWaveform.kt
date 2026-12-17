@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.R
@@ -207,7 +208,8 @@ fun PlaybackSpeedPill(speed: PlaybackSpeed, color: Color, onClick: () -> Unit, m
             transitionSpec = { (scaleIn(motion.bubblePop()) + fadeIn(motion.fade())) togetherWith fadeOut(motion.fade()) },
             label = "speed",
         ) { value ->
-            Text(value.label, style = AetherTheme.typography.telemetry, color = color)
+            // Rates such as "1.5×" are numeric notation and must not be bidi-mirrored in RTL locales.
+            Text(value.label, style = AetherTheme.typography.telemetry.copy(textDirection = TextDirection.Ltr), color = color)
         }
     }
 }
