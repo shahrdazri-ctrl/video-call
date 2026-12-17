@@ -1,3 +1,5 @@
+import com.android.build.api.variant.FilterConfiguration
+
 plugins {
     alias(libs.plugins.aether.android.application)
     alias(libs.plugins.aether.android.compose)
@@ -18,6 +20,19 @@ val requireReleaseSigning = providers.gradleProperty("aether.requireReleaseSigni
 if (requireReleaseSigning && !hasReleaseKeystore) {
     val missing = releaseSigningEnv.filterValues { it == null }.keys
     throw GradleException("aether.requireReleaseSigning=true but release signing variables are missing: $missing")
+}
+
+/*
+ * Phase 192 — size. Only three ABIs ship (32-bit x86, MIPS and armeabi are dropped). The Play artifact is the App
+ * Bundle, split by ABI and density; per-ABI APKs for sideloading are produced with -Paether.abiSplits=true
+ * (AGP forbids combining ndk.abiFilters with APK ABI splits, so exactly one of the two is active).
+ */
+val abiVersionStride = 10
+val shippedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+val abiSplits = providers.gradleProperty("aether.abiSplits").map(String::toBoolean).getOrElse(false)
+if (abiSplits && gradle.startParameter.taskNames.any { it.contains("bundle", ignoreCase = true) }) {
+    // The bundle task cannot consume multiple APK split outputs; App Bundles are split by Play/bundletool instead.
+    throw GradleException("-Paether.abiSplits=true is for per-ABI APKs only; build the App Bundle without it")
 }
 
 android {
@@ -45,6 +60,31 @@ android {
         buildConfigField("String", "AETHER_API_URL", "\"${providers.gradleProperty("aether.apiUrl").get()}\"")
         buildConfigField("String", "AETHER_RP_ID", "\"${providers.gradleProperty("aether.rpId").get()}\"")
         buildConfigField("String", "AETHER_GIF_PROXY_URL", "\"${providers.gradleProperty("aether.gifProxyUrl").getOrElse("")}\"")
+        if (!abiSplits) ndk { abiFilters += shippedAbis }
+    }
+    splits {
+        abi {
+            isEnable = abiSplits
+            reset()
+            include(*shippedAbis.toTypedArray())
+            isUniversalApk = false
+        }
+    }
+    // Native libraries (libwebrtc, Vosk, SQLCipher: ~26 MB per ABI) are stored compressed: the APK an arm64 phone
+    // downloads over 2G stays under the 25 MB budget, at the cost of a one-time extraction on install.
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
+    // Library translations beyond the five shipped languages (must match res/xml/locales_config.xml) are stripped.
+    androidResources {
+        localeFilters += listOf("en", "es", "ar", "hi", "fr")
+    }
+    bundle {
+        abi { enableSplit = true }
+        density { enableSplit = true }
+        // The in-app language picker (phase 175) switches to any shipped language at runtime, so every language
+        // must be installed with the base module.
+        language { enableSplit = false }
     }
     buildTypes {
         debug {
@@ -62,6 +102,18 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             isDebuggable = false
             proguardFiles("benchmark-rules.pro")
+        }
+    }
+}
+
+// Per-ABI APKs get distinct version codes (base * 10 + ABI index) so they can coexist on a store or update server.
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            val abi = output.filters.firstOrNull { it.filterType == FilterConfiguration.FilterType.ABI }?.identifier
+            val index = shippedAbis.indexOf(abi)
+            val base = output.versionCode.orNull
+            if (index >= 0 && base != null) output.versionCode.set(base * abiVersionStride + index + 1)
         }
     }
 }
