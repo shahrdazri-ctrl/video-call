@@ -1,6 +1,8 @@
 package com.aether.core.crypto.di
 
 import com.aether.core.common.time.Clock
+import com.aether.core.crypto.group.PersistentSenderKeyStore
+import com.aether.core.crypto.group.SenderKeyStore
 import com.aether.core.crypto.identity.IdentityStore
 import com.aether.core.crypto.identity.PersistentIdentityStore
 import com.aether.core.crypto.identity.PersistentPreKeyStore
@@ -55,4 +57,8 @@ object CryptoStoresModule {
         clock: Clock,
         random: SecureRandom,
     ): PreKeyReplenisher = PreKeyReplenisher(identityStore, preKeyStore, api, clock, random)
+
+    @Provides
+    @Singleton
+    fun provideSenderKeyStore(@CryptoStorage blobs: SecureBlobStore): SenderKeyStore = PersistentSenderKeyStore(blobs)
 }
