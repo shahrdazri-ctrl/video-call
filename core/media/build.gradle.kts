@@ -29,6 +29,7 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.hilt.work)
+    implementation(libs.vosk.android)
     ksp(libs.androidx.hilt.compiler)
 
     testImplementation(libs.okhttp.mockwebserver)

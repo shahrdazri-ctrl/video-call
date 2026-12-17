@@ -1,5 +1,7 @@
 package com.aether.core.media.di
 
+import com.aether.core.media.transcription.Transcriber
+import com.aether.core.media.transcription.VoskTranscriber
 import com.aether.core.media.transfer.download.ChunkFetcher
 import com.aether.core.media.transfer.download.EncryptedMediaResolver
 import com.aether.core.media.transfer.download.RangeChunkFetcher
@@ -21,4 +23,7 @@ abstract class MediaModule {
 
     @Binds
     abstract fun bindEncryptedMediaResolver(impl: RoomEncryptedMediaResolver): EncryptedMediaResolver
+
+    @Binds
+    abstract fun bindTranscriber(impl: VoskTranscriber): Transcriber
 }
