@@ -101,7 +101,7 @@ jobs:
       - uses: actions/setup-go@v5
         if: steps.detect.outputs.present == 'true'
         with:
-          go-version: "1.24"
+          go-version: "1.26"
           cache-dependency-path: backend/go.sum
       - name: Vet & test
         if: steps.detect.outputs.present == 'true'

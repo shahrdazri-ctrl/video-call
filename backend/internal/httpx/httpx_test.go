@@ -31,3 +31,21 @@ func TestDecodeJSONIsStrict(t *testing.T) {
 		}
 	}
 }
+
+func TestRejectDotSegments(t *testing.T) {
+	h := RejectDotSegments(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	cases := map[string]int{
+		"/v1/backup/objects/chunk/ab12": http.StatusNoContent,
+		"/v1/backup/objects/chunk/../x": http.StatusBadRequest,
+		"/v1/./media":                   http.StatusBadRequest,
+		"/v1/media/..":                  http.StatusBadRequest,
+		"/v1/media/a..b":                http.StatusNoContent,
+	}
+	for p, want := range cases {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "http://gw"+p, nil))
+		if rec.Code != want {
+			t.Errorf("%s: got %d want %d", p, rec.Code, want)
+		}
+	}
+}

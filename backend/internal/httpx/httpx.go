@@ -101,3 +101,25 @@ func WriteProto(w http.ResponseWriter, status int, m proto.Message) {
 	w.WriteHeader(status)
 	_, _ = w.Write(b)
 }
+
+// RejectDotSegments answers 400 for request paths with "." or ".." segments. Go's ServeMux would otherwise
+// 308-redirect them to the cleaned path, and a client that follows the redirect re-sends its write to a
+// different name than it asked for. An API never needs dot segments, so they are refused outright.
+func RejectDotSegments(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hasDotSegment(r.URL.Path) {
+			WriteError(w, http.StatusBadRequest, "invalid_path", "path must not contain dot segments")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func hasDotSegment(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
+}

@@ -8,7 +8,7 @@
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.1.21-7F52FF?logo=kotlin&logoColor=white)
 ![AGP](https://img.shields.io/badge/AGP-8.10.1-3DDC84?logo=android&logoColor=white)
 ![minSdk](https://img.shields.io/badge/minSdk-26-informational)
-![Go](https://img.shields.io/badge/backend-Go%201.24-00ADD8?logo=go&logoColor=white)
+![Go](https://img.shields.io/badge/backend-Go%201.26-00ADD8?logo=go&logoColor=white)
 ![Phases](https://img.shields.io/badge/phases-127%20%2F%20200-orange)
 
 </div>
@@ -134,14 +134,14 @@ graph TD
 
 Kotlin 2.1.21, Coroutines and Flow · Jetpack Compose (BOM 2025.06.01), Material 3 and Material 3 Adaptive · Hilt 2.56.2 with KSP · Room 2.7.2 with SQLCipher 4.9 · DataStore · WorkManager · OkHttp 5 and Cronet · Protobuf lite 3.25.5 · zstd-jni · BouncyCastle 1.80 (X25519, Ed25519, ML-KEM-768, Argon2id) · Media3 1.7 · CameraX 1.4 · Coil 3 · Haze · LiveKit Android 2.18 (prefixed libwebrtc) · Vosk · ML Kit · JUnit 5, Robolectric, Roborazzi, Turbine, MockK · Detekt and ktlint.
 
-Backend: Go 1.24 · quic-go (HTTP/3) · coder/websocket · pgx (PostgreSQL 16) · go-redis (Redis 7 Streams) · minio-go · klauspost/compress (Zstd dictionary) · LiveKit protocol · Coturn.
+Backend: Go 1.26 · quic-go (HTTP/3) · coder/websocket · pgx (PostgreSQL 16) · go-redis (Redis 7 Streams) · minio-go · klauspost/compress (Zstd dictionary) · LiveKit protocol · Coturn.
 
 ## Getting started
 
 ### Prerequisites
 - JDK 21 (the Gradle daemon runs on 21; bytecode targets 17)
 - Android SDK with platform 35 and build-tools 35. Put `sdk.dir=/path/to/sdk` in `local.properties`, which is gitignored.
-- Go 1.24 and Docker with the compose plugin, for the backend
+- Go 1.26 and Docker with the compose plugin, for the backend
 
 ### Build the Android app
 ```bash

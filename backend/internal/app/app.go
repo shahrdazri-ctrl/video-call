@@ -15,6 +15,7 @@ import (
 	"github.com/aether/backend/internal/codec"
 	"github.com/aether/backend/internal/config"
 	"github.com/aether/backend/internal/directory"
+	"github.com/aether/backend/internal/httpx"
 	"github.com/aether/backend/internal/linkpreview"
 	"github.com/aether/backend/internal/media"
 	"github.com/aether/backend/internal/relay"
@@ -208,7 +209,7 @@ func New(cfg *config.Config, st Stores, checks []server.Check, sender auth.OTPSe
 	if objects, ok := blobs.(backup.Objects); ok {
 		(&backup.Service{Objects: objects}).Routes(mux, a.Auth.Middleware)
 	}
-	a.Handler = mux
+	a.Handler = httpx.RejectDotSegments(mux)
 	return a, nil
 }
 

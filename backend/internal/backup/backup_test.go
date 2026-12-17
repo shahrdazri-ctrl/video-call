@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/aether/backend/internal/auth"
+	"github.com/aether/backend/internal/httpx"
 	"github.com/aether/backend/internal/media"
 	"github.com/aether/backend/internal/ulid"
 )
@@ -49,7 +50,7 @@ func setup(t *testing.T) (client, client, *media.MemoryBlobs) {
 	blobs := media.NewMemoryBlobs()
 	mux := http.NewServeMux()
 	(&Service{Objects: blobs}).Routes(mux, fakeAuthn)
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(httpx.RejectDotSegments(mux))
 	t.Cleanup(srv.Close)
 	return client{t, srv, ulid.New().String()}, client{t, srv, ulid.New().String()}, blobs
 }
