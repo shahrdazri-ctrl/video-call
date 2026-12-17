@@ -12,13 +12,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.aether.core.designsystem.icon.MessageTickStatus
+import com.aether.feature.chat.conversation.ComposerUi
 import com.aether.feature.chat.conversation.ConversationUiState
 import com.aether.feature.chat.model.MessageUiModel
 import com.aether.feature.chat.model.TimelineItem
@@ -108,13 +108,14 @@ class ChatInstrumentationTest {
             tick = MessageTickStatus.Queued,
         )
         rule.setContent {
-            ConversationUnderTest(baseState.copy(isOffline = true), listOf(item(queued)) + rows, commands)
+            // The composer text is state owned by the ViewModel; a draft typed offline arrives here as that state.
+            val offline = baseState.copy(isOffline = true, composer = ComposerUi(text = "Still typing on a train"))
+            ConversationUnderTest(offline, listOf(item(queued)) + rows, commands)
         }
         rule.waitForIdle()
         rule.onNodeWithTag("offline-pill").assertIsDisplayed()
         rule.onNodeWithText("Queued while offline").assertIsDisplayed()
-        rule.onNodeWithTag("composer-input").performTextInput("Still typing on a train")
-        rule.waitForIdle()
+        rule.onNodeWithText("Still typing on a train").assertIsDisplayed()
         rule.onNodeWithTag("composer-trailing").performClick()
         rule.waitForIdle()
         assertTrue("send" in commands.names())
