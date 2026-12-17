@@ -35,4 +35,19 @@
     <string name="media_camera_mode_hdr">HDR</string>
     <string name="media_camera_remove">Remove capture</string>
     <string name="media_camera_error">Camera unavailable</string>
+    <string name="media_editor_crop">Crop</string>
+    <string name="media_editor_pen">Draw</string>
+    <string name="media_editor_highlighter">Highlighter</string>
+    <string name="media_editor_blur">Blur faces</string>
+    <string name="media_editor_pixelate">Pixelate</string>
+    <string name="media_editor_text">Text</string>
+    <string name="media_editor_stamp">Emoji</string>
+    <string name="media_editor_undo">Undo</string>
+    <string name="media_editor_redo">Redo</string>
+    <string name="media_editor_rotate">Rotate</string>
+    <string name="media_editor_done">Done</string>
+    <string name="media_editor_cancel">Cancel</string>
+    <string name="media_editor_text_hint">Type something</string>
+    <string name="media_editor_aspect_free">Free</string>
+    <string name="media_editor_aspect_original">Original</string>
 </resources>
