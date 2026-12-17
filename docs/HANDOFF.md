@@ -139,8 +139,8 @@ Startup and manifest duties:
 | G1 | ~~Server bundles lacked the X25519 identity-agreement key.~~ | **Closed in phase 019** (migration 0004 + proto; `ServerBundleSessionTest`). |
 | G2 | ~~No push-token registration endpoint.~~ | **Closed in phase 019.** |
 | G3 | ~~Relay framing used a uvarint length.~~ | **Closed**: both sides use the spec 4-byte big-endian prefix, with golden tests in Go (`TestStreamFramingIsFourByteBigEndian`) and Kotlin (`WireFrameCodecTest`). |
-| G4 | Group sends fan out per device, not as one Sender-Key ciphertext on the wire. | WP4 (phase 110), using `SenderKeyDistributor` from the groups WIP. |
-| G5 | Pins are local-only: there is no HLC field on the wire. | WP3/WP4 (phase 109): add the field to the proto and apply it with LWW. |
+| G4 | ~~Group sends fan out per device, not as one Sender-Key ciphertext on the wire.~~ | **Closed in phase 110**: one `SENDER_KEY` envelope with `fanout_recipients`, relay fan-out, chain rotation on removal (`SenderKeyFanOutTest`, `GroupProtocolSuiteTest`). |
+| G5 | ~~Pins are local-only: there is no HLC field on the wire.~~ | **Closed in phase 109**: `Content.pin` (tag 21) carries `hlc` and is applied last-writer-wins. |
 | G6 | Removing a reaction leaves no tombstone, so the removal does not sync. | Phase 094: add a tombstone event. |
 | G7 | FTS **relevance** search is too slow. On the JVM/Robolectric run, p95 is 30 ms (newest-first p95 is 3.7 ms). **On the CI API 34 emulator, `SqlCipherStressTest.searchUsesFts5AndMeetsTheLatencyBudget` fails with p50 35.9 ms, p95 828 ms, max 1323 ms, against a 15 ms budget.** | Phase 088 ranks BM25 over a recency window of 256 candidates; on the JVM (`Fts5HostStressTest`, gate 100) relevance search is now p50 2.6 ms / p95 9.2 ms, inside the 15 ms budget. Still open: re-measure `SqlCipherStressTest` on the CI emulator and a real device (software GPU, shared CPU). |
 | G8 | The ≥55 % compression target holds for envelope bursts (85.2 %) but not for a single isolated message. | Document it in phase 196, or train a larger dictionary in `tools/zdict`. |
