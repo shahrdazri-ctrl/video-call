@@ -2,21 +2,32 @@ package com.aether.feature.settings.di
 
 import com.aether.core.common.dispatchers.AetherDispatchers
 import com.aether.core.common.time.Clock
+import com.aether.core.crypto.backup.BackupEngine
+import com.aether.core.crypto.backup.BackupRestorer
 import com.aether.core.crypto.di.CryptoStorage
 import com.aether.core.crypto.keystore.SecureBlobStore
+import com.aether.core.database.prefs.BackupPreferencesRepository
+import com.aether.feature.settings.backup.BackupCoordinator
+import com.aether.feature.settings.backup.BackupCredentialVault
+import com.aether.feature.settings.backup.BackupScheduler
+import com.aether.feature.settings.backup.PasskeyPrfClient
+import com.aether.feature.settings.backup.WorkManagerBackupScheduler
 import com.aether.feature.settings.security.PasskeyCreator
 import com.aether.feature.settings.security.TwoStepPinManager
 import com.aether.feature.settings.security.TwoStepVerificationGateway
+import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import java.security.SecureRandom
+import javax.inject.Provider
 import javax.inject.Singleton
 
 /**
  * Settings-owned singletons. Interfaces implemented outside this module (network/server gateways) are bound in
- * `:app`: [TwoStepVerificationGateway] and [com.aether.feature.settings.security.PasskeyGateway].
+ * `:app`: [TwoStepVerificationGateway], [com.aether.feature.settings.security.PasskeyGateway],
+ * [com.aether.feature.settings.backup.BackupRelyingParty], plus `:core:crypto`'s backup blob store and snapshot source.
  */
 @Module
 @InstallIn(SingletonComponent::class)
@@ -33,4 +44,30 @@ object SettingsModule {
 
     @Provides
     fun providePasskeyCreator(): PasskeyCreator = PasskeyCreator()
+
+    @Provides
+    fun providePasskeyPrfClient(): PasskeyPrfClient = PasskeyPrfClient()
+
+    @Provides
+    @Singleton
+    fun provideBackupCredentialVault(@CryptoStorage store: SecureBlobStore): BackupCredentialVault = BackupCredentialVault(store)
+
+    @Provides
+    @Singleton
+    fun provideBackupCoordinator(
+        vault: BackupCredentialVault,
+        preferences: BackupPreferencesRepository,
+        engine: Provider<BackupEngine>,
+        restorer: Provider<BackupRestorer>,
+        scheduler: BackupScheduler,
+        clock: Clock,
+        dispatchers: AetherDispatchers,
+    ): BackupCoordinator = BackupCoordinator(vault, preferences, engine, restorer, scheduler, clock, dispatchers)
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+interface SettingsBindings {
+    @Binds
+    fun bindBackupScheduler(impl: WorkManagerBackupScheduler): BackupScheduler
 }

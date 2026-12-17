@@ -2,6 +2,8 @@ package com.aether.core.database.di
 
 import android.content.Context
 import com.aether.core.common.dispatchers.AetherDispatchers
+import com.aether.core.database.prefs.BackupPreferences
+import com.aether.core.database.prefs.BackupPreferencesRepository
 import com.aether.core.database.prefs.ChatAppearanceRepository
 import com.aether.core.database.prefs.ChatAppearanceStore
 import com.aether.core.database.prefs.JsonPreferencesStore
@@ -102,6 +104,23 @@ object PreferencesModule {
             scope = scope,
             tag = NotificationPreferencesRepository.TAG,
             sanitize = NotificationPreferencesRepository.sanitize,
+        ),
+    )
+
+    @Provides
+    @Singleton
+    fun provideBackupPreferences(
+        @ApplicationContext context: Context,
+        @PreferencesScope scope: CoroutineScope,
+    ): BackupPreferencesRepository = BackupPreferencesRepository(
+        JsonPreferencesStore.create(
+            context = context,
+            fileName = BackupPreferencesRepository.FILE_NAME,
+            serializer = BackupPreferences.serializer(),
+            defaultValue = BackupPreferencesRepository.DEFAULT,
+            scope = scope,
+            tag = BackupPreferencesRepository.TAG,
+            sanitize = BackupPreferencesRepository.sanitize,
         ),
     )
 }

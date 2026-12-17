@@ -16,7 +16,12 @@ dependencies {
     implementation(libs.androidx.compose.material.iconsCore)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.playServices)
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.hilt.work)
+    ksp(libs.androidx.hilt.compiler)
 
+    testImplementation(libs.androidx.work.testing)
+    testImplementation(libs.zstd.jni)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.roborazzi.junit)
