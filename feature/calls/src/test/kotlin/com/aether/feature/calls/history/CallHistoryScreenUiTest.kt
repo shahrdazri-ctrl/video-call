@@ -1,0 +1,62 @@
+package com.aether.feature.calls.history
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.paging.PagingData
+import androidx.paging.compose.collectAsLazyPagingItems
+import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.webrtc.pip.CallBannerModel
+import com.aether.feature.calls.testing.HistorySamples
+import kotlinx.coroutines.flow.flowOf
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class CallHistoryScreenUiTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val events = mutableListOf<String>()
+
+    private fun show(rows: List<CallHistoryRowUi>, banner: CallBannerModel? = null, unread: Int = 0) = rule.setContent {
+        AetherTheme {
+            CallHistoryScreen(
+                filter = HistoryFilter.ALL,
+                unreadMissed = unread,
+                calls = flowOf(PagingData.from(rows)).collectAsLazyPagingItems(),
+                banner = banner,
+                onFilter = { events += "filter:$it" },
+                onCallBack = { events += "callBack:${it.id}" },
+                onOpenCall = { events += "open:$it" },
+                onBack = null,
+            )
+        }
+    }
+
+    @Test
+    fun rowsShowOutcomeQualityAndCallBack() {
+        show(HistorySamples.rows, unread = 2)
+        rule.onNodeWithText("Outgoing · Video · 12:04 · Good quality").assertIsDisplayed()
+        rule.onNodeWithText("Missed · Voice").assertIsDisplayed()
+        rule.onNodeWithText("Group call").assertIsDisplayed()
+        rule.onNodeWithText("2").assertIsDisplayed()
+        rule.onNodeWithTag(HistoryTestTags.callBack("01HX0000000000000000000003")).assertDoesNotExist()
+        rule.onNodeWithTag(HistoryTestTags.callBack("01HX0000000000000000000002")).performClick()
+        rule.onNodeWithTag(HistoryTestTags.FILTER_MISSED).performClick()
+        assertEquals(listOf("callBack:01HX0000000000000000000002", "filter:MISSED"), events)
+    }
+
+    @Test
+    fun ongoingCallBannerReturnsToTheCall() {
+        show(emptyList(), banner = CallBannerModel("c0ffee", "Alex Rivera", "4:12", muted = false, video = false, pulsing = true))
+        rule.onNodeWithText("No calls yet").assertIsDisplayed()
+        rule.onNodeWithTag(HistoryTestTags.BANNER).performClick()
+        assertEquals(listOf("open:c0ffee"), events)
+    }
+}

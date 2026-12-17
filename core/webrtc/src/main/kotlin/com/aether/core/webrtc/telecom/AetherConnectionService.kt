@@ -5,6 +5,7 @@ import android.telecom.ConnectionRequest
 import android.telecom.ConnectionService
 import android.telecom.DisconnectCause
 import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
 import com.aether.core.common.log.SafeLogger
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -27,38 +28,48 @@ class AetherConnectionService : ConnectionService() {
     }
 
     override fun onCreateIncomingConnection(account: PhoneAccountHandle?, request: ConnectionRequest?): Connection =
-        create(request, incoming = true)?.apply { setRinging() } ?: failed()
+        connectionFor(registry, request, incoming = true)
 
     override fun onCreateOutgoingConnection(account: PhoneAccountHandle?, request: ConnectionRequest?): Connection =
-        create(request, incoming = false)?.apply { markDialing() } ?: failed()
+        connectionFor(registry, request, incoming = false)
 
     override fun onCreateIncomingConnectionFailed(account: PhoneAccountHandle?, request: ConnectionRequest?) {
-        callIdOf(request)?.let { registry.events?.onTelecomFailure(it, incoming = true) }
+        reportFailure(registry, request, incoming = true)
     }
 
     override fun onCreateOutgoingConnectionFailed(account: PhoneAccountHandle?, request: ConnectionRequest?) {
-        callIdOf(request)?.let { registry.events?.onTelecomFailure(it, incoming = false) }
+        reportFailure(registry, request, incoming = false)
     }
 
-    private fun create(request: ConnectionRequest?, incoming: Boolean): AetherConnection? {
-        val callId = callIdOf(request) ?: return null
-        val info = registry.info(callId) ?: run {
-            SafeLogger.w(TAG) { "no call info for telecom request" }
-            return null
+    internal companion object {
+        private const val TAG = "AetherConnSvc"
+
+        /**
+         * The [Connection] Telecom gets for [request]: a ringing (incoming) or dialing (outgoing) [AetherConnection] for
+         * a call prepared in [registry], or a failed connection when the request carries no known call id.
+         */
+        fun connectionFor(registry: TelecomCallRegistry, request: ConnectionRequest?, incoming: Boolean): Connection {
+            val callId = callIdOf(request) ?: return failed()
+            val info = registry.info(callId) ?: run {
+                SafeLogger.w(TAG) { "no call info for telecom request" }
+                return failed()
+            }
+            return AetherConnection(info.copy(incoming = incoming), registry).apply {
+                if (incoming) setRinging() else markDialing()
+            }
         }
-        return AetherConnection(info.copy(incoming = incoming), registry)
-    }
 
-    private fun failed(): Connection = Connection.createFailedConnection(DisconnectCause(DisconnectCause.ERROR))
+        fun reportFailure(registry: TelecomCallRegistry, request: ConnectionRequest?, incoming: Boolean) {
+            callIdOf(request)?.let { registry.events?.onTelecomFailure(it, incoming) }
+        }
 
-    private fun callIdOf(request: ConnectionRequest?): String? {
-        val extras = request?.extras ?: return null
-        return extras.getString(TelecomCallPlacer.EXTRA_CALL_ID)
-            ?: extras.getBundle(android.telecom.TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS)?.getString(TelecomCallPlacer.EXTRA_CALL_ID)
-            ?: extras.getBundle(android.telecom.TelecomManager.EXTRA_INCOMING_CALL_EXTRAS)?.getString(TelecomCallPlacer.EXTRA_CALL_ID)
-    }
+        private fun failed(): Connection = Connection.createFailedConnection(DisconnectCause(DisconnectCause.ERROR))
 
-    private companion object {
-        const val TAG = "AetherConnSvc"
+        private fun callIdOf(request: ConnectionRequest?): String? {
+            val extras = request?.extras ?: return null
+            return extras.getString(TelecomCallPlacer.EXTRA_CALL_ID)
+                ?: extras.getBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS)?.getString(TelecomCallPlacer.EXTRA_CALL_ID)
+                ?: extras.getBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS)?.getString(TelecomCallPlacer.EXTRA_CALL_ID)
+        }
     }
 }

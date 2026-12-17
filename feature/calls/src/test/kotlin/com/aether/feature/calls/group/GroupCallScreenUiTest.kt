@@ -1,0 +1,102 @@
+package com.aether.feature.calls.group
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.webrtc.group.GroupCallPhase
+import com.aether.core.webrtc.group.layout.GroupLayoutMode
+import com.aether.feature.calls.testing.reduceMotion
+import kotlinx.collections.immutable.persistentListOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w411dp-h891dp-xhdpi")
+class GroupCallScreenUiTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    @Before
+    fun calmMotion() = reduceMotion()
+
+    private val events = mutableListOf<String>()
+    private val actions = GroupCallActions(
+        onToggleMic = { events += "mic" },
+        onLeave = { events += "leave" },
+        onMode = { events += "mode:$it" },
+        onTogglePin = { events += "pin:$it" },
+        onToggleSpatial = { events += "spatial" },
+        onToggleHand = { events += "hand" },
+        onReact = { events += "react:$it" },
+        onPage = { events += "page:$it" },
+        onSurfaceSize = { w, h, _ -> events += "size:${w > 0 && h > 0}" },
+    )
+
+    @Test
+    fun gridTilesAreDrawnAndPinnable() {
+        rule.setContent { AetherTheme { GroupCallScreen(SampleGroupModels.grid(), actions) } }
+        rule.onNodeWithText("Design crew").assertIsDisplayed()
+        rule.onNodeWithTag(GroupCallTestTags.tile("b")).assertIsDisplayed()
+        rule.onNodeWithTag(GroupCallTestTags.tile("b")).performClick()
+        assertTrue(events.contains("size:true"))
+        assertEquals("pin:b", events.last())
+    }
+
+    @Test
+    fun spatialToggleOnlyWithHeadphones() {
+        rule.setContent { AetherTheme { GroupCallScreen(SampleGroupModels.grid(), actions) } }
+        rule.onNodeWithTag(GroupCallTestTags.SPATIAL).assertDoesNotExist()
+    }
+
+    @Test
+    fun spatialToggleIsShownOnHeadphones() {
+        rule.setContent { AetherTheme { GroupCallScreen(SampleGroupModels.grid().copy(spatialAvailable = true), actions) } }
+        rule.onNodeWithTag(GroupCallTestTags.SPATIAL).performClick()
+        assertEquals("spatial", events.last())
+    }
+
+    @Test
+    fun spotlightShowsTheFilmstripAndPresenter() {
+        rule.setContent { AetherTheme { GroupCallScreen(SampleGroupModels.spotlight(), actions) } }
+        rule.onNodeWithTag(GroupCallTestTags.FILMSTRIP).assertIsDisplayed()
+        rule.onNodeWithText("Cleo is presenting").assertIsDisplayed()
+        rule.onNodeWithTag(GroupCallTestTags.LAYOUT).performClick()
+        assertEquals("mode:${GroupLayoutMode.GRID}", events.last())
+    }
+
+    @Test
+    fun reactionsHandAndLeave() {
+        rule.setContent { AetherTheme { GroupCallScreen(SampleGroupModels.grid(), actions) } }
+        rule.onNodeWithTag(GroupCallTestTags.REACT).performClick()
+        rule.onNodeWithTag(GroupCallTestTags.reaction("🎉")).performClick()
+        rule.onNodeWithTag(GroupCallTestTags.HAND).performClick()
+        rule.onNodeWithTag(GroupCallTestTags.LEAVE).performClick()
+        assertEquals(listOf("react:🎉", "hand", "leave"), events.filterNot { it.startsWith("size") })
+    }
+
+    @Test
+    fun pagerAppearsBeyondEightMembers() {
+        rule.setContent { AetherTheme { GroupCallScreen(SampleGroupModels.grid().copy(pageCount = 2), actions) } }
+        rule.onNodeWithText("Page 1 of 2").assertIsDisplayed()
+        rule.onNodeWithTag(GroupCallTestTags.NEXT_PAGE).performClick()
+        assertEquals("page:1", events.last())
+    }
+
+    @Test
+    fun connectingStatusIsShown() {
+        val connecting = GroupCallUiModel(phase = GroupCallPhase.CONNECTING, tiles = persistentListOf())
+        rule.setContent { AetherTheme { GroupCallScreen(connecting, actions) } }
+        rule.onNodeWithText("Connecting…").assertIsDisplayed()
+    }
+}

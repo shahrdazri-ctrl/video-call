@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Call status -->
+    <string name="call_status_incoming_voice">Incoming voice call</string>
+    <string name="call_status_incoming_video">Incoming video call</string>
+    <string name="call_status_calling">Calling…</string>
+    <string name="call_status_ringing">Ringing…</string>
+    <string name="call_status_connecting">Connecting…</string>
+    <string name="call_status_reconnecting">Reconnecting…</string>
+    <string name="call_status_on_hold">On hold</string>
+    <string name="call_status_ended">Call ended</string>
+    <string name="call_end_declined">Declined</string>
+    <string name="call_end_busy">Busy</string>
+    <string name="call_end_no_answer">No answer</string>
+    <string name="call_end_failed">Call failed</string>
+    <string name="call_end_elsewhere">Answered on another device</string>
+    <string name="call_e2ee">End-to-end encrypted</string>
+    <string name="call_remote_muted">%1$s is muted</string>
+    <string name="call_weak_signal">Weak signal · Voice prioritized</string>
+
+    <!-- Controls -->
+    <string name="call_action_mute">Mute</string>
+    <string name="call_action_speaker">Speaker</string>
+    <string name="call_action_audio_route">Audio</string>
+    <string name="call_action_flip_camera">Flip</string>
+    <string name="call_action_video">Video</string>
+    <string name="call_action_saver">Saver</string>
+    <string name="call_action_end">End</string>
+    <string name="call_action_answer">Answer</string>
+    <string name="call_action_answer_video">Video</string>
+    <string name="call_action_decline">Decline</string>
+    <string name="call_saver_description">Audio-Only Saver: pause all video to save data</string>
+    <string name="call_swipe_to_answer">Swipe right to answer · left to decline</string>
+
+    <!-- Audio routes -->
+    <string name="call_route_title">Audio output</string>
+    <string name="call_route_earpiece">Phone</string>
+    <string name="call_route_speaker">Speaker</string>
+    <string name="call_route_wired">Wired headphones</string>
+    <string name="call_route_bluetooth">Bluetooth</string>
+    <string name="call_route_selected">Selected</string>
+
+    <!-- Telemetry -->
+    <string name="call_signal_badge">Signal health. Open call statistics</string>
+    <string name="call_telemetry_title">Call statistics</string>
+    <string name="call_telemetry_audio_codec">Audio codec</string>
+    <string name="call_telemetry_video_codec">Video codec</string>
+    <string name="call_telemetry_rtt">Round-trip time</string>
+    <string name="call_telemetry_loss">Packet loss</string>
+    <string name="call_telemetry_send">Sending</string>
+    <string name="call_telemetry_receive">Receiving</string>
+    <string name="call_telemetry_path">Path</string>
+    <string name="call_telemetry_relayed">TURN relay</string>
+    <string name="call_telemetry_direct">Direct (peer-to-peer)</string>
+    <string name="call_telemetry_unknown">—</string>
+    <string name="call_telemetry_ms">%1$d ms</string>
+    <string name="call_telemetry_percent">%1$.1f %%</string>
+    <string name="call_telemetry_kbps">%1$d kbps</string>
+
+    <!-- Self view -->
+    <string name="call_self_view">Your camera</string>
+    <string name="call_self_view_move_top_left">Move to top left</string>
+    <string name="call_self_view_move_top_right">Move to top right</string>
+    <string name="call_self_view_move_bottom_left">Move to bottom left</string>
+    <string name="call_self_view_move_bottom_right">Move to bottom right</string>
+
+    <!-- Tools (Phases 151, 155, 157, 159) -->
+    <string name="call_state_on">On</string>
+    <string name="call_state_off">Off</string>
+    <string name="call_noise_title">Microphone mode</string>
+    <string name="call_noise_chip_description">Microphone mode: %1$s. Tap to switch</string>
+    <string name="call_noise_standard">Standard</string>
+    <string name="call_noise_standard_summary">Built-in noise suppression and echo cancellation</string>
+    <string name="call_noise_voice_isolation">Voice Isolation</string>
+    <string name="call_noise_voice_isolation_summary">Strips traffic, wind, fans and café chatter around your voice</string>
+    <string name="call_noise_studio_wide">Studio Wide</string>
+    <string name="call_noise_studio_wide_summary">Full-band sound for music and instruments</string>
+    <string name="call_action_captions">Captions</string>
+    <string name="call_action_share_screen">Share</string>
+    <string name="call_action_watch">Watch</string>
+    <string name="call_action_watch_description">Watch a video together</string>
+    <string name="call_stop_sharing">Stop sharing</string>
+    <string name="call_share_title">Share your screen?</string>
+    <string name="call_share_body">Everything on your screen, including notifications, is shown to the other side until you stop sharing.</string>
+    <string name="call_share_screen_only">Share screen</string>
+    <string name="call_share_with_audio">Share screen and audio</string>
+    <string name="call_cancel">Cancel</string>
+    <string name="call_captions_listening">Listening…</string>
+    <string name="call_captions_starting">Starting captions…</string>
+    <string name="call_captions_needs_model">Captions need a one-time speech model download. Speech stays on this device.</string>
+    <string name="call_captions_download">Download model</string>
+    <string name="call_captions_downloading">Downloading speech model…</string>
+    <string name="call_captions_unavailable">Live captions are not available on this device</string>
+
+    <!-- Escalation (Phase 150) -->
+    <string name="call_video_request">%1$s wants to turn on video</string>
+    <string name="call_video_request_body">Your camera stays off unless you accept.</string>
+    <string name="call_video_accept">Accept</string>
+    <string name="call_video_audio_only">Audio only</string>
+    <string name="call_video_pending">Waiting for %1$s to accept video…</string>
+    <string name="call_video_declined">%1$s kept the call audio only</string>
+
+    <!-- Watch-Together (Phase 159) -->
+    <string name="watch_title">Watch together</string>
+    <string name="watch_pick">Choose a video</string>
+    <string name="watch_peer_started">%1$s started Watch-Together. Open the same video to join.</string>
+    <string name="watch_unreadable">That video could not be opened</string>
+    <string name="watch_synced">In sync</string>
+    <string name="watch_play">Play</string>
+    <string name="watch_pause">Pause</string>
+    <string name="watch_close">Close Watch-Together</string>
+    <string name="watch_seek">Playback position</string>
+
+    <!-- In-app banner (Phase 152) -->
+    <string name="call_banner_return">Tap to return to the call</string>
+    <string name="call_banner_description">Ongoing call with %1$s, %2$s. Tap to return</string>
+
+    <!-- Group calls (Phases 153–156) -->
+    <string name="group_call_title">Group call</string>
+    <string name="group_call_participants">%1$d of %2$d</string>
+    <string name="group_call_connecting">Connecting…</string>
+    <string name="group_call_reconnecting">Reconnecting…</string>
+    <string name="group_call_ended">Call ended</string>
+    <string name="group_call_you">You</string>
+    <string name="group_call_muted">%1$s, muted</string>
+    <string name="group_call_hand_raised">%1$s raised a hand</string>
+    <string name="group_call_presenting">%1$s is presenting</string>
+    <string name="group_call_layout_grid">Grid</string>
+    <string name="group_call_layout_spotlight">Spotlight</string>
+    <string name="group_call_spatial">Spatial</string>
+    <string name="group_call_spatial_description">Spatial audio places each voice around you (headphones)</string>
+    <string name="group_call_hand">Hand</string>
+    <string name="group_call_react">React</string>
+    <string name="group_call_camera">Camera</string>
+    <string name="group_call_leave">Leave</string>
+    <string name="group_call_pin">Pin %1$s</string>
+    <string name="group_call_unpin">Unpin %1$s</string>
+    <string name="group_call_page">Page %1$d of %2$d</string>
+    <string name="group_call_next_page">Next page</string>
+    <string name="group_call_previous_page">Previous page</string>
+    <string name="group_call_reaction_from">%1$s reacted %2$s</string>
+
+    <!-- Push-to-talk (Phase 158) -->
+    <string name="ptt_title">Walkie-talkie</string>
+    <string name="ptt_connecting">Joining channel…</string>
+    <string name="ptt_hold">Hold to talk</string>
+    <string name="ptt_talking">You are talking</string>
+    <string name="ptt_listening">%1$s is talking</string>
+    <string name="ptt_someone">Someone</string>
+    <string name="ptt_free">Channel is free</string>
+    <string name="ptt_busy">Wait for the channel to free up</string>
+    <string name="ptt_button_description">Push to talk. Touch and hold to speak</string>
+    <string name="ptt_leave">Leave channel</string>
+    <string name="ptt_unavailable">This chat has no walkie-talkie channel</string>
+
+    <!-- Call history (Phase 159) -->
+    <string name="history_title">Calls</string>
+    <string name="history_filter_all">All</string>
+    <string name="history_filter_missed">Missed</string>
+    <string name="history_empty">No calls yet</string>
+    <string name="history_empty_missed">No missed calls</string>
+    <string name="history_unknown_caller">Unknown</string>
+    <string name="history_group_call">Group call</string>
+    <string name="history_incoming">Incoming</string>
+    <string name="history_outgoing">Outgoing</string>
+    <string name="history_missed">Missed</string>
+    <string name="history_declined">Declined</string>
+    <string name="history_busy">Busy</string>
+    <string name="history_cancelled">Cancelled</string>
+    <string name="history_failed">Failed</string>
+    <string name="history_silenced">Silenced</string>
+    <string name="history_voice">Voice</string>
+    <string name="history_video">Video</string>
+    <string name="history_call_back">Call %1$s back</string>
+    <string name="history_quality_excellent">Excellent quality</string>
+    <string name="history_quality_good">Good quality</string>
+    <string name="history_quality_fair">Fair quality</string>
+    <string name="history_quality_poor">Poor quality</string>
+    <string name="history_back">Back</string>
+
+    <!-- Start call -->
+    <string name="start_call_unavailable">This chat cannot be called</string>
+</resources>

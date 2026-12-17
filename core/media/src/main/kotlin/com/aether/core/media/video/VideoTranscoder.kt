@@ -1,6 +1,7 @@
 package com.aether.core.media.video
 
 import android.content.Context
+import android.media.MediaCodecInfo
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
@@ -12,6 +13,7 @@ import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
+import androidx.media3.transformer.EncoderSelector
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.InAppMp4Muxer
@@ -23,6 +25,7 @@ import com.aether.core.common.log.SafeLogger
 import com.aether.core.media.container.IsoBmff
 import com.aether.core.media.container.Mp4FastStart
 import com.aether.core.media.storage.MediaWorkspace
+import com.google.common.collect.ImmutableList
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -96,18 +99,22 @@ class VideoTranscoder @Inject constructor(
     /** Progress of the running transcode in [0, 1]. */
     val progress: StateFlow<Float> = _progress.asStateFlow()
 
+    /**
+     * The output size [transcode] will produce for [request] on this device: the preset target made legal for the
+     * encoder that will run (Gate 140, gap G10). Callers and device tests can assert against it.
+     */
+    suspend fun plannedSize(request: VideoTranscodeRequest): EncoderSizePlan = setup(request).plan
+
     suspend fun transcode(request: VideoTranscodeRequest): TranscodedVideo {
-        val info = withContext(dispatchers.io) { probe.probe(request.source) }
-        val encoders = withContext(dispatchers.default) { VideoCodecSelector.hardwareEncoders() }
-        val codec = VideoCodecSelector.select(request.allowedCodecs, encoders)
-        val (w, h) = request.squareEdge?.let { VideoGeometry.squareSize(info.displayWidth, info.displayHeight, it) }
-            ?: VideoGeometry.targetSize(info.displayWidth, info.displayHeight, request.preset.shortEdge)
+        val (info, codec, encoder, plan) = setup(request)
+        if (plan.reducedByEncoder) SafeLogger.i(TAG) { "encoder limits: ${plan.width}x${plan.height} instead of the preset size" }
+        val (w, h) = plan.width to plan.height
         val bitrate = codec.scaleBitrate(request.videoBitrate ?: request.preset.videoBitrate)
         val output = workspace.newOutgoingFile("mp4")
         val result = coroutineScope {
             val poller = launch(dispatchers.main) { pollProgress() }
             try {
-                withContext(dispatchers.main) { export(request, codec, w, h, bitrate, info, output) }
+                withContext(dispatchers.main) { export(request, codec, encoder, w, h, bitrate, info, output) }
             } finally {
                 poller.cancel()
             }
@@ -137,9 +144,29 @@ class VideoTranscoder @Inject constructor(
         }
     }
 
+    private data class Setup(val info: VideoInfo, val codec: VideoCodec, val encoder: MediaCodecInfo?, val plan: EncoderSizePlan)
+
+    private suspend fun setup(request: VideoTranscodeRequest): Setup {
+        val info = withContext(dispatchers.io) { probe.probe(request.source) }
+        return withContext(dispatchers.default) {
+            val codec = VideoCodecSelector.select(request.allowedCodecs, VideoCodecSelector.hardwareEncoders())
+            val encoder = VideoEncoderCatalog.preferred(codec.mimeType)
+            val plan = EncoderSizePolicy.plan(
+                sourceWidth = info.displayWidth,
+                sourceHeight = info.displayHeight,
+                shortEdge = request.squareEdge ?: request.preset.shortEdge,
+                square = request.squareEdge != null,
+                caps = encoder?.let { VideoEncoderCatalog.capabilities(it, codec.mimeType) },
+            )
+            Setup(info, codec, encoder, plan)
+        }
+    }
+
+    @Suppress("LongParameterList")
     private suspend fun export(
         request: VideoTranscodeRequest,
         codec: VideoCodec,
+        encoder: MediaCodecInfo?,
         width: Int,
         height: Int,
         bitrate: Int,
@@ -152,11 +179,16 @@ class VideoTranscoder @Inject constructor(
                 AudioEncoderSettings.Builder().setBitrate(request.audioBitrate ?: request.preset.audioBitrate).build(),
             )
             .setEnableFallback(true)
-            .build()
+        // Pin the encoder the size was planned for, so the planned size is the encoded size.
+        if (encoder != null) {
+            encoderFactory.setVideoEncoderSelector { mime ->
+                if (mime == codec.mimeType) ImmutableList.of(encoder) else EncoderSelector.DEFAULT.selectEncoderInfos(mime)
+            }
+        }
         val transformer = Transformer.Builder(context)
             .setVideoMimeType(codec.mimeType)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
-            .setEncoderFactory(encoderFactory)
+            .setEncoderFactory(encoderFactory.build())
             .setMuxerFactory(InAppMp4Muxer.Factory())
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
