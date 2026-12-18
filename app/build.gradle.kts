@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.aether.android.compose)
     alias(libs.plugins.aether.android.hilt)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.baselineprofile)
 }
 
 /*
@@ -104,12 +105,37 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
-        create("benchmark") {
-            initWith(getByName("release"))
-            matchingFallbacks += listOf("release")
-            signingConfig = signingConfigs.getByName("debug")
-            isDebuggable = false
-            proguardFiles("benchmark-rules.pro")
+    }
+    /*
+     * Phase 181: the androidx.baselineprofile plugin adds two release-derived build types, nonMinifiedRelease (profile
+     * generation) and benchmarkRelease (macrobenchmarks). Only those two get the benchmark fixture (a registered
+     * account plus a deterministic chat corpus seeded by `am broadcast`); debug and release never contain it.
+     */
+    sourceSets {
+        listOf("nonMinifiedRelease", "benchmarkRelease").forEach { name ->
+            maybeCreate(name).apply {
+                kotlin.srcDirs("src/benchmarkFixture/kotlin", "src/benchmarkCorpus/kotlin")
+            }
+        }
+        // The plugin's build types have no unit-test variants, so the pure corpus planner is unit-tested with debug.
+        getByName("testDebug").kotlin.srcDirs("src/benchmarkCorpus/kotlin", "src/testBenchmarkCorpus/kotlin")
+    }
+}
+
+// Phase 181: baseline + startup profiles come from :benchmark (`./gradlew :app:generateBaselineProfile`, run in CI on
+// an API 34 emulator) and are written to src/main/generated/baselineProfiles, which AGP compiles into every release.
+baselineProfile {
+    mergeIntoMain = true
+    saveInSrc = true
+    automaticGenerationDuringBuild = false
+    dexLayoutOptimization = true
+}
+
+// The fixture's receiver is declared in an extra manifest that only the two benchmark build types merge.
+androidComponents {
+    onVariants { variant ->
+        if (variant.buildType in setOf("nonMinifiedRelease", "benchmarkRelease")) {
+            variant.sources.manifests.addStaticManifestFile("src/benchmarkFixture/AndroidManifest.xml")
         }
     }
 }
@@ -161,6 +187,8 @@ dependencies {
     implementation(libs.playServices.cronet)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.androidx.compose.ui.test.junit4.accessibility)
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(projects.benchmark)
 
     // Phase 185: leak detection in debug builds only; the release runtime classpath never sees LeakCanary.
     debugImplementation(libs.leakcanary)

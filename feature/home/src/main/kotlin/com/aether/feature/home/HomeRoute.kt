@@ -1,5 +1,6 @@
 package com.aether.feature.home
 
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -14,6 +15,8 @@ import com.aether.feature.home.ui.HomeScreen
 @Composable
 fun HomeRoute(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Time to full display (phase 182): the chat list has been hydrated from the encrypted database.
+    ReportDrawnWhen { !state.loading }
     // An open vault never outlives the app going to the background.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.lockVault() }
     val events = remember(viewModel) {

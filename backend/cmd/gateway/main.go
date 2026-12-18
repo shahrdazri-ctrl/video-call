@@ -64,7 +64,7 @@ func run(logger *slog.Logger) error {
 		Addr:              cfg.HTTPAddr,
 		Handler:           server.AltSvc(h3, gw.Handler),
 		TLSConfig:         tlsCfg,
-		ReadHeaderTimeout: 10 * time.Second,
+		ReadHeaderTimeout: server.ReadHeaderTimeout,
 	}
 	errc := make(chan error, 2)
 	go func() { errc <- h3.ListenAndServe() }()

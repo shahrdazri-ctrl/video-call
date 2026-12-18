@@ -46,6 +46,8 @@ import com.aether.feature.settings.theme.labelRes
 import com.aether.feature.settings.ui.SettingsScreenScaffold
 import com.aether.feature.settings.ui.SettingsSecondaryButton
 import com.aether.feature.settings.ui.SettingsSection
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 
 @Composable
 fun ChatAppearanceRoute(onBack: () -> Unit, viewModel: ChatAppearanceViewModel = hiltViewModel()) {
@@ -94,7 +96,7 @@ fun ChatAppearanceScreen(
         item(key = "palette") {
             SettingsSection(title = stringResource(R.string.settings_chat_appearance_theme)) {
                 SwatchRow(
-                    options = listOf<AetherPalette?>(null) + AetherPalette.entries,
+                    options = PALETTE_OPTIONS,
                     selected = state.palette,
                     key = { it?.name ?: "default" },
                     label = { palette -> palette?.let { stringResource(it.labelRes()) } ?: appDefault },
@@ -110,7 +112,7 @@ fun ChatAppearanceScreen(
         item(key = "gradient") {
             SettingsSection(title = stringResource(R.string.settings_chat_appearance_bubble_color)) {
                 SwatchRow(
-                    options = listOf<GradientPreset?>(null) + GradientPreset.entries,
+                    options = GRADIENT_OPTIONS,
                     selected = state.gradient,
                     key = { it?.name ?: "default" },
                     label = { preset -> preset?.let { stringResource(it.labelRes()) } ?: appDefault },
@@ -148,7 +150,7 @@ internal fun GradientPreset.labelRes(): Int = when (this) {
 /** Horizontal single-choice row of circular swatches; a `null` brush renders the "app default" swatch. */
 @Composable
 private fun <T> SwatchRow(
-    options: List<T>,
+    options: ImmutableList<T>,
     selected: T,
     key: (T) -> String,
     label: @Composable (T) -> String,
@@ -193,3 +195,9 @@ private fun <T> SwatchRow(
         }
     }
 }
+
+/** `null` first: the "app default" swatch. */
+private val PALETTE_OPTIONS: ImmutableList<AetherPalette?> =
+    (listOf<AetherPalette?>(null) + AetherPalette.entries).toImmutableList()
+private val GRADIENT_OPTIONS: ImmutableList<GradientPreset?> =
+    (listOf<GradientPreset?>(null) + GradientPreset.entries).toImmutableList()

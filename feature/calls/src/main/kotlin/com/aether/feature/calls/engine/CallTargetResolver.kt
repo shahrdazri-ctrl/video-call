@@ -1,5 +1,6 @@
 package com.aether.feature.calls.engine
 
+import androidx.compose.runtime.Immutable
 import com.aether.core.common.dispatchers.AetherDispatchers
 import com.aether.core.common.hexToBytes
 import com.aether.core.common.id.Ulid
@@ -17,6 +18,7 @@ import kotlinx.coroutines.withContext
 sealed interface CallTarget {
     class Direct(val peerUserId: ByteArray) : CallTarget
 
+    @Immutable
     class Group(val groupId: ByteArray, val title: String, val selfName: String) : CallTarget
 }
 

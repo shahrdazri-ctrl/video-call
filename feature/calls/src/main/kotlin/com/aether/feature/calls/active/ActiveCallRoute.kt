@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -137,7 +138,8 @@ fun ActiveCallRoute(
     }
 }
 
-/** Parameters of a call placed from a chat ("start call"). */
+/** Parameters of a call placed from a chat ("start call"); never mutated, so a stable composable parameter. */
+@Immutable
 class OutgoingCall(val peerUserId: ByteArray, val video: Boolean)
 
 /** The in-app ongoing-call banner hides while this screen is in the foreground and not shrunk into PiP. */

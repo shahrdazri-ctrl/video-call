@@ -12,6 +12,7 @@ dependencies {
     implementation(projects.core.sync)
     implementation(projects.core.crypto)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material.iconsCore)
 
     testImplementation(projects.core.proto)

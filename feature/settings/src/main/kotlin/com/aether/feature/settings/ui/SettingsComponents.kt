@@ -62,6 +62,8 @@ import com.aether.core.designsystem.glass.AetherGlassSurface
 import com.aether.core.designsystem.scaffold.AetherScaffold
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.feature.settings.R
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 /** Accessibility visuals applied to every settings surface (Phase 177). */
 @Immutable
@@ -232,7 +234,7 @@ fun SettingsNavigationRow(
     iconTint: Color = AetherTheme.colors.accent,
     showChevron: Boolean = true,
     enabled: Boolean = true,
-    customActions: List<CustomAccessibilityAction> = emptyList(),
+    customActions: ImmutableList<CustomAccessibilityAction> = persistentListOf(),
 ) {
     Row(
         modifier = modifier
