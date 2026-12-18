@@ -1,0 +1,68 @@
+name: 2G chaos suite
+
+# Phase 187: the smoke flow (E2EE messaging, resumable media upload, call signalling, SFU grant) through a
+# 32 kbps / 800 ms RTT / 25 % loss link with a 15 s blackout every minute. The in-process job runs the real-time
+# profile against an in-process gateway; the stack job runs it against the docker compose stack.
+on:
+  push:
+    branches: ["main"]
+    paths: ["backend/**", "scripts/run_chaos_suite.sh", "scripts/run_e2e_stack.sh", ".github/workflows/chaos.yml"]
+  schedule:
+    - cron: "37 3 * * 2"
+  workflow_dispatch:
+
+concurrency:
+  group: chaos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  in-process:
+    name: 2G profile (in-process gateway)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: backend/go.sum
+      - name: Link emulator and compressed chaos suite
+        working-directory: backend
+        run: go test -count=1 -race ./internal/chaos/...
+      - name: Real-time 2G profile
+        working-directory: backend
+        env:
+          AETHER_CHAOS_FULL: "1"
+        run: go test -count=1 -v -timeout 40m -run TwoGProfile ./internal/chaos/ | tee chaos-2g.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chaos-2g-in-process
+          path: backend/chaos-2g.log
+          if-no-files-found: ignore
+
+  stack:
+    name: 2G profile (docker stack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: backend/go.sum
+      - name: Stack + chaos suite
+        run: scripts/run_chaos_suite.sh 2>&1 | tee chaos-stack.log; exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chaos-2g-stack
+          path: chaos-stack.log
+          if-no-files-found: ignore
+      - name: Tear down
+        if: always()
+        working-directory: backend
+        run: docker compose -p aether-chaos down -v --remove-orphans
