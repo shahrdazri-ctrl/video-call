@@ -31,6 +31,8 @@ jobs:
         run: ./gradlew ktlintCheck detekt --continue
       - name: Unit tests
         run: ./gradlew testDebugUnitTest :core:common:test :core:proto:test --continue
+      - name: Core coverage gate (line coverage of :core:* >= 85%)
+        run: ./gradlew koverVerifyCore koverLogCore
       - name: Android lint
         run: ./gradlew lintDebug --continue
       - name: Assemble debug
