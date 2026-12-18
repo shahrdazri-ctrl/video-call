@@ -7,6 +7,8 @@
     <string name="home_pinned">Pinned</string>
     <string name="home_all_chats">All chats</string>
     <string name="home_archived">Archived (%1$d)</string>
+    <string name="home_archived_title">Archived</string>
+    <string name="home_archived_empty">No archived chats</string>
     <string name="home_empty_title">No chats yet</string>
     <string name="home_empty_body">Find people you know, then say hello. Every message is end-to-end encrypted.</string>
     <string name="home_your_story">Your story</string>

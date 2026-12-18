@@ -22,8 +22,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.aether.app.navigation.AetherNavHost
 import com.aether.app.navigation.DeepLinkRequest
 import com.aether.app.platform.SavedMessages
@@ -32,6 +34,8 @@ import com.aether.app.platform.share.SharedContent
 import com.aether.core.common.id.Ulid
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherLinks
+import com.aether.core.crypto.secure.SecureWindowController
+import com.aether.core.crypto.secure.SecureWindowHost
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.core.designsystem.theme.prefs.ThemePreferencesRepository
 import com.aether.core.webrtc.notification.CallIntents
@@ -42,7 +46,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity :
+    ComponentActivity(),
+    SecureWindowHost {
+    /** Sole owner of this window's FLAG_SECURE (per-chat, view-once, recovery key, Recents privacy). */
+    @Inject
+    override lateinit var secureWindow: SecureWindowController
+
     @Inject
     lateinit var themePreferences: ThemePreferencesRepository
 
@@ -61,6 +71,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         splash.setKeepOnScreenCondition { startup.route.value == StartRoute.Pending }
         if (savedInstanceState == null) handle(intent)
+        // Recents-thumbnail privacy belongs to the app lock (Phase 053), which no settings screen enables yet; without
+        // it, the legacy FLAG_SECURE fallback would block every screenshot on API < 33.
+        secureWindow.setHideInRecents(false)
+        secureWindow.apply(this)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.CREATED) {
+                secureWindow.policy.collect { secureWindow.apply(this@MainActivity) }
+            }
+        }
         setContent {
             AetherTheme(repository = themePreferences) {
                 val route by startup.route.collectAsStateWithLifecycle()

@@ -43,6 +43,7 @@ import com.aether.core.sync.chat.OutgoingContent
 import com.aether.core.sync.chat.SendOptions
 import com.aether.feature.chat.R
 import com.aether.feature.chat.conversation.ComposerUi
+import com.aether.feature.chat.conversation.SecureChatWindow
 import com.aether.feature.chat.conversation.TimelineMath
 import com.aether.feature.chat.conversation.components.ComposerCallbacks
 import com.aether.feature.chat.conversation.components.ComposerDock
@@ -88,7 +89,7 @@ class ThreadViewModel @Inject constructor(
     private val messages: MessageRepository,
     private val clock: Clock,
 ) : ViewModel() {
-    private val chatId: Ulid = Ulid.parse(requireNotNull(savedStateHandle.get<String>(ARG_CHAT_ID)))
+    val chatId: Ulid = Ulid.parse(requireNotNull(savedStateHandle.get<String>(ARG_CHAT_ID)))
     private val rootId: Ulid = Ulid.parse(requireNotNull(savedStateHandle.get<String>(ARG_ROOT_ID)))
     private val text = MutableStateFlow("")
     private val reply = MutableStateFlow<ReplyPreviewUi?>(null)
@@ -180,6 +181,7 @@ class ThreadViewModel @Inject constructor(
 
 @Composable
 fun ThreadRoute(onBack: () -> Unit, viewModel: ThreadViewModel = hiltViewModel()) {
+    SecureChatWindow(viewModel.chatId.toString())
     val state by viewModel.state.collectAsStateWithLifecycle()
     val replies = viewModel.replies.collectAsLazyPagingItems()
     ThreadScreen(state, replies, viewModel, onBack)

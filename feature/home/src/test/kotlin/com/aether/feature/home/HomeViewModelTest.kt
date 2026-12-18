@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.aether.feature.home.data.ChatListActions
 import com.aether.feature.home.data.HomeData
 import com.aether.feature.home.data.HomeRepository
+import com.aether.feature.home.model.ChatRowUi
 import com.aether.feature.home.model.ChatSwipeAction
 import com.aether.feature.home.model.FolderEditorUi
 import com.aether.feature.home.model.FolderRule
@@ -45,6 +46,8 @@ class HomeViewModelTest {
     private val saved = mutableListOf<FolderUi>()
     private val deleted = mutableListOf<String>()
     private val repository = object : HomeRepository {
+        override fun observeArchived(): Flow<List<ChatRowUi>> = data.filterNotNull().map { it.rows }
+
         override fun observeHome(tab: HomeTab, vaultFolder: String?): Flow<HomeData> {
             requests += tab to vaultFolder
             return data.filterNotNull().map { d -> if (tab == HomeTab.Vault && vaultFolder == null) d.copy(rows = emptyList()) else d }

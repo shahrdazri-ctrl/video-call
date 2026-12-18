@@ -160,6 +160,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.playServices.cronet)
     implementation(libs.kotlinx.coroutines.android)
+    testImplementation(libs.androidx.compose.ui.test.junit4.accessibility)
 
     // Phase 185: leak detection in debug builds only; the release runtime classpath never sees LeakCanary.
     debugImplementation(libs.leakcanary)

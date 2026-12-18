@@ -148,6 +148,10 @@ abstract class ChatDao {
     @Query("SELECT id FROM chats WHERE unread_count > 0")
     abstract fun observeUnreadIds(): Flow<List<Ulid>>
 
+    /** Chats with per-chat screen security on; the window owner keeps FLAG_SECURE while one is open (Phase 180). */
+    @Query("SELECT id FROM chats WHERE is_screen_secure = 1")
+    abstract fun observeScreenSecureIds(): Flow<List<Ulid>>
+
     @Query("SELECT COUNT(*) FROM chats WHERE is_archived = 1 AND is_locked = 0")
     abstract fun observeArchivedCount(): Flow<Int>
 

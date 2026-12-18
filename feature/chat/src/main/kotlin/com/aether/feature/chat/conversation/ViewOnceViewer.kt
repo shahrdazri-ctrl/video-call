@@ -3,7 +3,6 @@ package com.aether.feature.chat.conversation
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,13 +22,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -44,17 +41,12 @@ import com.aether.feature.chat.model.MessageUiModel
 import java.io.File
 
 /**
- * Phase 103 — full-screen view-once viewer. The window is `FLAG_SECURE` while it is open (no screenshots, no
+ * Phase 103 — full-screen view-once viewer. The window is `FLAG_SECURE` ([SecureSurface]) while it is open (no screenshots, no
  * recents thumbnail); closing it calls [onClose], which wipes the content and keys via the repository.
  */
 @Composable
 fun ViewOnceViewer(message: MessageUiModel, onClose: () -> Unit) {
-    val context = LocalContext.current
-    DisposableEffect(context) {
-        val window = context.findActivity()?.window
-        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
+    SecureSurface()
     BackHandler(onBack = onClose)
     val host = LocalChatMediaHost.current
     Box(

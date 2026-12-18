@@ -218,6 +218,7 @@ fun ConversationRoute(
     val context = LocalContext.current
     var toast by remember { mutableStateOf<Int?>(null) }
     val shareTitle = stringResource(R.string.chat_share_title)
+    SecureChatWindow(viewModel.chatId.toString())
     val startVoiceNote = remember(viewModel) { viewModel.consumeVoiceNoteRequest() }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(startVoiceNote) {

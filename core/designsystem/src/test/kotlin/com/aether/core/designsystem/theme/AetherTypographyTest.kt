@@ -1,6 +1,7 @@
 package com.aether.core.designsystem.theme
 
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.lerp
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -64,5 +65,18 @@ class AetherTypographyTest {
         assertEquals(AetherFonts.JetBrainsMono, typography.telemetry.fontFamily)
         assertEquals(AetherFonts.PlusJakartaSans, typography.body.fontFamily)
         assertEquals(typography.body, typography.toMaterialTypography().bodyLarge)
+    }
+
+    @Test
+    fun everyMaterialStylePairInterpolatesSoAnimatedTextFieldLabelsDoNotCrash() {
+        // OutlinedTextField lerps its label between bodyLarge and bodySmall; mixing sp and em letter spacing throws.
+        val m3 = AetherTypography.forFontScale(1f).toMaterialTypography()
+        val styles = listOf(
+            m3.displayLarge, m3.displayMedium, m3.displaySmall, m3.headlineLarge, m3.headlineMedium, m3.headlineSmall,
+            m3.titleLarge, m3.titleMedium, m3.titleSmall, m3.bodyLarge, m3.bodyMedium, m3.bodySmall,
+            m3.labelLarge, m3.labelMedium, m3.labelSmall,
+        )
+        styles.forEach { a -> styles.forEach { b -> lerp(a, b, 0.5f) } }
+        assertTrue(styles.all { it.letterSpacing.isEm })
     }
 }

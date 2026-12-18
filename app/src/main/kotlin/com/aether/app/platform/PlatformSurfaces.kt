@@ -13,8 +13,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Phases 178–179 — Android surfaces outside the app window (share-sheet and launcher shortcuts, home-screen widgets,
- * message notifications dismissed once read anywhere), kept in step with the database for the lifetime of a
+ * Phases 178–180 — Android surfaces outside the app window (share-sheet and launcher shortcuts, home-screen widgets,
+ * message notifications dismissed once read anywhere, per-chat screen security), kept in step with the database for the lifetime of a
  * registered session and cleared when that session ends.
  */
 @Singleton
@@ -23,9 +23,11 @@ class PlatformSurfaces @Inject constructor(
     private val widgets: WidgetRefresher,
     private val pendingShare: PendingShareStore,
     private val notificationReads: NotificationReadReconciler,
+    private val secureChats: SecureChatsSync,
 ) {
     fun start(scope: CoroutineScope) {
         scope.launch { notificationReads.run() }
+        scope.launch { secureChats.run() }
         scope.launch { shortcuts.run() }
         scope.launch { widgets.run() }
         scope.launch {
