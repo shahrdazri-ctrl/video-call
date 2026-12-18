@@ -1,0 +1,78 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="stories_close">بستن داستان‌ها</string>
+    <string name="stories_reply_hint">پاسخ خصوصی…</string>
+    <string name="stories_reply_send">ارسال پاسخ</string>
+    <string name="stories_reply_cancel">لغو پاسخ</string>
+    <string name="stories_react">واکنش با %1$s</string>
+    <string name="stories_reaction_sent">واکنش فرستاده شد</string>
+    <string name="stories_delete">حذف داستان</string>
+    <string name="stories_loading_hd">دریافت نسخهٔ باکیفیت</string>
+    <string name="stories_media_pending">در انتظار اتصال</string>
+    <string name="stories_progress">داستان %1$d از %2$d</string>
+    <string name="stories_text_card">داستان متنی، %1$s</string>
+    <string name="stories_photo">داستان تصویری</string>
+    <string name="stories_video">داستان ویدیویی</string>
+    <string name="stories_just_now">اکنون</string>
+    <plurals name="stories_minutes_ago">
+        <item quantity="one">%d دقیقه</item>
+        <item quantity="other">%d دقیقه</item>
+    </plurals>
+    <plurals name="stories_hours_ago">
+        <item quantity="one">%d ساعت</item>
+        <item quantity="other">%d ساعت</item>
+    </plurals>
+    <plurals name="stories_seen_by">
+        <item quantity="one">%d نفر دیده‌اند</item>
+        <item quantity="other">%d نفر دیده‌اند</item>
+    </plurals>
+    <string name="stories_viewers_title">بینندگان</string>
+    <string name="stories_viewers_empty">هنوز کسی ندیده است</string>
+    <string name="stories_viewers_close">پنهان کردن بینندگان</string>
+    <string name="stories_title">داستان‌ها</string>
+    <string name="stories_back">بازگشت</string>
+    <string name="stories_my_story">داستان من</string>
+    <string name="stories_add">افزودن داستان</string>
+    <string name="stories_empty">مخاطبانتان در ۲۴ ساعت گذشته داستانی منتشر نکرده‌اند</string>
+    <plurals name="stories_new_count">
+        <item quantity="one">%d تازه</item>
+        <item quantity="other">%d تازه</item>
+    </plurals>
+    <string name="stories_all_seen">همه دیده شده‌اند</string>
+    <string name="studio_title">داستان تازه</string>
+    <string name="studio_close">حذف پیش‌نویس داستان</string>
+    <string name="studio_mode_text">متن</string>
+    <string name="studio_mode_photo">عکس</string>
+    <string name="studio_text_hint">بنویسید…</string>
+    <string name="studio_caption_hint">افزودن توضیح</string>
+    <string name="studio_font">قلم %1$s</string>
+    <string name="studio_gradient">پس‌زمینهٔ %1$s</string>
+    <string name="studio_pick_photo">انتخاب از نگارخانه</string>
+    <string name="studio_take_photo">عکس گرفتن</string>
+    <string name="studio_edit_photo">نقاشی و نوشتن</string>
+    <string name="studio_remove_photo">برداشتن عکس</string>
+    <string name="studio_post">نمایش صفحه</string>
+    <string name="studio_posting">در حال انتشار…</string>
+    <string name="studio_share_with">نمایش به %1$s</string>
+    <string name="studio_audience_title">چه کسانی داستان را ببینند؟</string>
+    <string name="studio_audience_all">مخاطبان من</string>
+    <string name="studio_audience_except">مخاطبان من به‌جز…</string>
+    <string name="studio_audience_close">دوستان نزدیک</string>
+    <string name="studio_audience_only">فقط این افراد…</string>
+    <string name="studio_audience_done">انجام شد</string>
+    <string name="studio_list_edit">ویرایش فهرست</string>
+    <string name="studio_list_title_except">پنهان کردن داستان از</string>
+    <string name="studio_list_title_close">دوستان نزدیک</string>
+    <string name="studio_list_title_only">نمایش فقط به</string>
+    <string name="studio_list_save">ذخیره</string>
+    <string name="studio_list_empty">برای اشتراک داستان، مخاطب اضافه کنید</string>
+    <plurals name="studio_list_count">
+        <item quantity="one">%d نفر</item>
+        <item quantity="other">%d نفر</item>
+    </plurals>
+    <string name="studio_error_photo">آماده‌سازی عکس ممکن نشد. عکس دیگری انتخاب کنید.</string>
+    <string name="studio_error_post">داستان ذخیره نشد. دوباره تلاش کنید.</string>
+    <string name="studio_error_video">انتشار ویدیو در داستان ممکن نیست. یک عکس انتخاب کنید.</string>
+    <string name="studio_error_camera">برای عکس گرفتن دسترسی به دوربین لازم است.</string>
+    <string name="studio_preparing">آماده‌سازی عکس…</string>
+</resources>

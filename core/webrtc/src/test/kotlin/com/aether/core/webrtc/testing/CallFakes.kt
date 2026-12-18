@@ -13,6 +13,7 @@ import com.aether.core.webrtc.net.NetworkHandover
 import com.aether.core.webrtc.screenshare.ScreenShareRequest
 import com.aether.core.webrtc.sdp.OpusParameters
 import com.aether.core.webrtc.session.CallVideoTracks
+import com.aether.core.webrtc.session.CameraFacing
 import com.aether.core.webrtc.session.LocalCallIdentity
 import com.aether.core.webrtc.session.PeerEvent
 import com.aether.core.webrtc.session.PeerSession
@@ -31,6 +32,7 @@ class FakePeerSession(val config: PeerSessionConfig) : PeerSession {
     val remoteCandidates = mutableListOf<IceCandidateSpec>()
     val sentData = mutableListOf<ByteArray>()
     var micEnabled = true
+    var cameraAvailable = true
     var cameraOn = false
     var videoSending = true
     var lastOpus: OpusParameters? = null
@@ -65,11 +67,20 @@ class FakePeerSession(val config: PeerSessionConfig) : PeerSession {
     }
 
     override suspend fun setCameraEnabled(enabled: Boolean): Boolean {
-        cameraOn = enabled
-        return true
+        cameraOn = enabled && cameraAvailable
+        return !enabled || cameraAvailable
     }
 
-    override suspend fun switchCamera(): Boolean = cameraOn
+    override var cameraFacing = CameraFacing.FRONT
+    override suspend fun switchCamera(): Boolean {
+        if (cameraOn) cameraFacing = cameraFacing.flipped()
+        return cameraOn
+    }
+
+    var uplink: Long? = null
+    override fun updateUplink(bps: Long?, audioBps: Long) {
+        uplink = bps
+    }
 
     override fun setVideoSendAllowed(allowed: Boolean) {
         videoSending = allowed

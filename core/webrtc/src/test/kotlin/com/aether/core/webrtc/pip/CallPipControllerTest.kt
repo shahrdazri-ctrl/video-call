@@ -39,8 +39,8 @@ class CallPipControllerTest {
         aspectNumerator = 9,
         aspectDenominator = 16,
         actions = listOf(
-            PipActionSpec(CallIntents.ACTION_TOGGLE_MUTE, "Mute", PipIcons.DEFAULT.mic),
-            PipActionSpec(CallIntents.ACTION_HANG_UP, "Hang up", PipIcons.DEFAULT.hangUp),
+            PipActionSpec(CallIntents.ACTION_TOGGLE_MUTE, "بی‌صدا", PipIcons.DEFAULT.mic),
+            PipActionSpec(CallIntents.ACTION_HANG_UP, "پایان تماس", PipIcons.DEFAULT.hangUp),
         ),
         autoEnter = true,
     )
@@ -53,7 +53,7 @@ class CallPipControllerTest {
     fun paramsCarryRatioActionsAndAutoEnter() {
         val params = controller.params(spec)
         assertEquals(Rational(9, 16), params.aspectRatio)
-        assertEquals(listOf("Mute", "Hang up"), params.actions.map { it.title.toString() })
+        assertEquals(listOf("بی‌صدا", "پایان تماس"), params.actions.map { it.title.toString() })
         assertTrue(params.isAutoEnterEnabled)
         assertTrue(params.isSeamlessResizeEnabled)
     }

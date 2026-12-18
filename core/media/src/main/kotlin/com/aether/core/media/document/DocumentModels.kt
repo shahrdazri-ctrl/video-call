@@ -1,22 +1,23 @@
 package com.aether.core.media.document
 
 import androidx.compose.runtime.Immutable
+import com.aether.core.common.persianDigits
 import java.util.Locale
 
 /** Coarse document families: drive the bubble icon/tint and which inline previewer opens. */
 enum class DocumentKind(val label: String) {
-    PDF("PDF"),
-    TEXT("TXT"),
-    CODE("CODE"),
-    AUDIO("AUDIO"),
-    IMAGE("IMG"),
-    VIDEO("VIDEO"),
-    ARCHIVE("ZIP"),
-    SPREADSHEET("SHEET"),
-    PRESENTATION("SLIDES"),
-    WORD("DOC"),
-    APK("APK"),
-    OTHER("FILE"),
+    PDF("سند"),
+    TEXT("متن"),
+    CODE("کد"),
+    AUDIO("صدا"),
+    IMAGE("عکس"),
+    VIDEO("فیلم"),
+    ARCHIVE("فشرده"),
+    SPREADSHEET("جدول"),
+    PRESENTATION("ارائه"),
+    WORD("سند"),
+    APK("برنامه"),
+    OTHER("پرونده"),
     ;
 
     val hasInlinePreview: Boolean get() = this == PDF || this == TEXT || this == CODE || this == AUDIO
@@ -89,11 +90,11 @@ fun formatBytes(bytes: Long): String {
     val mb = kb * kb
     val gb = mb * kb
     return when {
-        bytes < kb -> "$bytes B"
-        bytes < mb -> String.format(Locale.ROOT, "%.0f KB", bytes / kb)
-        bytes < gb -> String.format(Locale.ROOT, "%.1f MB", bytes / mb)
-        else -> String.format(Locale.ROOT, "%.2f GB", bytes / gb)
-    }
+        bytes < kb -> "$bytes بایت"
+        bytes < mb -> String.format(Locale.ROOT, "%.0f کیلوبایت", bytes / kb)
+        bytes < gb -> String.format(Locale.ROOT, "%.1f مگابایت", bytes / mb)
+        else -> String.format(Locale.ROOT, "%.2f گیگابایت", bytes / gb)
+    }.persianDigits().replace('.', '٫')
 }
 
 private fun formatDuration(ms: Long): String {
@@ -102,5 +103,5 @@ private fun formatDuration(ms: Long): String {
         String.format(Locale.ROOT, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
     } else {
         String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60)
-    }
+    }.persianDigits()
 }

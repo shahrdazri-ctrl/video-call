@@ -102,10 +102,12 @@ class SimRelay(private val clock: FakeClock) {
     /** Every accepted client send (what went over the sender's uplink). */
     val uplink = mutableListOf<EncryptedMessage>()
 
+    @Synchronized
     fun register(address: ProtocolAddress) {
         directory.getOrPut(address.name) { mutableListOf() } += address.deviceId
     }
 
+    @Synchronized
     fun accept(from: ProtocolAddress, message: EncryptedMessage): ServerFrame {
         uplink += message
         val stamped = message.toBuilder()
@@ -127,8 +129,10 @@ class SimRelay(private val clock: FakeClock) {
         return serverFrame { receipt = serverReceipt { messageId = message.id; queuedDevices = targets.size } }
     }
 
+    @Synchronized
     fun take(device: ProtocolAddress): List<EncryptedMessage> = mailboxes.remove(device).orEmpty()
 
+    @Synchronized
     fun pending(): Int = mailboxes.values.sumOf { it.size }
 
     private fun devicesOf(user: String) = directory[user].orEmpty().map { ProtocolAddress(user, it) }
@@ -171,7 +175,9 @@ class GroupNetwork(val clock: FakeClock = FakeClock()) {
      */
     suspend fun deliverAll(): Int {
         var applied = 0
+        var rounds = 0
         do {
+            check(++rounds <= 100) { "Simulated group delivery did not converge. Pending envelopes: ${relay.pending()}" }
             devices.forEach { it.outbox.drain() }
             var moved = 0
             devices.forEach { device ->
@@ -209,7 +215,7 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
     }
 
     /** Every frame this device sent (SKDMs and outbox envelopes). */
-    val sentFrames = mutableListOf<ClientFrame>()
+    val sentFrames: MutableList<ClientFrame> = java.util.Collections.synchronizedList(mutableListOf())
     private val transport: suspend (ClientFrame) -> ServerFrame = { frame ->
         sentFrames += frame
         network.relay.accept(address, frame.send)

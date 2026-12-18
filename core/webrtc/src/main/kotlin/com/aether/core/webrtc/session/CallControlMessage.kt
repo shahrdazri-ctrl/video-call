@@ -7,17 +7,20 @@ package com.aether.core.webrtc.session
 sealed interface CallControlMessage {
     data class Muted(val muted: Boolean) : CallControlMessage
     data class CameraOn(val on: Boolean) : CallControlMessage
+    data class Presenting(val active: Boolean) : CallControlMessage
     data class Held(val held: Boolean) : CallControlMessage
 
     fun encode(): ByteArray = when (this) {
         is Muted -> byteArrayOf(TYPE_MUTED, flag(muted))
         is CameraOn -> byteArrayOf(TYPE_CAMERA, flag(on))
+        is Presenting -> byteArrayOf(TYPE_PRESENTING, flag(active))
         is Held -> byteArrayOf(TYPE_HELD, flag(held))
     }
 
     companion object {
         private const val TYPE_MUTED: Byte = 1
         private const val TYPE_CAMERA: Byte = 2
+        private const val TYPE_PRESENTING: Byte = 4
         private const val TYPE_HELD: Byte = 3
 
         /** Returns `null` for unknown/garbled messages (forward compatible). */
@@ -27,6 +30,7 @@ sealed interface CallControlMessage {
             return when (bytes[0]) {
                 TYPE_MUTED -> Muted(on)
                 TYPE_CAMERA -> CameraOn(on)
+                TYPE_PRESENTING -> Presenting(on)
                 TYPE_HELD -> Held(on)
                 else -> null
             }

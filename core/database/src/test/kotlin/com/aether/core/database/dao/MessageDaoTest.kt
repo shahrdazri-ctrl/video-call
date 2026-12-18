@@ -20,6 +20,7 @@ import com.aether.core.database.relation.MessageWithRelations
 import com.aether.core.database.search.MessageSearchEngine
 import com.aether.core.database.search.MessageSearchQuery
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -115,8 +116,15 @@ class MessageDaoTest {
 
     @Test
     fun relationsAreLoadedWithAConstantNumberOfQueriesPerPage() = runTest {
-        val statements = mutableListOf<String>()
-        val counted = TestDatabases.inMemoryWithQueryLog(data.clock) { statements += it }
+        val selects = AtomicInteger()
+        val counted = TestDatabases.inMemoryWithQueryLog(data.clock) { sql ->
+            // Room may finish its asynchronous invalidation scan during either page.
+            if (sql.trimStart().startsWith("SELECT", ignoreCase = true) &&
+                !sql.contains("room_table_modification_log", ignoreCase = true)
+            ) {
+                selects.incrementAndGet()
+            }
+        }
         try {
             counted.userDao().upsert(data.user("alice"))
             counted.chatDao().insert(data.chat(peer = "alice", id = chatId))
@@ -125,18 +133,16 @@ class MessageDaoTest {
                 val m = data.message(chatId, "message $i")
                 counted.messageDao().insertBundle(MessageBundle(m, attachments = listOf(data.attachment(m.id))))
             }
-            fun selects() = statements.count { it.trimStart().startsWith("SELECT", ignoreCase = true) }
-
             page(counted.messageDao().pagingSource(chatId), size = 5) // warm-up: one-time invalidation tracker setup
-            statements.clear()
+            selects.set(0)
             page(counted.messageDao().pagingSource(chatId), size = 10)
-            val smallPage = selects()
-            statements.clear()
+            val smallPage = selects.get()
+            selects.set(0)
             page(counted.messageDao().pagingSource(chatId), size = 50)
-            val largePage = selects()
+            val largePage = selects.get()
 
             assertEquals("query count must not grow with page size (no N+1)", smallPage, largePage)
-            assertTrue("expected a bounded number of relation queries, got $largePage", largePage <= 20)
+            assertTrue("expected a bounded number of relation queries, got $largePage", largePage in 1..20)
         } finally {
             counted.close()
         }

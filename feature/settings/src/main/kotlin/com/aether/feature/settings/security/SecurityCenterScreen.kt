@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.exceptions.CreateCredentialUnsupportedException
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aether.core.common.asciiDigits
 import com.aether.core.crypto.keystore.KeySecurityLevel
 import com.aether.core.crypto.transparency.AuditEventType
 import com.aether.core.database.model.DevicePlatform
@@ -419,7 +420,7 @@ private fun PinDialog(mode: PinDialogMode, onDismiss: () -> Unit, onConfirm: (Ch
     val needsNew = mode != PinDialogMode.Disable
     val valid = (!needsCurrent || TwoStepPinManager.isValidPin(current.toCharArray())) &&
         (!needsNew || (TwoStepPinManager.isValidPin(new.toCharArray()) && new == confirm))
-    val digitsOnly: (String) -> String = { input -> input.filter(Char::isDigit).take(TwoStepPinManager.PIN_LENGTH) }
+    val digitsOnly: (String) -> String = { input -> input.asciiDigits().filter(Char::isDigit).take(TwoStepPinManager.PIN_LENGTH) }
     val title = when (mode) {
         PinDialogMode.Create -> R.string.settings_security_enable_pin
         PinDialogMode.Change -> R.string.settings_security_change_pin

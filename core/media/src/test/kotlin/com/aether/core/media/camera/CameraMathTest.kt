@@ -33,9 +33,9 @@ class CameraMathTest {
 
     @Test
     fun evLabels() {
-        assertEquals("+0.7 EV", CameraMath.evLabel(2, 1, 3))
-        assertEquals("−1.0 EV", CameraMath.evLabel(-2, 1, 2))
-        assertEquals("±0.0 EV", CameraMath.evLabel(0, 1, 3))
+        assertEquals("+۰٫۷ نوردهی", CameraMath.evLabel(2, 1, 3))
+        assertEquals("−۱٫۰ نوردهی", CameraMath.evLabel(-2, 1, 2))
+        assertEquals("±۰٫۰ نوردهی", CameraMath.evLabel(0, 1, 3))
     }
 
     @Test

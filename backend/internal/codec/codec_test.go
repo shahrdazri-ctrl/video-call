@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
+	"runtime"
 	"sync"
 	"testing"
 )
@@ -189,5 +190,47 @@ func TestEmbeddedDictionaryHeader(t *testing.T) {
 	}
 	if id := binary.LittleEndian.Uint32(d[4:]); id != 1 {
 		t.Fatalf("dictionary id %d, want 1", id)
+	}
+}
+
+func TestRawFramesRespectDecodeLimit(t *testing.T) {
+	c, err := NewWithLimit(1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Decode(make([]byte, 1026)); err != ErrTooLarge {
+		t.Fatalf("expected limit for raw frame, got %v", err)
+	}
+}
+
+// BenchmarkChatBurst measures allocations and the codec's retained heap after a
+// parallel burst. Run alone with -run '^$' so background tests do not skew heap.
+func BenchmarkChatBurst(b *testing.B) {
+	payload := bytes.Repeat([]byte("قرار ما ساعت شش جلوی باغ نگارستان، منتظرت می‌مانم.\n"), 8)
+	b.SetBytes(int64(len(payload)))
+	b.ReportAllocs()
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	c, err := New()
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			decoded, err := c.Decode(c.Encode(payload))
+			if err != nil || !bytes.Equal(payload, decoded) {
+				b.Error("failed to round trip chat burst")
+				return
+			}
+		}
+	})
+	b.StopTimer()
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	runtime.KeepAlive(c)
+	if after.HeapAlloc > before.HeapAlloc {
+		b.ReportMetric(float64(after.HeapAlloc-before.HeapAlloc), "retained-B")
 	}
 }

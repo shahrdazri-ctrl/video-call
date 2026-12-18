@@ -131,8 +131,10 @@ protection that does not exist yet:
    (`CertificatePins.kt`, `CertificatePinningPolicy`), but `IntegrationModule.provideNetworkConfig` passes no pins, so
    the app relies on system WebPKI validation over TLS 1.3. Operators should add pins for their gateway.
 4. **Call signalling is not end-to-end encrypted** (see above).
-5. **The backend sends no push wake-ups.** Devices register FCM or UnifiedPush endpoints, but no backend code path
-   sends a push. Delivery relies on the relay connection and the mailbox drain on reconnect.
+5. **Push wake-ups are optional.** The configured provider can observe the destination and timing. A wake-up
+   contains no chat content, sender, call description or encryption key. The client syncs through the authenticated
+   relay. Without a [configured provider](docs/RELEASE_CHECKS.md#background-delivery), delivery relies on the live
+   connection and the mailbox drain on reconnect. A disconnected device can miss live calls.
 
 ## Security verification
 

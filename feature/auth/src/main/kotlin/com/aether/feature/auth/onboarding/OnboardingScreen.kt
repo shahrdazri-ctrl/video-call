@@ -10,18 +10,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
@@ -32,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -44,10 +49,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.theme.AetherColorScheme
 import com.aether.core.designsystem.theme.AetherTheme
-import com.aether.core.designsystem.wallpaper.AetherMeshGradient
+import com.aether.core.designsystem.theme.FlightMark
+import com.aether.core.designsystem.theme.GardenScene
+import com.aether.core.designsystem.theme.enamel
+import com.aether.core.designsystem.theme.porcelain
 import com.aether.feature.auth.R
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -121,24 +131,33 @@ fun OnboardingScreen(
     val motion = AetherTheme.motion
     val colors = AetherTheme.colors
     val page = pages[pager.currentPage]
-    val mesh = remember(page, colors) { OnboardingMesh.colorsFor(page, colors) }
+    val shape = RoundedCornerShape(22.dp)
     Box(modifier.fillMaxSize().background(colors.canvas).testTag(OnboardingTestTags.ROOT)) {
-        AetherMeshGradient(Modifier.fillMaxSize(), colors = mesh, animate = animateBackground)
+        val focus = if (animateBackground) (pager.currentPage + pager.currentPageOffsetFraction) / 2f else 0f
+        GardenScene(
+            Modifier.fillMaxWidth().fillMaxHeight(0.7f),
+            alignment = BiasAlignment(focus - 0.5f, 0f),
+        )
         Box(
             Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0f to Color.Transparent, 1f to colors.canvas.copy(alpha = SCRIM_ALPHA)),
+                Brush.verticalGradient(
+                    0f to colors.canvas.copy(alpha = 0.18f),
+                    0.36f to Color.Transparent,
+                    0.52f to colors.canvas.copy(alpha = 0.45f),
+                    0.67f to colors.canvas,
+                ),
             ),
         )
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onGetStarted, modifier = Modifier.heightIn(min = 48.dp).testTag(OnboardingTestTags.SKIP)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                TextButton(onClick = onGetStarted, modifier = Modifier.heightIn(min = 48.dp).porcelain().testTag(OnboardingTestTags.SKIP)) {
                     Text(stringResource(R.string.onboarding_skip), color = colors.ink, style = AetherTheme.typography.label)
                 }
             }
             HorizontalPager(state = pager, modifier = Modifier.weight(1f).testTag(OnboardingTestTags.PAGER)) { index ->
                 OnboardingPageContent(pages[index], revealed = pager.settledPage == index)
             }
-            PageIndicator(pager, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 24.dp))
+            PageIndicator(pager, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 20.dp))
             Button(
                 onClick = {
                     if (page.isLast) {
@@ -147,9 +166,9 @@ fun OnboardingScreen(
                         scope.launch { pager.animateScrollToPage(pager.currentPage + 1, animationSpec = motion.swipeSnap()) }
                     }
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(OnboardingTestTags.PRIMARY),
-                shape = RoundedCornerShape(28.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp).enamel(shape).testTag(OnboardingTestTags.PRIMARY),
+                shape = shape,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = colors.onAccent),
             ) {
                 Text(
                     stringResource(if (page.isLast) R.string.onboarding_get_started else R.string.onboarding_next),
@@ -173,9 +192,17 @@ private fun OnboardingPageContent(page: OnboardingPage, revealed: Boolean) {
     val typography = AetherTheme.typography
     val colors = AetherTheme.colors
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 4.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Bottom,
     ) {
+        val symbol = when (page) {
+            OnboardingPage.Privacy -> null
+            OnboardingPage.Speed -> AetherIcon.CallAccept
+            OnboardingPage.Craft -> AetherIcon.LockShield
+        }
+        FlightMark(Modifier.size(136.dp).porcelain(), symbol)
+        Spacer(Modifier.height(20.dp))
         RevealText(stringResource(page.eyebrow), typography.label.copy(color = colors.accent), revealed, order = 0)
         Spacer(Modifier.height(12.dp))
         RevealText(
@@ -207,6 +234,7 @@ private fun RevealText(text: String, style: TextStyle, revealed: Boolean, order:
     Text(
         text = text,
         style = style,
+        textAlign = TextAlign.Center,
         modifier = modifier.graphicsLayer {
             alpha = progress.value
             translationY = (1f - progress.value) * rise
@@ -224,17 +252,16 @@ private fun PageIndicator(pager: PagerState, modifier: Modifier = Modifier) {
     ) {
         repeat(pager.pageCount) { index ->
             val selected = index == pager.currentPage
-            val width by animateDpAsState(if (selected) 28.dp else 8.dp, AetherTheme.motion.swipeSnap(), label = "dot-width")
+            val width by animateDpAsState(if (selected) 22.dp else 6.dp, AetherTheme.motion.swipeSnap(), label = "dot-width")
             val tint by animateColorAsState(
                 if (selected) colors.accent else colors.inkTertiary,
                 AetherTheme.motion.fade(),
                 label = "dot-color",
             )
-            Box(Modifier.height(8.dp).width(width).clip(CircleShape).background(tint))
+            Box(Modifier.height(6.dp).width(width).clip(CircleShape).background(tint))
         }
     }
 }
 
 private val RISE = 24.dp
 private const val STAGGER_MILLIS = 90L
-private const val SCRIM_ALPHA = 0.85f

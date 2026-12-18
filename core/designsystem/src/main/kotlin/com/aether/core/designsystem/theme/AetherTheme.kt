@@ -9,8 +9,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import com.aether.core.designsystem.bubble.BubbleGeometry
 import com.aether.core.designsystem.bubble.LocalAetherBubbleGeometry
 import com.aether.core.designsystem.haptics.AetherHaptics
@@ -136,7 +139,9 @@ private fun ProvideAetherTheme(
     val typography = remember(fontScale) { AetherTypography.forFontScale(fontScale) }
     val motion = rememberAetherMotionScheme()
     val haptics = rememberAetherHaptics(hapticsEnabled)
+    val persian = LocalConfiguration.current.locales[0].language == "fa"
     CompositionLocalProvider(
+        LocalLayoutDirection provides if (persian) LayoutDirection.Rtl else LocalLayoutDirection.current,
         LocalAetherColors provides colors,
         LocalAetherTypography provides typography,
         LocalAetherMotion provides motion,

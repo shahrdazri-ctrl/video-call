@@ -260,4 +260,5 @@
         <item quantity="other">%1$s files weren\'t on this phone and were left out</item>
     </plurals>
     <string name="groups_info_export">Export chat</string>
+    <string name="groups_communities">Communities</string>
 </resources>

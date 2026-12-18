@@ -1,6 +1,7 @@
 package com.aether.feature.auth.phone
 
 import androidx.compose.runtime.Immutable
+import com.aether.core.common.asciiDigits
 import io.michaelrocks.libphonenumber.android.NumberParseException
 import io.michaelrocks.libphonenumber.android.PhoneNumberUtil
 import java.text.Collator
@@ -40,13 +41,13 @@ class PhoneNumbers(private val util: PhoneNumberUtil) {
     fun formatAsYouType(regionCode: String, input: String): String {
         val formatter = util.getAsYouTypeFormatter(regionCode)
         var formatted = ""
-        input.filter(Char::isDigit).forEach { formatted = formatter.inputDigit(it) }
+        input.asciiDigits().filter(Char::isDigit).forEach { formatted = formatter.inputDigit(it) }
         return formatted
     }
 
     /** The E.164 form (`+442079460958`) when [input] is a valid number for [regionCode], else `null`. */
     fun toE164(regionCode: String, input: String): String? {
-        val digits = input.filter { it.isDigit() || it == '+' }
+        val digits = input.asciiDigits().filter { it.isDigit() || it == '+' }
         if (digits.count(Char::isDigit) < MIN_DIGITS) return null
         return try {
             val number = util.parse(digits, regionCode)
@@ -73,7 +74,7 @@ object CountrySearch {
     fun filter(countries: List<Country>, query: String): List<Country> {
         val q = query.trim()
         if (q.isEmpty()) return countries
-        val code = q.removePrefix("+")
+        val code = q.removePrefix("+").asciiDigits()
         if (code.isNotEmpty() && code.all(Char::isDigit)) return countries.filter { it.callingCode.toString().startsWith(code) }
         val folded = fold(q)
         val (prefix, rest) = countries.filter { fold(it.name).contains(folded) || it.regionCode.equals(q, ignoreCase = true) }

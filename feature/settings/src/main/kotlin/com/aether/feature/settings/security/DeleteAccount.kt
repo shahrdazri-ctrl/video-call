@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.aether.core.common.asciiDigits
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.feature.settings.R
 import com.aether.feature.settings.ui.SettingsNavigationRow
@@ -146,7 +147,7 @@ internal fun DeleteAccountConfirmContent(state: DeleteAccountUiState, actions: D
             )
             PinField(
                 pin,
-                { input -> pin = input.filter(Char::isDigit).take(TwoStepPinManager.PIN_LENGTH) },
+                { input -> pin = input.asciiDigits().filter(Char::isDigit).take(TwoStepPinManager.PIN_LENGTH) },
                 stringResource(R.string.settings_delete_account_pin_label),
                 DeleteAccountTestTags.PIN,
             )

@@ -23,6 +23,7 @@ import (
 	"github.com/aether/backend/internal/store"
 	"github.com/aether/backend/internal/store/memory"
 	"github.com/aether/backend/internal/store/postgres"
+	"github.com/aether/backend/internal/wake"
 	"github.com/aether/backend/migrations"
 )
 
@@ -177,7 +178,18 @@ func New(cfg *config.Config, st Stores, checks []server.Check, sender auth.OTPSe
 	if bus == nil {
 		bus = relay.NewMemoryBus()
 	}
+	var notifier relay.WakeSender
+	if cfg.FCMProject != "" || len(cfg.UnifiedPushHosts) > 0 {
+		pushes, err := wake.New(st.Accounts, cfg.FCMProject, cfg.UnifiedPushHosts)
+		if err != nil {
+			a.Close()
+			return nil, err
+		}
+		a.closers = append(a.closers, pushes.Close)
+		notifier = pushes
+	}
 	a.Relay = relay.New(relay.Config{
+		Wake:     notifier,
 		Accounts: st.Accounts,
 		Mailbox:  st.Mailbox,
 		Bus:      bus,

@@ -94,14 +94,27 @@ private fun NoiseSheet(selected: NoiseSuppressionMode, onSelect: (NoiseSuppressi
     Spacer(Modifier.size(12.dp))
 }
 
+private fun codecLabel(codec: String?, unknown: String): String = when (codec?.substringAfterLast('/')?.lowercase()) {
+    "opus" -> "اوپوس"
+    "red" -> "رد"
+    "vp8" -> "وی‌پی ۸"
+    "vp9" -> "وی‌پی ۹"
+    "h264" -> "اچ ۲۶۴"
+    "h265" -> "اچ ۲۶۵"
+    "av1" -> "ای‌وی ۱"
+    "pcmu" -> "پی‌سی‌ام یو"
+    "pcma" -> "پی‌سی‌ام ای"
+    else -> unknown
+}
+
 @Composable
 private fun TelemetrySheet(model: CallScreenUiModel) {
     SheetTitle(stringResource(R.string.call_telemetry_title))
     val t = model.telemetry
     val unknown = stringResource(R.string.call_telemetry_unknown)
     Column(Modifier.padding(horizontal = 24.dp).testTag(CallTestTags.TELEMETRY), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatRow(stringResource(R.string.call_telemetry_audio_codec), t?.audioCodec ?: unknown)
-        StatRow(stringResource(R.string.call_telemetry_video_codec), t?.videoCodec ?: unknown)
+        StatRow(stringResource(R.string.call_telemetry_audio_codec), codecLabel(t?.audioCodec, unknown))
+        StatRow(stringResource(R.string.call_telemetry_video_codec), codecLabel(t?.videoCodec, unknown))
         StatRow(
             stringResource(R.string.call_telemetry_rtt),
             t?.roundTripTimeMs?.let { stringResource(R.string.call_telemetry_ms, it) } ?: unknown,

@@ -16,6 +16,7 @@ import com.aether.feature.groups.R
 import com.aether.feature.groups.channel.ChannelRoute
 import com.aether.feature.groups.channel.CreateChannelRoute
 import com.aether.feature.groups.common.GroupsRow
+import com.aether.feature.groups.community.CommunitiesRoute
 import com.aether.feature.groups.community.CommunityRoute
 import com.aether.feature.groups.community.CreateCommunityRoute
 import com.aether.feature.groups.create.CreateGroupRoute
@@ -37,6 +38,9 @@ import com.aether.feature.groups.share.ShareContactRoute
  * feature goes through [navigator] (cross-feature destinations are routed by `:app`).
  */
 fun NavGraphBuilder.groupsGraph(navigator: AetherNavigator) {
+    composable<AetherDestination.Communities> {
+        CommunitiesRoute(onBack = navigator::back, onNavigate = { navigator.navigate(it) })
+    }
     composable<AetherDestination.CreateGroup> {
         CreateGroupRoute(
             onBack = navigator::back,

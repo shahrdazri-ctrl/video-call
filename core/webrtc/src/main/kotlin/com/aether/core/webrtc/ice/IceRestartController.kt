@@ -57,6 +57,7 @@ class IceRestartController(
     }
 
     fun onIceState(state: IceLinkState) {
+        val previous = linkState
         linkState = state
         when (state) {
             IceLinkState.CONNECTED -> {
@@ -68,14 +69,20 @@ class IceRestartController(
                 }
                 pendingHandover = null
             }
-            IceLinkState.DISCONNECTED -> {
-                if (disconnectJob?.isActive == true) return
+            IceLinkState.DISCONNECTED, IceLinkState.FAILED -> {
+                if (previous == state && disconnectJob?.isActive == true) return
+                disconnectJob?.cancel()
                 disconnectJob = scope.launch {
-                    delay(disconnectGraceMs)
-                    if (linkState == IceLinkState.DISCONNECTED) restart("disconnected for $disconnectGraceMs ms")
+                    if (state == IceLinkState.DISCONNECTED) delay(disconnectGraceMs)
+                    var backoff = FIRST_RETRY_MS
+                    while (linkState == state) {
+                        restart("ice $state")
+                        delay(backoff)
+                        backoff = (backoff * 2).coerceAtMost(MAX_RETRY_MS)
+                    }
                 }
             }
-            IceLinkState.FAILED -> scope.launch { restart("ice failed") }
+            IceLinkState.CLOSED -> cancel()
             else -> Unit
         }
     }
@@ -88,10 +95,18 @@ class IceRestartController(
     private suspend fun restart(reason: String) {
         restarts++
         SafeLogger.i(TAG) { "ICE restart #$restarts: $reason" }
-        restartIce()
+        try {
+            restartIce()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: IllegalStateException) {
+            SafeLogger.w(TAG, e) { "ICE negotiation not ready" }
+        }
     }
 
     companion object {
+        private const val FIRST_RETRY_MS = 4_000L
+        private const val MAX_RETRY_MS = 16_000L
         const val DEBOUNCE_MS = 300L
         const val DISCONNECT_GRACE_MS = 1_500L
         private const val TAG = "IceRestart"

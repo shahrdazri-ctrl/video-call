@@ -45,7 +45,7 @@ class CallHistoryScreenUiTest {
         rule.onNodeWithText("Outgoing · Video · 12:04 · Good quality").assertIsDisplayed()
         rule.onNodeWithText("Missed · Voice").assertIsDisplayed()
         rule.onNodeWithText("Group call").assertIsDisplayed()
-        rule.onNodeWithText("2").assertIsDisplayed()
+        rule.onNodeWithText("۲").assertIsDisplayed()
         rule.onNodeWithTag(HistoryTestTags.callBack("01HX0000000000000000000003")).assertDoesNotExist()
         rule.onNodeWithTag(HistoryTestTags.callBack("01HX0000000000000000000002")).performClick()
         rule.onNodeWithTag(HistoryTestTags.FILTER_MISSED).performClick()

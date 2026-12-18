@@ -136,7 +136,7 @@ object ProvisioningCrypto {
         val v = ((sas[0].toLong() and 0xFF) shl 24) or ((sas[1].toLong() and 0xFF) shl 16) or
             ((sas[2].toLong() and 0xFF) shl 8) or (sas[3].toLong() and 0xFF)
         wipeAll(sas)
-        return "%06d".format(v % 1_000_000)
+        return "%06d".format(java.util.Locale.ROOT, v % 1_000_000)
     }
 
     fun codesMatch(a: String, b: String) = ConstantTime.equals(a.toByteArray(), b.toByteArray())

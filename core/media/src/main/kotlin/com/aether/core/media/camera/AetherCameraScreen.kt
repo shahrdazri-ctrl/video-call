@@ -201,7 +201,7 @@ private fun TopBar(state: CameraUiState, engine: CameraCaptureEngine, onClose: (
             }
         }
         Text(
-            String.format(Locale.ROOT, "%.1f×", state.zoomRatio),
+            String.format(Locale.getDefault(), "%.1f×", state.zoomRatio),
             style = AetherTheme.typography.telemetry,
             color = AetherTheme.colors.ink,
         )

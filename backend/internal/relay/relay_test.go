@@ -683,3 +683,34 @@ func TestRevokeSessionsEndsTheAccountsSessionsOnEveryReplica(t *testing.T) {
 		t.Fatalf("bystander session not alive: %v", f)
 	}
 }
+
+type wakeCounter struct{ targets []ulid.ID }
+
+func (w *wakeCounter) Attach(ulid.ID, uint8) func() { return func() {} }
+func (w *wakeCounter) Notify(user ulid.ID, _ uint8) { w.targets = append(w.targets, user) }
+
+func TestWakeForDurableMessagesAndLiveOffersOnly(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, nil)
+	id := e.user(1)
+	w := &wakeCounter{}
+	r := relay.New(relay.Config{Accounts: e.mem, Mailbox: e.mem, Bus: relay.NewMemoryBus(), Wake: w})
+	defer r.Close()
+	route := func(msg ulid.ID, f *wire.ServerFrame) {
+		t.Helper()
+		if _, _, err := r.Route(ctx, id, []uint8{1}, msg, f, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	message := &wire.ServerFrame{Body: &wire.ServerFrame_Deliver{Deliver: &wire.EncryptedMessage{}}}
+	route(ulid.ID{}, message)
+	route(ulid.ID{}, &wire.ServerFrame{Body: &wire.ServerFrame_Call{Call: &wire.CallSignal{}}})
+	if len(w.targets) != 0 {
+		t.Fatal("ephemeral traffic should not wake the phone")
+	}
+	route(ulid.New(), message)
+	route(ulid.ID{}, &wire.ServerFrame{Body: &wire.ServerFrame_Call{Call: &wire.CallSignal{Payload: &wire.CallSignal_Offer{Offer: &wire.CallSignal_SdpOffer{}}}}})
+	if len(w.targets) != 2 || w.targets[0] != id || w.targets[1] != id {
+		t.Fatal("message and offer should each wake the recipient")
+	}
+}

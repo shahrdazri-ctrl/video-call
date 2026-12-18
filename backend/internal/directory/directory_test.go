@@ -136,3 +136,14 @@ func TestLookupsAreRateLimitedPerAccount(t *testing.T) {
 		t.Fatalf("after the window: %d", rec.Code)
 	}
 }
+
+func TestPersianHandles(t *testing.T) {
+	if name, err := NormalizeUsername("@كيان_۱۲"); err != nil || name != "کیان_12" {
+		t.Fatalf("got %q, %v", name, err)
+	}
+	for _, raw := range []string{"کیaن", "پشتیبانی", "۱سارا", "سارا__رضا", "سارا_"} {
+		if _, err := NormalizeUsername(raw); err == nil {
+			t.Errorf("accepted %q", raw)
+		}
+	}
+}

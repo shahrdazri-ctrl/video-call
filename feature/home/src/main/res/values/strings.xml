@@ -102,4 +102,7 @@
     <string name="search_filter_documents">Documents</string>
     <string name="search_filter_audio">Audio</string>
     <string name="search_filter_unread">Unread</string>
+    <string name="home_new_chat">New chat</string>
+    <string name="home_day_mode">Use light theme</string>
+    <string name="home_night_mode">Use dark theme</string>
 </resources>

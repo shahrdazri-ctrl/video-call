@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="call_focus_hide">Hide call controls</string>
+    <string name="call_focus_show">Show call controls</string>
     <!-- Call status -->
     <string name="call_status_incoming_voice">Incoming voice call</string>
     <string name="call_status_incoming_video">Incoming video call</string>
@@ -178,4 +180,6 @@
 
     <!-- Start call -->
     <string name="start_call_unavailable">This chat cannot be called</string>
+    <string name="call_screen_request">%1$s is sharing their screen</string>
+    <string name="call_screen_request_body">Your camera will stay off.</string>
 </resources>

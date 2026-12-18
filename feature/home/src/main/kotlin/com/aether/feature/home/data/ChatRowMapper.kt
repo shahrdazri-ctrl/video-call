@@ -18,6 +18,7 @@ import com.aether.feature.home.model.PreviewKind
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DecimalStyle
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
@@ -31,8 +32,12 @@ data class PeerActivity(val userId: String, val activity: ChatActivity)
  * follow the platform convention: time of day today, weekday within the last week, short date before that.
  */
 class ChatRowMapper(private val zone: ZoneId, private val locale: Locale) {
-    private val timeFormat = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
-    private val dateFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).withLocale(locale)
+    private val timeFormat = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+        .withLocale(locale)
+        .withDecimalStyle(DecimalStyle.of(locale))
+    private val dateFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT)
+        .withLocale(locale)
+        .withDecimalStyle(DecimalStyle.of(locale))
 
     fun map(
         item: ChatListItem,

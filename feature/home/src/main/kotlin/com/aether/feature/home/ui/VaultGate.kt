@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.aether.core.common.asciiDigits
 import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.icon.AetherIcons
 import com.aether.core.designsystem.theme.AetherTheme
@@ -70,7 +71,7 @@ internal fun VaultGate(vault: VaultUi, onSubmit: (String) -> Unit, modifier: Mod
         )
         CaptionTextField(
             value = pin,
-            onValueChange = { next -> pin = next.filter(Char::isDigit).take(MAX_PIN) },
+            onValueChange = { next -> pin = next.asciiDigits().filter(Char::isDigit).take(MAX_PIN) },
             label = stringResource(R.string.home_vault_pin),
             tag = HomeTestTags.VAULT_PIN,
             visualTransformation = PasswordVisualTransformation(),

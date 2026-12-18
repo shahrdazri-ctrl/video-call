@@ -74,7 +74,7 @@ class SafetyNumber private constructor(
             for (chunk in 0 until 6) {
                 var value = 0L
                 for (i in 0 until 5) value = (value shl 8) or (fingerprint[chunk * 5 + i].toLong() and 0xFF)
-                append("%05d".format(value % 100_000))
+                append("%05d".format(java.util.Locale.ROOT, value % 100_000))
             }
         }
     }

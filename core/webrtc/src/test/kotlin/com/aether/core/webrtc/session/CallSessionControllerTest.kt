@@ -62,6 +62,7 @@ class CallSessionControllerTest {
         video: Boolean,
         timeouts: CallTimeouts = CallTimeouts(),
         relayOnly: Boolean = false,
+        initialDevice: Int = 3,
     ): CallSessionController = CallSessionController(
         callId = callId,
         direction = direction,
@@ -80,7 +81,7 @@ class CallSessionControllerTest {
             timeouts = timeouts,
             relayOnly = { relayOnly },
         ),
-        initialRemoteDevice = 3,
+        initialRemoteDevice = initialDevice,
     ).also { controllers += it }
 
     private fun signal(build: CallSignal.Builder.() -> Unit): CallSignal = CallSignal.newBuilder()
@@ -133,7 +134,7 @@ class CallSessionControllerTest {
         assertTrue(offer.offer.video)
         assertEquals(3, offer.toDevice)
         assertTrue(factory.last.cameraOn)
-        assertEquals(1, keys.sent.size, "media key distributed over the Signal channel")
+        assertTrue(keys.sent.isEmpty(), "wait until the remote device answers")
         assertFalse(factory.last.config.polite, "caller is the impolite peer")
 
         c.onSignal(signal { setRinging(CallSignal.RingingNotice.getDefaultInstance()) })
@@ -143,6 +144,7 @@ class CallSessionControllerTest {
         c.onSignal(answer())
         runCurrent()
         assertEquals(CallPhase.CONNECTING, c.state.value.phase)
+        assertEquals(1, keys.sent.size, "distribute the media key when the callee is listening")
         assertTrue("remoteAnswer(remote-answer)" in factory.last.log)
         assertTrue("activate" in audio.log)
 
@@ -197,6 +199,19 @@ class CallSessionControllerTest {
         runCurrent()
         assertEquals(CallSignal.HangupDetail.Reason.DECLINED, transport.sent.last().hangup.reason)
         assertEquals(CallEndReason.DECLINED, c.state.value.endReason)
+    }
+
+    @Test
+    fun `a waking phone can receive another offer but retries stop as soon as it rings`() = callTest {
+        val c = controller(CallDirectionKind.OUTGOING, video = false)
+        c.start()
+        advanceTimeBy(4_001)
+        assertEquals(2, transport.sent.count { it.hasOffer() })
+        c.onSignal(signal { setRinging(CallSignal.RingingNotice.getDefaultInstance()) })
+        advanceTimeBy(10_000)
+        assertEquals(2, transport.sent.count { it.hasOffer() })
+        c.hangUp()
+        runCurrent()
     }
 
     @Test
@@ -281,6 +296,7 @@ class CallSessionControllerTest {
             advanceTimeBy(1_000)
             runCurrent()
         }
+        assertEquals(40_000L, factory.last.uplink)
         assertFalse(factory.last.videoSending)
         assertEquals(6_000, factory.last.lastOpus?.maxAverageBitrate)
         assertEquals(DegradationState.PILL_WEAK_SIGNAL, c.state.value.networkPill)
@@ -321,6 +337,24 @@ class CallSessionControllerTest {
     }
 
     @Test
+    fun `a camera opening failure leaves voice connected and allows a retry`() = callTest {
+        val c = connectOutgoing(video = false)
+        factory.last.cameraAvailable = false
+        c.setVideoEnabled(true)
+        runCurrent()
+        assertEquals(CallPhase.CONNECTED, c.state.value.phase)
+        assertFalse(c.state.value.localVideoEnabled)
+        assertFalse(c.state.value.outgoingVideoRequestPending)
+        factory.last.cameraAvailable = true
+        c.setVideoEnabled(true)
+        runCurrent()
+        assertTrue(c.state.value.outgoingVideoRequestPending)
+        assertTrue(factory.last.cameraOn)
+        c.hangUp()
+        runCurrent()
+    }
+
+    @Test
     fun `remote ice restart is answered`() = callTest {
         val c = connectOutgoing(video = false)
         c.onSignal(signal { setIceRestart(CallSignal.IceRestartOffer.newBuilder().setSdp("restart-offer")) })
@@ -332,12 +366,47 @@ class CallSessionControllerTest {
     }
 
     @Test
+    fun `brief reconnect preserves remote camera off`() = callTest {
+        val c = connectOutgoing(video = true)
+        factory.last.events.tryEmit(PeerEvent.DataReceived(CallControlMessage.CameraOn(false).encode()))
+        runCurrent()
+        factory.last.events.tryEmit(PeerEvent.IceState(IceLinkState.DISCONNECTED))
+        runCurrent()
+        factory.last.events.tryEmit(PeerEvent.IceState(IceLinkState.CONNECTED))
+        runCurrent()
+        assertEquals(CallPhase.CONNECTED, c.state.value.phase)
+        assertFalse(c.state.value.remoteVideoActive)
+        c.hangUp()
+        runCurrent()
+    }
+
+    @Test
+    fun `watching a presentation does not start the viewer camera`() = callTest {
+        val c = connectOutgoing(video = false)
+        val audioVideo = "v=0\r\nm=video 9 RTP/AVP 96\r\na=sendrecv\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+        val share = with(CallSessionController) { audioVideo.withSlidesContent() }
+        assertTrue(share.contains("a=content:slides\r\nm=application"))
+        c.onSignal(offer(share, video = true))
+        runCurrent()
+        c.acceptVideoUpgrade()
+        runCurrent()
+        assertTrue(c.state.value.remoteVideoActive)
+        assertTrue(c.state.value.remotePresenting)
+        assertFalse(factory.last.cameraOn)
+        c.hangUp()
+        runCurrent()
+    }
+
+    @Test
     fun `prolonged ice loss ends the call as failed`() = callTest {
         val c = connectOutgoing(video = false)
         factory.last.events.tryEmit(PeerEvent.IceState(IceLinkState.DISCONNECTED))
         runCurrent()
         assertEquals(CallPhase.RECONNECTING, c.state.value.phase)
-        advanceTimeBy(30_001)
+        advanceTimeBy(31_000)
+        assertEquals(CallPhase.RECONNECTING, c.state.value.phase)
+        assertTrue(transport.sent.count { it.hasIceRestart() } >= 3)
+        advanceTimeBy(CallTimeouts().reconnectMs - 31_000 + 1)
         assertEquals(CallEndReason.FAILED, c.state.value.endReason)
     }
 
@@ -357,12 +426,29 @@ class CallSessionControllerTest {
     }
 
     @Test
+    fun `answer binds only the answering device key even if key arrives first`() = callTest {
+        val c = controller(CallDirectionKind.OUTGOING, video = true, initialDevice = 0)
+        c.start()
+        runCurrent()
+        val config = factory.last.config
+        val envelope = CallKeyEnvelope(callId, 2, ByteArray(32) { 5 })
+        keys.incoming.tryEmit(IncomingCallKey(CallSessionController.participantId(peerId, 3), envelope))
+        runCurrent()
+        assertNull(config.keyRing.current(config.remoteParticipantId))
+        c.onSignal(answer())
+        runCurrent()
+        keys.incoming.tryEmit(IncomingCallKey(CallSessionController.participantId(peerId, 4), CallKeyEnvelope(callId, 4, ByteArray(32))))
+        runCurrent()
+        assertEquals(2, config.keyRing.current(config.remoteParticipantId)?.keyIndex)
+    }
+
+    @Test
     fun `remote keys for this call are installed`() = callTest {
         val c = connectOutgoing(video = false)
         val envelope = CallKeyEnvelope(callId, 2, ByteArray(32) { 5 })
-        keys.incoming.tryEmit(IncomingCallKey("peer:3", envelope))
+        keys.incoming.tryEmit(IncomingCallKey(CallSessionController.participantId(peerId, 3), envelope))
         runCurrent()
-        assertEquals(2, factory.last.config.keyRing.current("peer:3")?.keyIndex)
+        assertEquals(2, factory.last.config.keyRing.current(CallSessionController.participantId(peerId, 3))?.keyIndex)
         assertNull(factory.last.config.keyRing.current("other"))
         c.hangUp()
         runCurrent()
@@ -380,6 +466,7 @@ class CallSessionControllerTest {
         assertTrue("answer(video=true)" in factory.last.log)
         assertTrue(factory.last.cameraOn)
         assertTrue(c.state.value.videoCall)
+        assertTrue(c.state.value.remoteVideoActive)
         assertNull(c.state.value.incomingVideoRequest)
         c.hangUp()
         runCurrent()
@@ -440,12 +527,47 @@ class CallSessionControllerTest {
     }
 
     @Test
+    fun `sharing survives recovery and hold without starting the camera`() = callTest {
+        val c = connectOutgoing(video = true)
+        c.flipCamera()
+        runCurrent()
+        assertEquals(CameraFacing.BACK, c.state.value.cameraFacing)
+        c.startScreenShare(ScreenShareRequest(Intent(), withSystemAudio = false))
+        runCurrent()
+        val oldCallback = factory.last.onShareStopped
+        c.setHeld(true)
+        runCurrent()
+        assertFalse(factory.last.videoSending)
+        c.setHeld(false)
+        runCurrent()
+        assertTrue(factory.last.videoSending)
+        network.profile.value = CallNetworkProfile.SURVIVAL_2G
+        runCurrent()
+        assertFalse(factory.last.videoSending)
+        network.profile.value = CallNetworkProfile.STANDARD_4G
+        runCurrent()
+        assertTrue(factory.last.videoSending)
+        c.onSignal(signal { setIceRestart(CallSignal.IceRestartOffer.newBuilder().setSdp("restart")) })
+        runCurrent()
+        assertTrue("answer(video=true)" in factory.last.log)
+        c.stopScreenShare()
+        runCurrent()
+        c.startScreenShare(ScreenShareRequest(Intent(), withSystemAudio = false))
+        runCurrent()
+        oldCallback?.invoke()
+        runCurrent()
+        assertTrue(c.state.value.screenSharing)
+        assertFalse(factory.last.cameraOn)
+    }
+
+    @Test
     fun `screen share replaces the camera and offers video on a voice call`() = callTest {
         val c = connectOutgoing(video = false)
         val request = ScreenShareRequest(Intent(), withSystemAudio = true)
         c.startScreenShare(request)
         runCurrent()
         assertTrue(factory.last.sharing)
+        assertTrue(factory.last.videoSending)
         assertTrue(c.state.value.screenSharing)
         assertTrue(transport.sent.last().offer.video, "voice call renegotiates to carry the screen")
         assertEquals(CallControlMessage.CameraOn(true), CallControlMessage.decode(factory.last.sentData.last()))

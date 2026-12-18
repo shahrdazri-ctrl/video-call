@@ -38,6 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -46,6 +48,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.R
 import com.aether.core.designsystem.glass.AetherGlassSurface
@@ -90,9 +93,13 @@ fun AetherBottomNavPill(
     onSelect: (AetherNavDestination) -> Unit,
     modifier: Modifier = Modifier,
     visible: Boolean = true,
+    centerAction: (@Composable () -> Unit)? = null,
 ) {
     val motion = AetherTheme.motion
     val colors = AetherTheme.colors
+    val centerWidth = if (centerAction == null) 0.dp else 60.dp
+    val available = LocalConfiguration.current.screenWidthDp.dp - 36.dp - centerWidth
+    val width = minOf(ItemWidth, available / items.size.coerceAtLeast(1)).coerceAtLeast(44.dp)
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
@@ -100,14 +107,15 @@ fun AetherBottomNavPill(
         exit = slideOutVertically(motion.swipeSnap()) { it * 2 } + fadeOut(motion.fade()),
     ) {
         AetherGlassSurface(
-            modifier = Modifier.padding(bottom = 12.dp).height(PillHeight),
+            modifier = Modifier.padding(bottom = 12.dp).height(if (centerAction == null) PillHeight else 70.dp),
             shape = CircleShape,
-            shadowElevation = 12.dp,
-            border = colors.hairline,
+            shadowElevation = if (colors.isDark) 8.dp else 3.dp,
+            border = if (colors.isDark) Color(0x8ADEB97D) else Color(0x87C8A26B),
+            tint = colors.surfaceElevated.copy(alpha = 0.96f),
         ) {
             val selectedIndex = items.indexOfFirst { it.destination == selected }.coerceAtLeast(0)
             val indicatorOffset by animateDpAsState(
-                targetValue = ItemWidth * selectedIndex,
+                targetValue = width * selectedIndex + if (selectedIndex >= 2) centerWidth else 0.dp,
                 animationSpec = motion.swipeSnap(),
                 label = "navIndicator",
             )
@@ -115,13 +123,16 @@ fun AetherBottomNavPill(
                 Box(
                     Modifier
                         .offset(x = indicatorOffset)
-                        .width(ItemWidth)
+                        .width(width)
                         .fillMaxHeight()
                         .background(colors.accent.copy(alpha = INDICATOR_ALPHA), CircleShape),
                 )
-                Row(Modifier.selectableGroup()) {
-                    items.forEach { item ->
-                        NavPillItem(item, item.destination == selected) { onSelect(item.destination) }
+                Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+                    items.forEachIndexed { index, item ->
+                        if (index == 2 && centerAction != null) {
+                            Box(Modifier.width(centerWidth), contentAlignment = Alignment.Center) { centerAction() }
+                        }
+                        NavPillItem(item, item.destination == selected, width) { onSelect(item.destination) }
                     }
                 }
             }
@@ -130,7 +141,7 @@ fun AetherBottomNavPill(
 }
 
 @Composable
-private fun NavPillItem(item: AetherNavItem, selected: Boolean, onClick: () -> Unit) {
+private fun NavPillItem(item: AetherNavItem, selected: Boolean, width: Dp, onClick: () -> Unit) {
     val colors = AetherTheme.colors
     val label = stringResource(item.destination.labelRes)
     val badgeDescription = if (item.unreadCount > 0) {
@@ -140,7 +151,7 @@ private fun NavPillItem(item: AetherNavItem, selected: Boolean, onClick: () -> U
     }
     Column(
         modifier = Modifier
-            .width(ItemWidth)
+            .width(width)
             .fillMaxHeight()
             .selectable(
                 selected = selected,
@@ -228,7 +239,7 @@ fun AetherBadge(count: Int, modifier: Modifier = Modifier) {
                     LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(MAX_BADGE_FONT_SCALE)),
                 ) {
                     Text(
-                        text = if (value > MAX_BADGE) overflow else value.toString(),
+                        text = if (value > MAX_BADGE) overflow else "%d".format(LocalConfiguration.current.locales[0], value),
                         style = AetherTheme.typography.timestamp,
                         color = colors.onAccent,
                         maxLines = 1,

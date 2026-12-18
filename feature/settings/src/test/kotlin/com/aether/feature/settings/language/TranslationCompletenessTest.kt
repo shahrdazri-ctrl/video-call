@@ -77,7 +77,9 @@ class TranslationCompletenessTest {
         val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File(res, "xml/locales_config.xml"))
         val locales = doc.getElementsByTagName("locale")
         val tags = (0 until locales.length).map { (locales.item(it) as Element).getAttribute("android:name") }.toSet()
-        assertEquals(AppLanguage.entries.map { it.tag }.toSet(), tags)
+        assertEquals(setOf("fa"), tags)
+        tags.forEach { tag -> assertTrue(File(res, "values-$tag/strings.xml").isFile, "no translation for $tag") }
+        // Keep checking the archived language packs even though the APK only offers Persian.
         AppLanguage.entries.filter { it != AppLanguage.English }.forEach { language ->
             assertTrue(File(res, "values-${language.tag}/strings.xml").isFile, "no translation for ${language.tag}")
         }
@@ -86,6 +88,7 @@ class TranslationCompletenessTest {
     private companion object {
         val ARG = Regex("%\\d\\$[sd]")
         val TRANSLATIONS = mapOf(
+            "values-fa" to setOf("one", "other"),
             "values-es" to setOf("one", "other"),
             "values-fr" to setOf("one", "other"),
             "values-hi" to setOf("one", "other"),

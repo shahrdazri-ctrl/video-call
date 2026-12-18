@@ -34,7 +34,7 @@ enum class DegradationPhase {
  *
  * @property videoAllowed whether local video may be sent (UI shows the camera as paused otherwise).
  * @property protectAudio whether Opus must be pinned to the 6 kbps survival floor.
- * @property pill calm status text for the UI ("Weak signal · Voice prioritized"), `null` when nothing to show.
+ * @property pill calm status text for the UI ("اینترنت ضعیف · اولویت با صداست"), `null` when nothing to show.
  */
 data class DegradationState(
     val phase: DegradationPhase,
@@ -53,9 +53,9 @@ data class DegradationState(
         }
 
     companion object {
-        const val PILL_WEAK_SIGNAL = "Weak signal · Voice prioritized"
-        const val PILL_NETWORK = "2G network · Audio only"
-        const val PILL_SAVER = "Audio-only saver"
+        const val PILL_WEAK_SIGNAL = "اینترنت ضعیف · اولویت با صداست"
+        const val PILL_NETWORK = "شبکهٔ نسل دوم · فقط صدا"
+        const val PILL_SAVER = "فقط صدا برای کاهش مصرف"
     }
 }
 

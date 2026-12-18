@@ -204,7 +204,7 @@ interface ConversationCommands {
     fun startCall(video: Boolean)
     fun openScheduled()
     fun openThread(message: MessageUiModel)
-    fun openMedia(message: MessageUiModel)
+    fun openMedia(message: MessageUiModel, position: Int = 0)
 }
 
 @Composable
@@ -343,7 +343,7 @@ fun ConversationScreen(
             onChecklistToggle = vm::toggleChecklistItem,
             onChecklistAdd = vm::addChecklistItem,
             onChecklistRemove = vm::removeChecklistItem,
-            onOpenMedia = { message, _ -> vm.openMedia(message) },
+            onOpenMedia = vm::openMedia,
             onOpenViewOnce = vm::openViewOnce,
             onOpenLocation = { uriHandler.openUri("geo:${it.latitude},${it.longitude}") },
             onOpenContact = { contact ->

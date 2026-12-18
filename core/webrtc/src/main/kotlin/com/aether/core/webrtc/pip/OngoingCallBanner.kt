@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.flowOf
 data class CallBannerModel(
     val callId: String,
     val peerName: String,
-    /** "Calling…", "Ringing…", "Reconnecting…", "On hold" or the elapsed `m:ss` / `h:mm:ss`. */
+    /** "در حال تماس…", "در حال زنگ خوردن…", "اتصال دوباره…", "در انتظار" or the elapsed `m:ss` / `h:mm:ss`. */
     val status: String,
     val muted: Boolean,
     val video: Boolean,
@@ -31,11 +31,11 @@ data class CallBannerModel(
     companion object {
         fun of(state: CallUiState, nowMillis: Long): CallBannerModel? {
             val status = when (state.phase) {
-                CallPhase.CALLING -> "Calling…"
-                CallPhase.RINGING_REMOTE -> "Ringing…"
-                CallPhase.CONNECTING -> "Connecting…"
-                CallPhase.RECONNECTING -> "Reconnecting…"
-                CallPhase.ON_HOLD -> "On hold"
+                CallPhase.CALLING -> "در حال تماس…"
+                CallPhase.RINGING_REMOTE -> "در حال زنگ خوردن…"
+                CallPhase.CONNECTING -> "در حال اتصال…"
+                CallPhase.RECONNECTING -> "اتصال دوباره…"
+                CallPhase.ON_HOLD -> "در انتظار"
                 CallPhase.CONNECTED -> elapsed(nowMillis - (state.connectedAtMillis ?: nowMillis))
                 // Ringing calls use the full-screen incoming UI, not the banner.
                 CallPhase.RINGING_LOCAL, CallPhase.ENDED -> return null

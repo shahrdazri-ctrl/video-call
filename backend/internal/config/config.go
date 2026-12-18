@@ -15,6 +15,10 @@ import (
 
 // Config is the complete gateway configuration.
 type Config struct {
+	// Optional content-free Android wake-ups. An empty setting disables that provider.
+	FCMProject       string
+	UnifiedPushHosts []string
+
 	// HTTPAddr is the listen address for HTTPS (TCP, HTTP/1.1 + HTTP/2 + WebSocket) and HTTP/3 (UDP).
 	HTTPAddr string
 	// PublicURL is the externally reachable base URL (used in signed media URLs and tus Location headers).
@@ -80,6 +84,8 @@ func Load() (*Config, error) { return load(os.Getenv) }
 
 func load(get func(string) string) (*Config, error) {
 	c := &Config{
+		FCMProject:       get("AETHER_FCM_PROJECT"),
+		UnifiedPushHosts: list(get("AETHER_UNIFIEDPUSH_HOSTS")),
 		HTTPAddr:         or(get("AETHER_HTTP_ADDR"), ":8443"),
 		PublicURL:        strings.TrimRight(or(get("AETHER_PUBLIC_URL"), "https://localhost:8443"), "/"),
 		TLSCertFile:      get("AETHER_TLS_CERT"),

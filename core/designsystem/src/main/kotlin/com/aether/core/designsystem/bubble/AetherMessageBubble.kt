@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawOutline
@@ -129,11 +130,12 @@ fun AetherBubbleSurface(
     val fill: Brush = if (isOutgoing) {
         colors.outgoingBubbleBrush
     } else {
-        Brush.linearGradient(listOf(colors.incomingBubble, colors.incomingBubble))
+        Brush.verticalGradient(listOf(colors.incomingBubble, colors.incomingBubble.copy(alpha = 0.94f)))
     }
     val hairline = colors.palette == AetherPalette.AmoledPitch || !colors.isDark && !isOutgoing
     Box(
         modifier = modifier
+            .shadow(4.dp, shape, clip = false)
             .clip(shape)
             .background(fill, shape)
             .then(if (hairline) Modifier.border(1.dp, colors.hairline, shape) else Modifier)
@@ -147,8 +149,8 @@ fun AetherBubbleSurface(
     }
 }
 
-private const val INNER_GLOW_OUTGOING = 0.16f
-private const val INNER_GLOW_INCOMING = 0.06f
+private const val INNER_GLOW_OUTGOING = 0.34f
+private const val INNER_GLOW_INCOMING = 0.19f
 
 /** Soft light along the inside of the top edge, fading downward; reads as a lit, slightly domed bubble. */
 private fun Modifier.innerGlow(shape: androidx.compose.ui.graphics.Shape, alpha: Float): Modifier = drawWithCache {

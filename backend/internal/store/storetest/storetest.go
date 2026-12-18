@@ -629,6 +629,12 @@ func Directory(t *testing.T, accounts store.AccountStore, s store.DirectoryStore
 	if err := s.SetUsername(ctx, b.ID, "ada_l"); err != nil {
 		t.Fatalf("released username cannot be claimed: %v", err)
 	}
+	if err := s.SetUsername(ctx, a.ID, "سارا_42"); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := s.UserByUsername(ctx, "سارا_42"); err != nil || id != a.ID {
+		t.Fatalf("Persian username did not resolve to its owner: %v", err)
+	}
 	if err := s.SetUsername(ctx, a.ID, ""); err != nil {
 		t.Fatal(err)
 	}

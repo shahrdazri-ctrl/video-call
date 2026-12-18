@@ -2,7 +2,9 @@ package com.aether.feature.calls.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -22,8 +25,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -41,15 +46,16 @@ import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.icon.AetherIcons
 import com.aether.core.designsystem.motion.AetherMotion
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.feature.calls.R
 
 /** Palette of the call surfaces: they always sit on dark media (mesh or video), whatever the app theme. */
 object CallColors {
     val OnMedia = Color(0xFFF7F5F2)
     val OnMediaSecondary = Color(0xCCF7F5F2)
-    val GlassTint = Color(0x33FFFFFF)
-    val ActiveTint = Color(0xFFF7F5F2)
+    val GlassTint = Color(0x303C7F88)
+    val ActiveTint = Color(0xFF81EAD5)
     val OnActive = Color(0xFF111015)
-    val HangUp = Color(0xFFE5484D)
+    val HangUp = Color(0xFFE53652)
     val Answer = Color(0xFF1DB386)
     val Emerald = Color(0xFF10B981)
     val Scrim = Color(0x66000000)
@@ -107,6 +113,8 @@ fun CallControlButton(
                 .size(size)
                 .clip(CircleShape)
                 .background(container.copy(alpha = if (enabled) container.alpha else container.alpha * DISABLED_ALPHA))
+                .background(Brush.verticalGradient(listOf(Color(0x35FFFFFF), Color.Transparent, Color(0x16000000))))
+                .border(1.dp, Brush.verticalGradient(listOf(Color(0x60FFFFFF), Color(0x0FFFFFFF))), CircleShape)
                 .clickable(enabled = enabled, role = if (checked == null) Role.Button else Role.Switch, onClick = onClick)
                 .semantics {
                     contentDescription = label
@@ -124,7 +132,7 @@ fun CallControlButton(
                 style = labelStyle.copy(color = CallColors.OnMediaSecondary, textAlign = TextAlign.Center),
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = LABEL_MIN_FONT, maxFontSize = labelStyle.fontSize),
-                modifier = Modifier.width(size + 8.dp).clearAndSetSemantics { },
+                modifier = Modifier.width(size + 2.dp).clearAndSetSemantics { },
             )
         }
     }
@@ -136,12 +144,12 @@ fun CallControlPill(modifier: Modifier = Modifier, content: @Composable () -> Un
     AetherGlassSurface(
         modifier = modifier,
         shape = RoundedCornerShape(36.dp),
-        tint = Color(0x40141218),
-        border = Color(0x26FFFFFF),
+        tint = Color(0xCE0B202B),
+        border = Color(0x407FCCD2),
         shadowElevation = 12.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.Top,
         ) { content() }
@@ -168,7 +176,11 @@ fun SignalHealthBadge(bars: Int, kbps: Int, description: String, onClick: () -> 
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             SignalBars(bars)
-            Text("$kbps kbps", style = AetherTheme.typography.telemetry, color = CallColors.OnMedia)
+            Text(
+                stringResource(R.string.call_telemetry_kbps, kbps),
+                style = AetherTheme.typography.labelSmall,
+                color = CallColors.OnMedia,
+            )
         }
     }
 }

@@ -26,8 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
@@ -94,7 +97,50 @@ fun AetherAvatar(
 fun AvatarImage(model: AvatarUiModel, modifier: Modifier = Modifier) {
     val gradient = remember(model.id) { Monogram.gradientFor(model.id) }
     val initials = remember(model.displayName) { Monogram.initials(model.displayName) }
-    Box(modifier.background(Brush.linearGradient(listOf(gradient.start, gradient.end))), contentAlignment = Alignment.Center) {
+    Box(
+        modifier.drawWithCache {
+            val base = Brush.radialGradient(
+                listOf(gradient.start, gradient.end, Color.Black.copy(alpha = 0.32f)),
+                center = Offset(size.width * 0.32f, size.height * 0.18f),
+                radius = size.maxDimension.coerceAtLeast(1f),
+            )
+            val sheen = Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.24f), Color.Transparent, Color.Transparent),
+            )
+            val w = size.width
+            val h = size.height
+            val variant = Math.floorMod(Monogram.stableHash(model.id), 7)
+            val horizon = h * (0.65f + variant * 0.015f)
+            val distant = Path().apply {
+                moveTo(0f, horizon)
+                lineTo(0.21f * w, 0.55f * h)
+                lineTo(0.53f * w, 0.79f * h)
+                lineTo(0.82f * w, horizon - 0.16f * h)
+                lineTo(w, horizon)
+                lineTo(w, h)
+                lineTo(0f, h)
+                close()
+            }
+            val hill = Path().apply {
+                moveTo(0f, horizon - 0.05f * h)
+                cubicTo(0.25f * w, horizon, 0.36f * w, h, w, 0.62f * h)
+                lineTo(w, h)
+                lineTo(0f, h)
+                close()
+            }
+            val rim = Stroke(0.8.dp.toPx())
+            onDrawBehind {
+                drawRect(gradient.end)
+                drawRect(base)
+                drawPath(distant, Color.White.copy(alpha = 0.12f))
+                drawPath(hill, Color.Black.copy(alpha = 0.16f))
+                drawCircle(Color(0xCCFFE1AB), w * 0.046f, Offset(w * (0.27f + variant * 0.07f), h * 0.20f))
+                drawCircle(sheen, radius = size.minDimension * 0.48f)
+                drawCircle(Color.White.copy(alpha = 0.26f), radius = size.minDimension * 0.48f, style = rim)
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
         MonogramText(initials)
         if (model.imageUrl != null) {
             AsyncImage(

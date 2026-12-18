@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.feature.auth.testing.AuthSamples
@@ -32,7 +33,7 @@ class PhoneAuthScreenTest {
         show(AuthSamples.phone)
         rule.onNodeWithTag(PhoneAuthTestTags.COUNTRY).performClick()
         rule.onNodeWithTag(PhoneAuthTestTags.PICKER).assertIsDisplayed()
-        rule.onNodeWithTag(PhoneAuthTestTags.PICKER_SEARCH).performTextInput("+49")
+        rule.onNodeWithTag(PhoneAuthTestTags.PICKER_SEARCH).performTextInput("+۴۹")
         rule.onNodeWithTag(PhoneAuthTestTags.country("DE")).assertIsDisplayed().performClick()
         assertEquals(listOf("country:DE"), log)
         rule.onNodeWithTag(PhoneAuthTestTags.PICKER).assertDoesNotExist()
@@ -42,8 +43,8 @@ class PhoneAuthScreenTest {
     fun continueIsOnlyEnabledForAValidNumber() {
         show(AuthSamples.phone.copy(e164 = null))
         rule.onNodeWithTag(PhoneAuthTestTags.CONTINUE).assertIsNotEnabled()
-        rule.onNodeWithTag(PhoneAuthTestTags.PASSKEY_CREATE).performClick()
-        rule.onNodeWithTag(PhoneAuthTestTags.PASSKEY_RECOVER).performClick()
+        rule.onNodeWithTag(PhoneAuthTestTags.PASSKEY_CREATE).performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithTag(PhoneAuthTestTags.PASSKEY_RECOVER).performScrollTo().assertIsDisplayed().performClick()
         assertEquals(listOf("passkey-create", "passkey-recover"), log)
     }
 

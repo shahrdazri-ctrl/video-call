@@ -7,15 +7,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.aether.core.designsystem.theme.AetherPalette
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.GardenScene
 import com.aether.core.designsystem.theme.prefs.WallpaperSettings
 
 private val MaxWallpaperBlur = 40.dp
 
 /**
- * Chat/call background: the procedural mesh with the user's blur (RenderEffect, API 31+) and dim settings from
+ * Chat background with the user's blur (RenderEffect, API 31+) and dim settings from
  * [AetherTheme.wallpaper]. Low-power mode pins it to the cached static snapshot.
  */
 @Composable
@@ -26,11 +29,27 @@ fun AetherChatWallpaper(modifier: Modifier = Modifier, settings: WallpaperSettin
         } else {
             Modifier
         }
-        AetherMeshGradient(
-            modifier = Modifier.fillMaxSize().then(blur),
-            colors = settings.meshColors ?: AetherTheme.colors.meshColors,
-            lowPower = settings.lowPower,
-        )
+        val colors = AetherTheme.colors
+        if (settings.meshColors == null && colors.palette != AetherPalette.AmoledPitch) {
+            val veil = if (colors.isDark) 0.56f else 0.48f
+            GardenScene(Modifier.fillMaxSize().then(blur))
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0f to colors.canvas.copy(alpha = 0.72f),
+                        0.32f to colors.canvas.copy(alpha = veil),
+                        0.72f to colors.canvas.copy(alpha = veil),
+                        1f to colors.canvas.copy(alpha = 0.73f),
+                    ),
+                ),
+            )
+        } else {
+            AetherMeshGradient(
+                modifier = Modifier.fillMaxSize().then(blur),
+                colors = settings.meshColors ?: colors.meshColors,
+                lowPower = settings.lowPower,
+            )
+        }
         if (settings.dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = settings.dim)))
     }
 }

@@ -19,9 +19,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -154,7 +155,7 @@ private fun CallTools(
         tag = CallTestTags.NOISE,
     )
     ToolChip(
-        glyph = CallGlyph.Vector(Icons.Rounded.ClosedCaption),
+        glyph = CallGlyph.Vector(Icons.Rounded.Subtitles),
         label = stringResource(R.string.call_action_captions),
         description = stringResource(R.string.call_action_captions),
         active = captions.enabled,
@@ -166,10 +167,21 @@ private fun CallTools(
         label = stringResource(R.string.call_action_share_screen),
         description = stringResource(R.string.call_action_share_screen),
         active = model.screenSharing,
-        enabled = model.stage == CallStage.LIVE || model.stage == CallStage.RECONNECTING,
+        enabled = model.screenSharing ||
+            (!model.audioOnlySaver && (model.stage == CallStage.LIVE || model.stage == CallStage.RECONNECTING)),
         onClick = actions.onShareScreen,
         tag = CallTestTags.SHARE_SCREEN,
     )
+    if (model.localVideoOn && !model.screenSharing) {
+        ToolChip(
+            glyph = CallGlyph.Vector(Icons.Rounded.DataSaverOn),
+            label = stringResource(R.string.call_action_saver),
+            description = stringResource(R.string.call_action_saver),
+            active = model.audioOnlySaver,
+            onClick = actions.onToggleSaver,
+            tag = CallTestTags.SAVER,
+        )
+    }
     ToolChip(
         glyph = CallGlyph.Vector(Icons.Rounded.Movie),
         label = stringResource(R.string.call_action_watch),
@@ -226,7 +238,13 @@ internal fun ToolChip(
 
 /** Phase 150 consent prompt: "Alex wants to turn on video — Accept / Audio only". */
 @Composable
-internal fun VideoUpgradeConsent(fromName: String, onAccept: () -> Unit, onAudioOnly: () -> Unit, modifier: Modifier = Modifier) {
+internal fun VideoUpgradeConsent(
+    fromName: String,
+    onAccept: () -> Unit,
+    onAudioOnly: () -> Unit,
+    modifier: Modifier = Modifier,
+    presenting: Boolean = false,
+) {
     AetherGlassSurface(
         modifier = modifier.padding(horizontal = 20.dp).widthIn(max = 420.dp).testTag(CallTestTags.CONSENT),
         shape = RoundedCornerShape(28.dp),
@@ -236,13 +254,13 @@ internal fun VideoUpgradeConsent(fromName: String, onAccept: () -> Unit, onAudio
     ) {
         Column(Modifier.padding(20.dp).semantics { liveRegion = LiveRegionMode.Assertive }) {
             Text(
-                stringResource(R.string.call_video_request, fromName),
+                stringResource(if (presenting) R.string.call_screen_request else R.string.call_video_request, fromName),
                 style = AetherTheme.typography.title,
                 color = CallColors.OnMedia,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                stringResource(R.string.call_video_request_body),
+                stringResource(if (presenting) R.string.call_screen_request_body else R.string.call_video_request_body),
                 style = AetherTheme.typography.bodySmall,
                 color = CallColors.OnMediaSecondary,
             )

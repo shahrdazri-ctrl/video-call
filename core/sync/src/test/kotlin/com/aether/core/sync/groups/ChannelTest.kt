@@ -27,6 +27,16 @@ class ChannelTest {
     private val bob = net.device("bob")
     private val carol = net.device("carol")
 
+    @Test
+    fun persianHandleSurvivesSubscription() = runBlocking<Unit> {
+        net.connectAll()
+        val id = alice.channels.createChannel(NewChannel("کوهنوردی", null, "@كوه_۱۲", withDiscussion = false))
+        val invite = requireNotNull(alice.channels.observeChannel(id).first()?.invite)
+        bob.channels.subscribe(invite)
+        net.deliverAll()
+        assertEquals("کوه_12", bob.channels.observeChannel(id).first()?.channel?.handle)
+    }
+
     private suspend fun channelWithSubscribers(): Ulid {
         net.connectAll()
         val id = alice.channels.createChannel(NewChannel("Daily Lisbon", "Tips & events", "daily_lisbon", withDiscussion = true))

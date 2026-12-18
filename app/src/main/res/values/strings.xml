@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Aether</string>
+    <string name="app_name">اتر</string>
     <string name="secure_storage_unavailable_title">Secure storage is unavailable</string>
     <string name="secure_storage_unavailable_body">Aether could not unlock its hardware-protected keys. Your account and messages are still on this device. Unlock your phone and try again.</string>
     <string name="secure_storage_retry">Try again</string>
@@ -24,11 +24,11 @@
         <item quantity="other">%d new messages</item>
     </plurals>
     <!-- Phase 178: home-screen widgets -->
-    <string name="widget_chats_label">Chats</string>
-    <string name="widget_chats_description">Pinned and recent chats with unread counts</string>
+    <string name="widget_chats_label">گفت‌وگوها</string>
+    <string name="widget_chats_description">گفت‌وگوهای اخیر و سنجاق‌شده با تعداد پیام‌های خوانده‌نشده</string>
     <string name="widget_chats_title">Chats</string>
-    <string name="widget_voice_note_label">Quick voice note</string>
-    <string name="widget_voice_note_description">Record a voice note to a chat in one tap</string>
+    <string name="widget_voice_note_label">ضبط سریع صدا</string>
+    <string name="widget_voice_note_description">با یک لمس پیام صوتی ضبط کنید</string>
     <string name="widget_voice_note_title">Voice note</string>
     <string name="widget_voice_note_action">Record a voice note</string>
     <string name="widget_voice_note_to">Record a voice note to %1$s</string>
@@ -44,7 +44,7 @@
         <item quantity="other">%1$s, %2$d unread messages</item>
     </plurals>
     <!-- Phase 178: share target / chat picker -->
-    <string name="share_target_label">Send with Aether</string>
+    <string name="share_target_label">ارسال با اتر</string>
     <string name="picker_title_share">Send to…</string>
     <string name="picker_title_voice_note">Voice note to…</string>
     <string name="picker_back">Back</string>
@@ -58,12 +58,12 @@
         <item quantity="other">%1$d items</item>
     </plurals>
     <!-- Phase 179: launcher shortcuts, new chat, camera, notification actions -->
-    <string name="shortcut_new_chat_short">New chat</string>
-    <string name="shortcut_new_chat_long">Start a new chat</string>
-    <string name="shortcut_camera_short">Camera</string>
-    <string name="shortcut_camera_long">Take a photo or video</string>
-    <string name="shortcut_saved_short">Saved</string>
-    <string name="shortcut_saved_long">Saved Messages</string>
+    <string name="shortcut_new_chat_short">گفت‌وگوی جدید</string>
+    <string name="shortcut_new_chat_long">شروع گفت‌وگو</string>
+    <string name="shortcut_camera_short">دوربین</string>
+    <string name="shortcut_camera_long">گرفتن عکس یا ویدیو</string>
+    <string name="shortcut_saved_short">ذخیره‌شده</string>
+    <string name="shortcut_saved_long">پیام‌های ذخیره‌شده</string>
     <string name="new_chat_title">New chat</string>
     <string name="new_chat_search">Search contacts</string>
     <string name="new_chat_add_contact">Add contact</string>
@@ -75,4 +75,16 @@
     <string name="notification_reply">Reply</string>
     <string name="notification_reply_label">Message</string>
     <string name="notification_mark_read">Mark as read</string>
+    <string name="network_status">Connection</string>
+    <string name="net_offline">Offline</string>
+    <string name="net_voice">Very slow</string>
+    <string name="net_limited">Limited</string>
+    <string name="net_standard">Good</string>
+    <string name="net_fast">Fast</string>
+    <string name="net_estimate">Estimated download speed</string>
+    <string name="net_delay">Round trip</string>
+    <string name="net_loss">Packet loss</string>
+    <string name="net_kbps">%1$s kbps</string>
+    <string name="net_ms">%1$s ms</string>
+    <string name="net_unmeasured">No reading yet</string>
 </resources>

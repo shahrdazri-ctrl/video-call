@@ -1,5 +1,6 @@
 package com.aether.core.sync.groups
 
+import com.aether.core.common.asciiDigits
 import com.aether.core.common.id.Ulid
 import com.aether.core.common.id.UlidGenerator
 import com.aether.core.common.log.SafeLogger
@@ -183,7 +184,8 @@ class ChannelRepository(
     suspend fun createChannel(spec: NewChannel): Ulid {
         val name = GroupLimits.normalizeName(spec.name)
         if (!GroupLimits.validName(name)) throw GroupException.Invalid("invalid channel name")
-        val handle = spec.handle?.trim()?.removePrefix("@")?.lowercase()?.takeIf { it.isNotEmpty() }
+        val handle = spec.handle?.trim()?.removePrefix("@")?.lowercase()
+            ?.replace('ي', 'ی')?.replace('ك', 'ک')?.asciiDigits()?.takeIf { it.isNotEmpty() }
         if (handle != null && !HANDLE.matches(handle)) throw GroupException.Invalid("invalid handle")
         if (handle != null && channels.findByHandle(handle) != null) throw GroupException.Invalid("handle taken")
         val selfId = self()
@@ -592,7 +594,7 @@ class ChannelRepository(
         const val MAX_SUBSCRIBERS = 100_000
         const val MAX_STAT_POSTS = 200
         const val DEFAULT_STATS_DEBOUNCE_MS = 5_000L
-        private val HANDLE = Regex("^[a-z0-9_]{3,32}$")
+        private val HANDLE = Regex("^(?:[a-z0-9_]{3,32}|[آابپتثجچحخدذرزژسشصضطظعغفقکگلمنوهیئؤأ0-9_]{3,32})$")
     }
 }
 

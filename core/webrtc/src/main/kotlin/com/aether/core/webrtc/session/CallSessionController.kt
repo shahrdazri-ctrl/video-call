@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * State machine of one 1:1 call (Phases 149–150): signaling (offer/answer/trickle ICE/ICE restart/hangup), media
@@ -80,6 +81,9 @@ class CallSessionController(
 
     private var session: PeerSession? = null
     private var remoteDevice: Int = initialRemoteDevice
+    // A call may initially ring all devices (device 0). The native receiver has a fixed key-provider id.
+    private val receiverId = participantId(peer.userId, initialRemoteDevice)
+    private var answeredBy: String? = null
     private var pendingRemoteOffer: String? = null
     private val pendingCandidates = ArrayList<IceCandidateSpec>()
     private var monitor: DegradationMonitor? = null
@@ -89,6 +93,19 @@ class CallSessionController(
     private var profile: CallNetworkProfile = deps.network.profile.value
     private var degradation: DegradationState? = null
     private var makingOffer = false
+    private var switchingCamera = false
+    private var projectionGeneration = 0L
+
+    private val sendingVisuals: Boolean get() = state.value.localVideoEnabled || state.value.screenSharing
+
+    private fun refreshVideo() {
+        val current = state.value
+        session?.setVideoSendAllowed(
+            sendingVisuals && !current.audioOnlySaver && current.phase != CallPhase.ON_HOLD &&
+                profile.allowsVideo && degradation?.videoAllowed != false,
+        )
+    }
+
     private var timeoutJob: Job? = null
     private var reconnectJob: Job? = null
     private val qualityAccumulator = CallQualityAccumulator()
@@ -103,7 +120,9 @@ class CallSessionController(
         check(direction == CallDirectionKind.OUTGOING) { "start() is for outgoing calls" }
         deps.audioRouting.start()
         val s = openSession()
-        if (state.value.videoCall) enableCamera(s, true)
+        if (state.value.videoCall && !enableCamera(s, true)) {
+            _state.update { it.copy(videoCall = false) }
+        }
         makingOffer = true
         val sdp = try {
             s.createOffer(withVideo = state.value.videoCall)
@@ -111,6 +130,15 @@ class CallSessionController(
             makingOffer = false
         }
         send { setOffer(CallSignal.SdpOffer.newBuilder().setSdp(sdp).setVideo(state.value.videoCall)) }
+        // Offers are live-only. A phone waking for a push may have missed both the offer and early ICE.
+        scope.launch {
+            for (wait in OFFER_RETRY_DELAYS) {
+                delay(wait)
+                if (state.value.phase != CallPhase.CALLING) return@launch
+                val offer = s.pendingOffer() ?: sdp
+                send { setOffer(CallSignal.SdpOffer.newBuilder().setSdp(offer).setVideo(state.value.videoCall)) }
+            }
+        }
         timeoutJob = scope.launch {
             delay(deps.timeouts.noAnswerMs)
             if (state.value.phase == CallPhase.CALLING || state.value.phase == CallPhase.RINGING_REMOTE) {
@@ -142,8 +170,8 @@ class CallSessionController(
         val s = openSession()
         s.setRemoteOffer(offer)
         pendingRemoteOffer = null
-        if (video) enableCamera(s, true)
-        val sdp = s.createAnswer(withVideo = video)
+        val sending = video && enableCamera(s, true)
+        val sdp = s.createAnswer(withVideo = sending)
         send { setAnswer(CallSignal.SdpAnswer.newBuilder().setSdp(sdp)) }
         deps.audioRouting.activate()
     }
@@ -198,9 +226,15 @@ class CallSessionController(
 
     fun flipCamera() = launch {
         val s = session ?: return@launch
-        if (!state.value.localVideoEnabled) return@launch
-        if (s.switchCamera()) {
-            _state.update { it.copy(cameraFacing = it.cameraFacing.flipped()) }
+        if (!state.value.localVideoEnabled || switchingCamera) return@launch
+        switchingCamera = true
+        try {
+            val switched = withTimeoutOrNull(CAMERA_SWITCH_TIMEOUT) { s.switchCamera() }
+            if (switched == true && state.value.localVideoEnabled) {
+                _state.update { it.copy(cameraFacing = s.cameraFacing) }
+            }
+        } finally {
+            switchingCamera = false
         }
     }
 
@@ -212,6 +246,7 @@ class CallSessionController(
         val s = session ?: return@launch
         val current = state.value
         when {
+            current.screenSharing -> return@launch
             enabled && !current.videoCall -> requestVideoUpgradeNow(s)
             current.videoCall -> {
                 enableCamera(s, enabled)
@@ -222,6 +257,7 @@ class CallSessionController(
 
     fun setAudioOnlySaver(enabled: Boolean) = launch {
         _state.update { it.copy(audioOnlySaver = enabled) }
+        refreshVideo()
         monitor?.setUserSaver(enabled)
     }
 
@@ -229,9 +265,9 @@ class CallSessionController(
     fun setHeld(held: Boolean) = launch {
         val s = session ?: return@launch
         s.setMicrophoneEnabled(!held && !state.value.micMuted)
-        s.setVideoSendAllowed(!held && state.value.localVideoEnabled && (degradation?.videoAllowed ?: true))
         s.sendData(CallControlMessage.Held(held).encode())
         _state.update { it.copy(phase = if (held) CallPhase.ON_HOLD else CallPhase.CONNECTED) }
+        refreshVideo()
     }
 
     // ---------------------------------------------------------------------------------------------- Phase 155
@@ -245,10 +281,15 @@ class CallSessionController(
         val s = session ?: return@launch
         val phase = state.value.phase
         if (phase != CallPhase.CONNECTED && phase != CallPhase.RECONNECTING) return@launch
-        if (!profile.allowsVideo || state.value.screenSharing) return@launch
-        val started = s.startScreenShare(request) { scope.launch { stopScreenShareNow() } }
+        if (!profile.allowsVideo || state.value.screenSharing || state.value.audioOnlySaver) return@launch
+        val generation = ++projectionGeneration
+        val started = s.startScreenShare(request) {
+            scope.launch { if (projectionGeneration == generation) stopScreenShareNow() }
+        }
         if (!started) return@launch
         _state.update { it.copy(screenSharing = true, localVideoEnabled = false) }
+        refreshVideo()
+        s.sendData(CallControlMessage.Presenting(true).encode())
         s.sendData(CallControlMessage.CameraOn(true).encode())
         if (!state.value.videoCall && !state.value.outgoingVideoRequestPending) {
             _state.update { it.copy(outgoingVideoRequestPending = true, videoRequestDeclined = false) }
@@ -260,9 +301,12 @@ class CallSessionController(
 
     private fun stopScreenShareNow() {
         if (!state.value.screenSharing) return
+        projectionGeneration++
         session?.stopScreenShare()
+        session?.sendData(CallControlMessage.Presenting(false).encode())
         session?.sendData(CallControlMessage.CameraOn(false).encode())
         _state.update { it.copy(screenSharing = false) }
+        refreshVideo()
     }
 
     // ---------------------------------------------------------------------------------------------- Phase 150
@@ -274,10 +318,11 @@ class CallSessionController(
         if (state.value.incomingVideoRequest == null) return@launch
         pendingRemoteOffer = null
         s.setRemoteOffer(offer)
-        enableCamera(s, true)
-        val sdp = s.createAnswer(withVideo = true)
+        // Watching a presentation does not imply sharing the viewer's camera.
+        val sendCamera = state.value.incomingVideoRequest?.presenting == false && !state.value.remotePresenting && enableCamera(s, true)
+        val sdp = s.createAnswer(withVideo = sendCamera)
         send { setAnswer(CallSignal.SdpAnswer.newBuilder().setSdp(sdp)) }
-        _state.update { it.copy(incomingVideoRequest = null, videoCall = true) }
+        _state.update { it.copy(incomingVideoRequest = null, videoCall = true, remoteVideoActive = true) }
     }
 
     /** Declines the escalation ("Audio Only"): answers without sending our video; the peer may still show theirs. */
@@ -297,13 +342,14 @@ class CallSessionController(
     fun downgradeToVoice() = launch { session?.let { downgradeToVoiceNow(it) } }
 
     private suspend fun requestVideoUpgradeNow(s: PeerSession) {
-        if (!profile.allowsVideo || state.value.outgoingVideoRequestPending) return
+        if (!profile.allowsVideo || state.value.outgoingVideoRequestPending || state.value.screenSharing) return
         if (!enableCamera(s, true)) return
         _state.update { it.copy(outgoingVideoRequestPending = true, videoRequestDeclined = false) }
         renegotiate(s, withVideo = true)
     }
 
     private suspend fun downgradeToVoiceNow(s: PeerSession) {
+        stopScreenShareNow()
         enableCamera(s, false)
         _state.update { it.copy(videoCall = false, localVideoEnabled = false, remoteVideoActive = false) }
         renegotiate(s, withVideo = false)
@@ -316,7 +362,9 @@ class CallSessionController(
         } finally {
             makingOffer = false
         }
-        send { setOffer(CallSignal.SdpOffer.newBuilder().setSdp(sdp).setVideo(withVideo)) }
+        // RFC 4796. The separate data channel can arrive after the offer, especially on a weak link.
+        val offer = if (state.value.screenSharing) sdp.withSlidesContent() else sdp
+        send { setOffer(CallSignal.SdpOffer.newBuilder().setSdp(offer).setVideo(withVideo)) }
     }
 
     // ---------------------------------------------------------------------------------------------- signals
@@ -352,28 +400,43 @@ class CallSessionController(
         if (wantsVideo && !current.videoCall) {
             // Phase 150: escalation needs explicit consent before we answer.
             pendingRemoteOffer = signal.offer.sdp
-            _state.update { it.copy(incomingVideoRequest = VideoUpgradeRequest(peer.displayName)) }
+            val slides = signal.offer.sdp.lineSequence().any { it == SLIDES }
+            _state.update {
+                it.copy(
+                    incomingVideoRequest = VideoUpgradeRequest(peer.displayName, presenting = slides || it.remotePresenting),
+                    remotePresenting = slides || it.remotePresenting,
+                )
+            }
             return
         }
         s.setRemoteOffer(signal.offer.sdp)
         if (!wantsVideo && current.videoCall) {
+            stopScreenShareNow()
             enableCamera(s, false)
             _state.update { it.copy(videoCall = false, localVideoEnabled = false, remoteVideoActive = false) }
         }
-        val sdp = s.createAnswer(withVideo = state.value.videoCall && state.value.localVideoEnabled)
+        val sdp = s.createAnswer(withVideo = sendingVisuals)
         send { setAnswer(CallSignal.SdpAnswer.newBuilder().setSdp(sdp)) }
     }
 
     private suspend fun onRemoteAnswer(signal: CallSignal) {
         val s = session ?: return
-        s.setRemoteAnswer(signal.answer.sdp)
         val current = state.value
+        val firstAnswer = current.phase == CallPhase.CALLING || current.phase == CallPhase.RINGING_REMOTE
+        if (firstAnswer) {
+            remoteDevice = signal.fromDevice
+            val id = participantId(peer.userId, remoteDevice)
+            answeredBy = id
+            keyRing.current(id)?.let { if (id != receiverId) keyRing.installRemote(receiverId, it.keyIndex, it.material) }
+        }
+        s.setRemoteAnswer(signal.answer.sdp)
         when {
             current.phase == CallPhase.CALLING || current.phase == CallPhase.RINGING_REMOTE -> {
                 timeoutJob?.cancel()
-                remoteDevice = signal.fromDevice
                 _state.update { it.copy(phase = CallPhase.CONNECTING) }
                 deps.audioRouting.activate()
+                // The callee is now collecting keys. Earlier envelopes can arrive before the phone rings.
+                distributeKey()
             }
             current.outgoingVideoRequestPending -> {
                 val accepted = s.remoteOffersVideo(signal.answer.sdp)
@@ -392,7 +455,7 @@ class CallSessionController(
     private suspend fun onRemoteIceRestart(sdp: String) {
         val s = session ?: return
         s.setRemoteOffer(sdp)
-        val answer = s.createAnswer(withVideo = state.value.videoCall && state.value.localVideoEnabled)
+        val answer = s.createAnswer(withVideo = sendingVisuals)
         send { setAnswer(CallSignal.SdpAnswer.newBuilder().setSdp(answer)) }
     }
 
@@ -424,14 +487,14 @@ class CallSessionController(
     private suspend fun openSession(): PeerSession {
         session?.let { return it }
         val servers = deps.iceServers(callId)
-        val remoteId = participantId(peer.userId, remoteDevice)
+        if (direction == CallDirectionKind.INCOMING) answeredBy = participantId(peer.userId, remoteDevice)
         val s = deps.peerSessionFactory.create(
             PeerSessionConfig(
                 iceServers = servers,
                 profile = profile,
                 polite = direction == CallDirectionKind.INCOMING,
                 localParticipantId = localParticipantId,
-                remoteParticipantId = remoteId,
+                remoteParticipantId = receiverId,
                 keyRing = keyRing,
                 relayOnly = deps.relayOnly(),
             ),
@@ -441,7 +504,7 @@ class CallSessionController(
         pendingCandidates.clear()
         s.applyAudio(OpusProfiles.forProfile(profile), profile)
         wireSession(s)
-        distributeKey()
+        if (direction == CallDirectionKind.INCOMING) distributeKey() else keyRing.rotateLocal()
         return s
     }
 
@@ -481,10 +544,16 @@ class CallSessionController(
             }
         }
         scope.launch { deps.audioRouting.state.collect(::onAudioRoutes) }
-        scope.launch {
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             deps.keyDistributor.incoming.collect { incoming ->
                 if (!incoming.envelope.callId.contentEquals(callId)) return@collect
-                keyRing.installRemote(incoming.fromParticipant, incoming.envelope.keyIndex, incoming.envelope.material)
+                val sender = incoming.fromParticipant
+                if (sender.substringBefore(':') != peer.userId.toHex() || sender == localParticipantId) return@collect
+                val device = sender.substringAfter(':', "").toIntOrNull() ?: return@collect
+                if (device <= 0 || (answeredBy != null && sender != answeredBy)) return@collect
+                // Keys can race the SDP answer. Only bind the authenticated answering device to the receiver.
+                val target = if (answeredBy == sender) receiverId else sender
+                keyRing.installRemote(target, incoming.envelope.keyIndex, incoming.envelope.material)
             }
         }
     }
@@ -499,12 +568,20 @@ class CallSessionController(
             is PeerEvent.DataReceived -> when (val msg = CallControlMessage.decode(event.bytes)) {
                 is CallControlMessage.Muted -> _state.update { it.copy(remoteMuted = msg.muted) }
                 is CallControlMessage.CameraOn -> _state.update { it.copy(remoteVideoActive = msg.on && it.videoCall) }
+                is CallControlMessage.Presenting -> _state.update {
+                    val request = it.incomingVideoRequest
+                    it.copy(
+                        remotePresenting = msg.active,
+                        incomingVideoRequest = if (msg.active) request?.copy(presenting = true) else request,
+                    )
+                }
                 is CallControlMessage.Held -> Unit
                 null -> _appData.tryEmit(event.bytes)
             }
             PeerEvent.DataChannelOpen -> {
                 session?.sendData(CallControlMessage.Muted(state.value.micMuted).encode())
-                session?.sendData(CallControlMessage.CameraOn(state.value.localVideoEnabled).encode())
+                session?.sendData(CallControlMessage.Presenting(state.value.screenSharing).encode())
+                session?.sendData(CallControlMessage.CameraOn(sendingVisuals).encode())
             }
         }
     }
@@ -520,7 +597,7 @@ class CallSessionController(
                         it.copy(
                             phase = CallPhase.CONNECTED,
                             connectedAtMillis = it.connectedAtMillis ?: deps.clock.nowMillis(),
-                            remoteVideoActive = it.videoCall,
+                            remoteVideoActive = if (it.connectedAtMillis == null) it.videoCall else it.remoteVideoActive,
                         )
                     }
                 }
@@ -544,8 +621,7 @@ class CallSessionController(
     private fun onDegradation(degraded: DegradationState) {
         degradation = degraded
         val s = session ?: return
-        val current = state.value
-        s.setVideoSendAllowed(degraded.videoAllowed && current.localVideoEnabled && current.phase != CallPhase.ON_HOLD)
+        refreshVideo()
         s.applyAudio(OpusProfiles.forProfile(profile, degraded = degraded.protectAudio), profile)
         _state.update {
             it.copy(networkPill = if (it.videoCall) degraded.pill else null, videoPausedByNetwork = it.videoCall && !degraded.videoAllowed)
@@ -553,6 +629,7 @@ class CallSessionController(
     }
 
     private fun onMetrics(sample: CallStatsSample, metrics: LinkMetrics) {
+        session?.updateUplink(metrics.effectiveUplinkBps, metrics.audioSendBps)
         val telemetry = SignalQuality.telemetry(sample, metrics)
         qualityAccumulator.add(sample, metrics)
         _state.update { it.copy(telemetry = telemetry) }
@@ -570,18 +647,19 @@ class CallSessionController(
 
     private suspend fun enableCamera(s: PeerSession, enabled: Boolean): Boolean {
         val ok = s.setCameraEnabled(enabled && profile.allowsVideo)
-        val on = enabled && ok
-        _state.update { it.copy(localVideoEnabled = on) }
+        val on = enabled && profile.allowsVideo && ok
+        _state.update { it.copy(localVideoEnabled = on, cameraFacing = s.cameraFacing) }
+        refreshVideo()
         s.sendData(CallControlMessage.CameraOn(on).encode())
         return on
     }
 
     private suspend fun restartIce() {
         val s = session ?: return
-        if (state.value.phase == CallPhase.ENDED) return
+        if (state.value.phase == CallPhase.ENDED || makingOffer || profile == CallNetworkProfile.OFFLINE) return
         makingOffer = true
         val sdp = try {
-            s.createOffer(withVideo = state.value.videoCall && state.value.localVideoEnabled, iceRestart = true)
+            s.createOffer(withVideo = sendingVisuals, iceRestart = true)
         } finally {
             makingOffer = false
         }
@@ -589,7 +667,7 @@ class CallSessionController(
     }
 
     private suspend fun distributeKey() {
-        val key = keyRing.rotateLocal()
+        val key = keyRing.current(localParticipantId) ?: keyRing.rotateLocal()
         try {
             val recipients = listOf(participantId(peer.userId, remoteDevice))
             deps.keyDistributor.send(callId, recipients, CallKeyEnvelope(callId, key.keyIndex, key.material))
@@ -656,7 +734,20 @@ class CallSessionController(
     private fun launch(block: suspend CoroutineScope.() -> Unit): Job = scope.launch(block = block)
 
     companion object {
+        private val OFFER_RETRY_DELAYS = longArrayOf(4_000, 8_000, 12_000)
+        private const val CAMERA_SWITCH_TIMEOUT = 8_000L
+        private const val SLIDES = "a=content:slides"
         private const val TAG = "CallSession"
+
+        internal fun String.withSlidesContent(): String {
+            if (lineSequence().any { it == SLIDES }) return this
+            val lines = lines().toMutableList()
+            val video = lines.indexOfFirst { it.startsWith("m=video ") }
+            if (video < 0) return this
+            val next = (video + 1 until lines.size).firstOrNull { lines[it].startsWith("m=") || lines[it].isEmpty() }
+            lines.add(next ?: lines.size, SLIDES)
+            return lines.joinToString("\r\n")
+        }
         private const val APP_DATA_BUFFER = 32
 
         fun participantId(userId: ByteArray, deviceId: Int): String = "${userId.toHex()}:$deviceId"

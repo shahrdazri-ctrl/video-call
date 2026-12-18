@@ -121,7 +121,7 @@ Status of every gap raised during the build. Closed gaps name the phase and the 
 | G9 | Instrumentation tests ran with `:app` excluded. | **Closed** in phase 020: every module's device tests run on the CI emulator. |
 | G10 | Data-saver transcode size on the emulator encoder (384 vs 480). | **Closed** in phase 140 (`EncoderSizePolicy` over `MediaCodecInfo.VideoCapabilities`); `DeviceMediaPipelineTest` passes on the CI emulator. |
 | G11 | Sealed sender is implemented (`SealedSender.kt`, relay `UNIDENTIFIED_SENDER`) but the default outbox sealer does not use it, so the relay learns the sender. | **Open.** Wire `SealedSender` into `SessionEnvelopeSealer` with sender certificates from the gateway. |
-| G12 | The backend stores push endpoints but never sends a wake-up push. | **Open.** Add an FCM/UnifiedPush sender to the relay for devices without a live connection. |
+| G12 | Push wake-ups for devices without a live connection. | The relay now supports optional FCM and UnifiedPush senders. [Provider and device checks](RELEASE_CHECKS.md#background-delivery) remain. |
 | G13 | Key transparency: the client verifier exists, but the backend serves no log heads or proofs. | **Open.** Safety numbers are the only defence against server key substitution today. |
 | G14 | Certificate pinning is implemented but `IntegrationModule.provideNetworkConfig` passes no pins. | **Open**: needs the operator's real gateway keys (live + backup). |
 | G15 | Call signalling (`CallSignal`) is TLS-protected but not end-to-end encrypted; the server sees SDP and ICE candidates. | **Open, documented** in `SECURITY.md`. Call media is end-to-end encrypted (SFrame). |
@@ -139,7 +139,7 @@ All 200 phases are done. Work after `v1.0.0-rc1`, in priority order:
 | Item | What | Notes |
 |---|---|---|
 | G11 | Sealed sender in the default outbox | Wire `SealedSender` into `SessionEnvelopeSealer` with gateway-issued sender certificates. |
-| G12 | Wake-up push sender | FCM / UnifiedPush sender in the relay for devices without a live connection. |
+| G12 | Wake-up push sender | Verify FCM or UnifiedPush on physical devices with the selected distributor. |
 | G14 | Certificate pins | Needs the operator's live and backup gateway keys in `IntegrationModule.provideNetworkConfig`. |
 | G13 | Key-transparency log | Backend log heads and inclusion proofs for the existing client verifier. |
 | G16 / G17 | Physical-device measurements | `benchmark.yml` budgets with `--enforce always` on a mid-range phone; a two-device call through a shaper for on-air Opus bitrate. |

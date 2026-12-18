@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="chat_reminder_title">یادآوری پیام</string>
+    <string name="chat_reminder_generic">برای باز کردن پیام لمس کنید</string>
+    <string name="chat_reminder_media">برای باز کردن پیوست لمس کنید</string>
+    <string name="chat_reminder_channel">یادآوری پیام‌ها</string>
+    <string name="chat_reminder_channel_description">یادآوری‌هایی که برای پیام‌ها تنظیم کرده‌اید</string>
+</resources>

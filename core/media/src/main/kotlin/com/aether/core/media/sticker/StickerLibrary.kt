@@ -51,6 +51,8 @@ class StickerLibrary @Inject constructor(
 @Singleton
 class StickerImageLoader @Inject constructor(@ApplicationContext context: Context) {
     val loader: ImageLoader = ImageLoader.Builder(context)
+        .memoryCache(null)
+        .diskCache(null)
         .components {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) add(AnimatedImageDecoder.Factory()) else add(GifDecoder.Factory())
         }

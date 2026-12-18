@@ -1,6 +1,7 @@
 package com.aether.core.media.trim
 
 import androidx.compose.runtime.Immutable
+import com.aether.core.common.persianDigits
 import com.aether.core.media.video.VideoPreset
 import kotlin.math.roundToLong
 
@@ -80,15 +81,15 @@ object TrimEstimator {
     private const val MS_PER_S = 1000L
 }
 
-/** Human-readable size for badges ("~42 KB", "~1.8 MB"). */
+/** Human-readable size for badges ("~42 کیلوبایت", "~1.8 مگابایت"). */
 fun formatApproxBytes(bytes: Long): String = when {
-    bytes < KB -> "~$bytes B"
-    bytes < MB -> "~${(bytes + KB / 2) / KB} KB"
+    bytes < KB -> "~$bytes بایت"
+    bytes < MB -> "~${(bytes + KB / 2) / KB} کیلوبایت"
     else -> {
         val tenths = (bytes * TENTHS + MB / 2) / MB
-        "~${tenths / TENTHS}.${tenths % TENTHS} MB"
+        "~${tenths / TENTHS}.${tenths % TENTHS} مگابایت"
     }
-}
+}.persianDigits().replace('.', '٫')
 
 private const val KB = 1024L
 private const val MB = 1024L * 1024L

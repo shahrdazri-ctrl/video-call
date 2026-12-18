@@ -6,6 +6,13 @@ import org.junit.jupiter.api.Test
 
 class UsernameRulesTest {
     @Test
+    fun persianHandlesMatchGateway() {
+        assertEquals("کیان_12", UsernameRules.normalize("@كيان_۱۲"))
+        assertNull(UsernameRules.normalize("کیaن"))
+        assertNull(UsernameRules.normalize("پشتیبانی"))
+    }
+
+    @Test
     fun `handles are lower-cased and lose a leading at sign`() {
         assertEquals("ada_lovelace", UsernameRules.normalize("  @Ada_Lovelace "))
         assertEquals("r2d2", UsernameRules.normalize("R2D2"))

@@ -10,7 +10,6 @@ import com.aether.feature.settings.appearance.ChatAppearanceRoute
 import com.aether.feature.settings.backup.BackupRoute
 import com.aether.feature.settings.devices.LinkedDevicesRoute
 import com.aether.feature.settings.diagnostics.DiagnosticsRoute
-import com.aether.feature.settings.language.LanguageRoute
 import com.aether.feature.settings.notifications.NotificationStudioRoute
 import com.aether.feature.settings.privacy.PrivacyDashboardRoute
 import com.aether.feature.settings.root.SettingsRootRoute
@@ -51,8 +50,9 @@ fun NavGraphBuilder.settingsGraph(navigator: AetherNavigator) {
     composable<AetherDestination.Backup> {
         SettingsEnvironment { BackupRoute(onBack = navigator::back) }
     }
+    // Restored back stacks from multilingual releases may still contain this destination.
     composable<AetherDestination.Language> {
-        SettingsEnvironment { LanguageRoute(onBack = navigator::back) }
+        SettingsEnvironment { SettingsRootRoute(onNavigate = { navigator.navigate(it) }, onBack = navigator::back) }
     }
     composable<AetherDestination.LinkedDevices> {
         SettingsEnvironment {

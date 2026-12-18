@@ -3,6 +3,7 @@ package com.aether.feature.auth.phone
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aether.core.common.asciiDigits
 import com.aether.core.common.dispatchers.AetherDispatchers
 import com.aether.core.common.log.SafeLogger
 import com.aether.core.common.wipe
@@ -139,13 +140,13 @@ class PhoneAuthViewModel @Inject constructor(
     }
 
     fun onCodeChanged(input: String) {
-        val code = input.filter(Char::isDigit).take(SmsCodeExtractor.CODE_LENGTH)
+        val code = input.asciiDigits().filter(Char::isDigit).take(SmsCodeExtractor.CODE_LENGTH)
         _state.update { it.copy(code = code, error = null) }
         if (code.length == SmsCodeExtractor.CODE_LENGTH) verifyCode(code)
     }
 
     fun onPinChanged(input: String) {
-        val pin = input.filter(Char::isDigit).take(PIN_LENGTH)
+        val pin = input.asciiDigits().filter(Char::isDigit).take(PIN_LENGTH)
         _state.update { it.copy(pin = pin, error = null) }
         if (pin.length == PIN_LENGTH) submitPin(pin)
     }

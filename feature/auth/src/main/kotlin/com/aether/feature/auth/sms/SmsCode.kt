@@ -1,5 +1,6 @@
 package com.aether.feature.auth.sms
 
+import com.aether.core.common.asciiDigits
 /** Pulls the verification code out of an SMS body ("Your Aether code is 123-456" / "123456 is your code"). */
 object SmsCodeExtractor {
     const val CODE_LENGTH = 6
@@ -8,7 +9,8 @@ object SmsCodeExtractor {
 
     fun extract(message: String?): String? {
         if (message.isNullOrBlank()) return null
-        PLAIN.find(message)?.let { return it.groupValues[1] }
-        return SEPARATED.find(message)?.let { it.groupValues[1] + it.groupValues[2] }
+        val digits = message.asciiDigits()
+        PLAIN.find(digits)?.let { return it.groupValues[1] }
+        return SEPARATED.find(digits)?.let { it.groupValues[1] + it.groupValues[2] }
     }
 }

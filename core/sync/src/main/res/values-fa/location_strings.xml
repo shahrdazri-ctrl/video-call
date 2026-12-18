@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="live_location_channel">موقعیت زنده</string>
+    <string name="live_location_notification_title">اشتراک موقعیت زنده</string>
+    <string name="live_location_notification_text">رمزگذاری سرتاسری فعال است. از داخل گفت‌وگو اشتراک را متوقف کنید.</string>
+</resources>

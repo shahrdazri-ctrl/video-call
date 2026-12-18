@@ -49,15 +49,15 @@ class DocumentTest {
 
     @Test
     fun sizesAndSubtitles() {
-        assertEquals("932 B", formatBytes(932))
-        assertEquals("48 KB", formatBytes(48 * 1024))
-        assertEquals("2.4 MB", formatBytes((2.4 * 1024 * 1024).toLong()))
-        assertEquals("1.20 GB", formatBytes((1.2 * 1024 * 1024 * 1024).toLong()))
+        assertEquals("۹۳۲ بایت", formatBytes(932))
+        assertEquals("۴۸ کیلوبایت", formatBytes(48 * 1024))
+        assertEquals("۲٫۴ مگابایت", formatBytes((2.4 * 1024 * 1024).toLong()))
+        assertEquals("۱٫۲۰ گیگابایت", formatBytes((1.2 * 1024 * 1024 * 1024).toLong()))
         val info = DocumentInfo("a.pdf", "application/pdf", 2 * 1024 * 1024, DocumentKind.PDF, pageCount = 12)
-        assertEquals("2.0 MB · 12 pages", DocumentBubbleModel(info, DocumentTransfer.READY).subtitle { "$it pages" })
-        assertEquals("1.0 MB / 2.0 MB", DocumentBubbleModel(info, DocumentTransfer.UPLOADING, 0.5f).subtitle { "$it pages" })
+        assertEquals("۲٫۰ مگابایت · 12 pages", DocumentBubbleModel(info, DocumentTransfer.READY).subtitle { "$it pages" })
+        assertEquals("۱٫۰ مگابایت / ۲٫۰ مگابایت", DocumentBubbleModel(info, DocumentTransfer.UPLOADING, 0.5f).subtitle { "$it pages" })
         val audio = DocumentInfo("a.mp3", "audio/mpeg", 1000, DocumentKind.AUDIO, durationMs = 3_723_000)
-        assertEquals("1000 B · 1:02:03", DocumentBubbleModel(audio, DocumentTransfer.READY).subtitle { "" })
+        assertEquals("۱۰۰۰ بایت · ۱:۰۲:۰۳", DocumentBubbleModel(audio, DocumentTransfer.READY).subtitle { "" })
     }
 
     @Test

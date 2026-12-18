@@ -8,6 +8,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aether.feature.home.ui.DaylightViewModel
 import com.aether.feature.home.ui.HomeActions
 import com.aether.feature.home.ui.HomeEvents
 import com.aether.feature.home.ui.HomeScreen
@@ -19,8 +20,10 @@ fun HomeRoute(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel()) 
     ReportDrawnWhen { !state.loading }
     // An open vault never outlives the app going to the background.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.lockVault() }
-    val events = remember(viewModel) {
+    val daylight: DaylightViewModel = hiltViewModel()
+    val events = remember(viewModel, daylight) {
         HomeEvents(
+            onSetDark = daylight::setDark,
             onSelectTab = viewModel::selectTab,
             onNewFolder = viewModel::newFolder,
             onEditFolder = viewModel::editFolder,

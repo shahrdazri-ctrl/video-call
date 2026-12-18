@@ -45,6 +45,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -59,7 +61,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.aether.core.common.persianDigits
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.FlightMark
+import com.aether.core.designsystem.theme.GardenBanner
+import com.aether.core.designsystem.theme.enamel
 import com.aether.feature.auth.R
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -157,15 +163,22 @@ internal fun PrimaryButton(text: String, enabled: Boolean, tag: String, onClick:
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag),
-        shape = RoundedCornerShape(28.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .then(if (enabled) Modifier.enamel(RoundedCornerShape(22.dp)) else Modifier)
+            .testTag(tag),
+        shape = RoundedCornerShape(22.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = colors.onAccent),
     ) { Text(text, style = AetherTheme.typography.bodyEmphasis) }
 }
 
 @Composable
 private fun PhoneStep(state: PhoneAuthUiState, actions: PhoneAuthActions, onOpenPicker: () -> Unit) {
     val colors = AetherTheme.colors
+    if (LocalConfiguration.current.screenHeightDp >= 720) {
+        GardenBanner { FlightMark(Modifier.size(82.dp)) }
+    } else {
+        FlightMark(Modifier.size(56.dp))
+    }
     Title(stringResource(R.string.auth_phone_title))
     Body(stringResource(R.string.auth_phone_body))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -184,13 +197,13 @@ private fun PhoneStep(state: PhoneAuthUiState, actions: PhoneAuthActions, onOpen
         ) {
             Text(country?.flag.orEmpty(), style = AetherTheme.typography.title)
             Text(
-                country?.dialPrefix.orEmpty(),
+                country?.dialPrefix.orEmpty().persianDigits(),
                 style = AetherTheme.typography.bodyEmphasis.copy(textDirection = TextDirection.Ltr),
                 color = colors.ink,
             )
         }
         AuthTextField(
-            value = state.number,
+            value = state.number.persianDigits(),
             onValueChange = actions.onNumberChanged,
             label = stringResource(R.string.auth_phone_label),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
@@ -228,7 +241,7 @@ private fun PhoneStep(state: PhoneAuthUiState, actions: PhoneAuthActions, onOpen
 private fun CodeStep(state: PhoneAuthUiState, actions: PhoneAuthActions) {
     val colors = AetherTheme.colors
     Title(stringResource(R.string.auth_code_title))
-    Body(stringResource(R.string.auth_code_body, "\u2066${state.internationalNumber ?: state.e164.orEmpty()}\u2069"))
+    Body(stringResource(R.string.auth_code_body, "\u2066${(state.internationalNumber ?: state.e164.orEmpty()).persianDigits()}\u2069"))
     if (state.pinAccepted) {
         Text(stringResource(R.string.auth_code_pin_accepted), color = colors.accent, style = AetherTheme.typography.bodySmall)
     }
@@ -321,7 +334,7 @@ private fun DigitCells(value: String, masked: Boolean) {
             val active = index == value.length
             Box(
                 Modifier
-                    .size(width = 46.dp, height = 56.dp)
+                    .weight(1f).height(56.dp)
                     .background(colors.surfaceElevated, RoundedCornerShape(14.dp))
                     .border(if (active) 2.dp else 1.dp, if (active) colors.accent else colors.hairline, RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center,
@@ -330,7 +343,7 @@ private fun DigitCells(value: String, masked: Boolean) {
                     text = when {
                         char == null -> ""
                         masked -> "\u2022"
-                        else -> char.toString()
+                        else -> char.toString().persianDigits()
                     },
                     style = AetherTheme.typography.title,
                     color = colors.ink,
@@ -399,7 +412,7 @@ private fun CountryPicker(countries: ImmutableList<Country>, onPick: (Country) -
                 ) {
                     Text(country.flag, style = AetherTheme.typography.title)
                     Text(country.name, Modifier.weight(1f), style = AetherTheme.typography.body, color = colors.ink)
-                    Text(country.dialPrefix, style = AetherTheme.typography.body, color = colors.inkSecondary)
+                    Text(country.dialPrefix.persianDigits(), style = AetherTheme.typography.body, color = colors.inkSecondary)
                 }
             }
         }

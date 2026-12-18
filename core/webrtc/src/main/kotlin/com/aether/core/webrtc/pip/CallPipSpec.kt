@@ -38,11 +38,11 @@ data class CallPipSpec(
             if (!live) return null
             val (w, h) = clampRatio(remoteWidth, remoteHeight)
             val mute = if (state.micMuted) {
-                PipActionSpec(CallIntents.ACTION_TOGGLE_MUTE, "Unmute", icons.micOff)
+                PipActionSpec(CallIntents.ACTION_TOGGLE_MUTE, "با صدا", icons.micOff)
             } else {
-                PipActionSpec(CallIntents.ACTION_TOGGLE_MUTE, "Mute", icons.mic)
+                PipActionSpec(CallIntents.ACTION_TOGGLE_MUTE, "بی‌صدا", icons.mic)
             }
-            val hangUp = PipActionSpec(CallIntents.ACTION_HANG_UP, "Hang up", icons.hangUp)
+            val hangUp = PipActionSpec(CallIntents.ACTION_HANG_UP, "پایان تماس", icons.hangUp)
             return CallPipSpec(state.callId, w, h, listOf(mute, hangUp), autoEnter = state.phase == CallPhase.CONNECTED)
         }
 

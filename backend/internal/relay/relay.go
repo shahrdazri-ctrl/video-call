@@ -57,8 +57,15 @@ func (r *Relay) RevokeSessions(ctx context.Context, user ulid.ID, devices []uint
 // CallHandler processes CallSignal frames (Phase 012). It returns frames to send back to the caller.
 type CallHandler func(ctx context.Context, from auth.Principal, sig *wire.CallSignal) ([]*wire.ServerFrame, error)
 
+// WakeSender is notified only about incoming messages and call offers, never their content.
+type WakeSender interface {
+	Attach(ulid.ID, uint8) func()
+	Notify(ulid.ID, uint8)
+}
+
 // Config wires a Relay.
 type Config struct {
+	Wake     WakeSender
 	Accounts store.AccountStore
 	Mailbox  store.MailboxStore
 	Bus      Bus
@@ -124,6 +131,10 @@ type session struct {
 func (r *Relay) Serve(ctx context.Context, p auth.Principal, conn Conn) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if r.cfg.Wake != nil {
+		detach := r.cfg.Wake.Attach(p.UserID, p.DeviceID)
+		defer detach()
+	}
 	r.online.Add(1)
 	defer r.online.Add(-1)
 	s := &session{r: r, p: p, conn: conn, seen: make(map[ulid.ID]struct{}, dedupeWindow)}
@@ -353,9 +364,13 @@ func (r *Relay) route(ctx context.Context, user ulid.ID, devices []uint8, msgID 
 		}
 		queued = len(envs)
 	}
+	shouldWake := (!msgID.IsZero() && frame.GetDeliver() != nil) || frame.GetCall().GetOffer() != nil
 	publish := func(ctx context.Context) int {
 		live := 0
 		for _, d := range devices {
+			if shouldWake && r.cfg.Wake != nil {
+				r.cfg.Wake.Notify(user, d)
+			}
 			if err := r.cfg.Bus.Publish(ctx, user, d, Delivery{MessageID: msgID, Frame: payload}); err != nil {
 				r.cfg.Logger.Warn("bus publish failed", "err", err)
 				continue

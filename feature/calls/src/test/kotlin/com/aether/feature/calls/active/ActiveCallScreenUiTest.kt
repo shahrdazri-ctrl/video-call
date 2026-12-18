@@ -2,6 +2,9 @@ package com.aether.feature.calls.active
 
 import android.app.Activity
 import android.content.Intent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -61,6 +64,27 @@ class ActiveCallScreenUiTest {
 
     private fun show(model: CallScreenUiModel, captions: CaptionsUiModel = CaptionsUiModel(), inPip: Boolean = false) {
         rule.setContent { AetherTheme { ActiveCallScreen(model, actions, captions = captions, inPip = inPip) } }
+    }
+
+    @Test
+    fun focusModeKeepsThePresentationVisibleAndNeverHidesStopSharing() {
+        val model = mutableStateOf(
+            CallScreenUiModel("1", "peer", "سارا", CallStage.LIVE, videoCall = true, remoteVideoVisible = true, remotePresenting = true),
+        )
+        rule.setContent {
+            AetherTheme {
+                ActiveCallScreen(model.value, actions, video = CallVideoSlots(remote = { Box(it.testTag("slides")) }))
+            }
+        }
+        rule.onNodeWithTag("focus-video").performClick()
+        rule.onNodeWithTag("slides").assertIsDisplayed()
+        rule.onNodeWithTag(CallTestTags.HANG_UP).assertDoesNotExist()
+        rule.onNodeWithTag("focus-video").performClick()
+        rule.onNodeWithTag(CallTestTags.HANG_UP).assertIsDisplayed()
+        rule.onNodeWithTag("focus-video").performClick()
+        rule.runOnIdle { model.value = model.value.copy(screenSharing = true) }
+        rule.onNodeWithTag("focus-video").assertDoesNotExist()
+        rule.onNodeWithTag(CallTestTags.STOP_SHARING).assertIsDisplayed()
     }
 
     @Test

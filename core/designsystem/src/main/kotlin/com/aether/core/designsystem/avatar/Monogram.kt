@@ -11,7 +11,8 @@ import java.util.Locale
 object Monogram {
     private const val FNV_OFFSET = 0x811C9DC5.toInt()
     private const val FNV_PRIME = 0x01000193
-    private const val HUE_SPREAD = 42f
+    private val hues = floatArrayOf(171f, 192f, 219f, 245f, 337f, 7f, 151f, 277f, 196f, 174f, 209f, 15f)
+    private const val HUE_SPREAD = 25f
     private const val DEGREES = 360
     private const val ZWNJ = "\u200C"
     const val UNKNOWN = "?"
@@ -68,7 +69,7 @@ object Monogram {
 
     /** Two-stop gradient derived from [seed] (use a stable user id, never the editable display name). */
     fun gradientFor(seed: String): Gradient {
-        val hue = Math.floorMod(stableHash(seed), DEGREES).toFloat()
+        val hue = hues[Math.floorMod(stableHash(seed), hues.size)]
         val endHue = (hue + HUE_SPREAD) % DEGREES
         return Gradient(
             start = legibleTone(hue, saturation = 0.58f, startLightness = 0.48f),

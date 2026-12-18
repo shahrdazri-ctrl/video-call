@@ -292,8 +292,8 @@ class ConversationViewModel @Inject constructor(
         effects.trySend(ConversationEffect.Navigate(AetherDestination.Thread(chatId.toString(), message.id)))
     }
 
-    override fun openMedia(message: MessageUiModel) {
-        effects.trySend(ConversationEffect.Navigate(AetherDestination.MediaViewer(chatId.toString(), message.id)))
+    override fun openMedia(message: MessageUiModel, position: Int) {
+        effects.trySend(ConversationEffect.Navigate(AetherDestination.MediaViewer(chatId.toString(), message.id, position)))
     }
 
     // endregion

@@ -37,6 +37,7 @@ import com.aether.core.database.dao.UserDao
 import com.aether.core.designsystem.avatar.AetherAvatar
 import com.aether.core.designsystem.avatar.AvatarUiModel
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.GardenBanner
 import com.aether.feature.settings.R
 import com.aether.feature.settings.ui.SettingsNavigationRow
 import com.aether.feature.settings.ui.SettingsScreenScaffold
@@ -49,7 +50,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 @Immutable
-data class SettingsProfileUi(val id: String, val displayName: String, val about: String?, val username: String?)
+data class SettingsProfileUi(val id: String, val displayName: String, val about: String?, val username: String?, val avatar: String? = null)
 
 @Immutable
 data class SettingsRootUiState(val profile: SettingsProfileUi? = null)
@@ -57,7 +58,9 @@ data class SettingsRootUiState(val profile: SettingsProfileUi? = null)
 @HiltViewModel
 class SettingsRootViewModel @Inject constructor(userDao: UserDao) : ViewModel() {
     val state: StateFlow<SettingsRootUiState> = userDao.observeSelf()
-        .map { self -> SettingsRootUiState(self?.let { SettingsProfileUi(it.id, it.displayName, it.about, it.username) }) }
+        .map { self ->
+            SettingsRootUiState(self?.let { SettingsProfileUi(it.id, it.displayName, it.about, it.username, it.avatarLocalPath) })
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), SettingsRootUiState())
 
     private companion object {
@@ -110,7 +113,7 @@ private fun SettingsEntry.icon() = when (this) {
 fun SettingsRootScreen(state: SettingsRootUiState, onNavigate: (AetherDestination) -> Unit, onBack: () -> Unit) {
     SettingsScreenScaffold(title = stringResource(R.string.settings_title), onBack = onBack) {
         item(key = "profile") { ProfileHeader(state.profile) }
-        SettingsEntry.entries.groupBy { it.section }.forEach { (section, entries) ->
+        SettingsEntry.entries.filterNot { it == SettingsEntry.Language }.groupBy { it.section }.forEach { (section, entries) ->
             item(key = "section-$section") {
                 SettingsSection(title = stringResource(SectionTitles[section])) {
                     entries.forEach { entry ->
@@ -132,6 +135,11 @@ fun SettingsRootScreen(state: SettingsRootUiState, onNavigate: (AetherDestinatio
 private fun ProfileHeader(profile: SettingsProfileUi?) {
     val colors = AetherTheme.colors
     SettingsSection(title = null) {
+        if (profile != null) {
+            GardenBanner {
+                AetherAvatar(AvatarUiModel(profile.id, profile.displayName, profile.avatar), size = 78.dp, contentDescription = null)
+            }
+        }
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -145,8 +153,7 @@ private fun ProfileHeader(profile: SettingsProfileUi?) {
                     color = colors.inkSecondary,
                 )
             } else {
-                AetherAvatar(AvatarUiModel(profile.id, profile.displayName), size = 64.dp, contentDescription = null)
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         profile.displayName,
                         style = AetherTheme.typography.headline,

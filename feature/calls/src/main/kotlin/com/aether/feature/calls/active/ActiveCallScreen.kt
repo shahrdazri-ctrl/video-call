@@ -6,6 +6,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
@@ -31,14 +35,21 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -54,7 +65,8 @@ import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.sheet.SheetDetent
 import com.aether.core.designsystem.sheet.rememberAetherSheetState
 import com.aether.core.designsystem.theme.AetherTheme
-import com.aether.core.designsystem.wallpaper.AetherMeshGradient
+import com.aether.core.designsystem.theme.GardenScene
+import com.aether.core.designsystem.theme.flightHalo
 import com.aether.core.webrtc.audio.AudioRoute
 import com.aether.core.webrtc.audio.ns.NoiseSuppressionMode
 import com.aether.core.webrtc.session.CallEndReason
@@ -69,7 +81,7 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 
 /** Deep jewel-tone mesh behind voice calls (always dark: the call UI sits on media). */
-val CallMeshColors: ImmutableList<Color> = persistentListOf(Color(0xFF120B2E), Color(0xFF3B1E6B), Color(0xFF0B3B46), Color(0xFF5A1F4F))
+val CallMeshColors: ImmutableList<Color> = persistentListOf(Color(0xFF031722), Color(0xFF16475A), Color(0xFF08625D), Color(0xFF101E34))
 
 /** User intents of the 1:1 call screen. */
 @Immutable
@@ -128,9 +140,27 @@ fun ActiveCallScreen(
             sheet = CallSheet.NONE
         }
     }
+    val compact = LocalConfiguration.current.screenHeightDp < 620
     val showVideo = model.remoteVideoVisible && video.remote != null
+    val focusAllowed = showVideo && !inPip && model.stage == CallStage.LIVE && !model.screenSharing &&
+        model.videoRequestFrom == null && watchPanel == null && sheet == CallSheet.NONE
+    var focused by remember(model.callId, focusAllowed, model.remotePresenting) { mutableStateOf(false) }
     Box(modifier.fillMaxSize().background(Color.Black)) {
-        CallBackdrop(showVideo = showVideo, video = video)
+        CallBackdrop(showVideo, video, clean = focused || inPip)
+        if (focusAllowed) {
+            Box(
+                Modifier.matchParentSize().testTag("focus-video").clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = stringResource(if (focused) R.string.call_focus_show else R.string.call_focus_hide),
+                    onClick = { focused = !focused },
+                ),
+            )
+        }
+        if (focused) {
+            CaptionsOverlay(captions, actions.onInstallCaptionModel, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+            return@Box
+        }
         if (inPip) {
             if (!showVideo) CenteredIdentity(model, Modifier.align(Alignment.Center), compact = true)
             return@Box
@@ -138,7 +168,7 @@ fun ActiveCallScreen(
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             CallTopBar(model, onTelemetry = { sheet = CallSheet.TELEMETRY })
             StatusPills(model, Modifier.align(Alignment.CenterHorizontally))
-            if (showVideo) {
+            if (showVideo || compact) {
                 CompactIdentity(model, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 Spacer(Modifier.weight(1f))
             } else {
@@ -160,7 +190,7 @@ fun ActiveCallScreen(
                 }
                 CallControls(model, actions, onRoutes = { sheet = CallSheet.ROUTES })
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(if (compact) 4.dp else 20.dp))
         }
         val local = video.local
         if (model.localVideoOn && local != null) {
@@ -187,6 +217,7 @@ fun ActiveCallScreen(
         ) {
             VideoUpgradeConsent(
                 fromName = requester ?: model.peerName,
+                presenting = model.presentationRequest,
                 onAccept = actions.onAcceptVideo,
                 onAudioOnly = actions.onDeclineVideo,
             )
@@ -232,13 +263,27 @@ private fun StatusPills(model: CallScreenUiModel, modifier: Modifier = Modifier)
 }
 
 @Composable
-private fun CallBackdrop(showVideo: Boolean, video: CallVideoSlots) {
+private fun CallBackdrop(showVideo: Boolean, video: CallVideoSlots, clean: Boolean) {
     Box(Modifier.fillMaxSize()) {
-        AetherMeshGradient(Modifier.fillMaxSize(), colors = CallMeshColors)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0x00000000), Color(0x80000000)))))
+        if (!showVideo) {
+            GardenScene(Modifier.fillMaxSize())
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0f to Color(0xC1051B28),
+                        0.18f to Color(0x24041B29),
+                        0.49f to Color(0xD2041C2B),
+                        0.69f to Color(0xAB021B25),
+                        1f to Color(0xF5031723),
+                    ),
+                ),
+            )
+        }
         val remote = video.remote
         if (showVideo && remote != null) {
-            remote(Modifier.fillMaxSize().padding(6.dp).clip(RoundedCornerShape(28.dp)))
+            val frame = if (clean) Modifier else Modifier.padding(6.dp).clip(RoundedCornerShape(28.dp))
+            remote(Modifier.fillMaxSize().then(frame))
+            if (clean) return@Box
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
@@ -297,18 +342,45 @@ private fun endReasonText(reason: CallEndReason?): Int = when (reason) {
     else -> R.string.call_status_ended
 }
 
+/** A single enamel hand follows the connected call's clock without running a separate animation. */
+private fun Modifier.callDial(second: Int?): Modifier = if (second == null) this else drawBehind {
+    val radius = size.minDimension / 2
+    val sweep = second * 6f
+    val inset = radius * 0.046f
+    drawArc(
+        Color(0xFFD5AA69), -90f, sweep, false, topLeft = Offset(inset, inset),
+        size = Size(size.width - inset * 2, size.height - inset * 2), style = Stroke(1.5.dp.toPx()),
+    )
+    rotate(sweep) {
+        val tip = Offset(center.x, inset)
+        drawCircle(Color(0xFF14343B), 5.dp.toPx(), tip)
+        drawCircle(Color(0xFFFFD18B), 3.5.dp.toPx(), tip)
+        drawCircle(Color.White, 1.6.dp.toPx(), tip)
+    }
+}
+
 @Composable
 fun CenteredIdentity(model: CallScreenUiModel, modifier: Modifier = Modifier, compact: Boolean = false) {
     Column(modifier.fillMaxWidth().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        AetherAvatar(
-            AvatarUiModel(id = model.peerId, displayName = model.peerName),
-            size = if (compact) 56.dp else 132.dp,
-            contentDescription = null,
-        )
+        val size = if (compact) 56.dp else 204.dp
+        Box(
+            Modifier.size(size).then(
+                if (compact) Modifier else Modifier.background(Color(0xA505202E), CircleShape)
+                    .border(1.dp, Brush.linearGradient(listOf(Color(0xFFFFDF9C), Color(0x356CF5E0))), CircleShape)
+                    .flightHalo().callDial(model.secondOfMinute),
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            AetherAvatar(
+                AvatarUiModel(id = model.peerId, displayName = model.peerName, imageUrl = model.avatar),
+                size = if (compact) 56.dp else 128.dp,
+                contentDescription = null,
+            )
+        }
         Spacer(Modifier.height(if (compact) 8.dp else 20.dp))
         Text(
             text = model.peerName,
-            style = AetherTheme.typography.headline,
+            style = if (compact) AetherTheme.typography.title else AetherTheme.typography.display,
             color = CallColors.OnMedia,
             textAlign = TextAlign.Center,
             maxLines = 2,
@@ -360,7 +432,7 @@ private fun CallControls(model: CallScreenUiModel, actions: ActiveCallActions, o
                 modifier = Modifier.testTag(CallTestTags.MUTE),
             )
             RouteButton(model, actions, onRoutes)
-            if (model.localVideoOn) {
+            if (model.localVideoOn && !model.screenSharing) {
                 CallControlButton(
                     glyph = CallGlyph.Aether(AetherIcon.FlipCamera),
                     label = stringResource(R.string.call_action_flip_camera),
@@ -372,11 +444,11 @@ private fun CallControls(model: CallScreenUiModel, actions: ActiveCallActions, o
                 glyph = CallGlyph.Aether(if (model.localVideoOn) AetherIcon.VideoOn else AetherIcon.VideoOff),
                 label = stringResource(R.string.call_action_video),
                 checked = model.localVideoOn,
-                enabled = model.controlsEnabled && !model.audioOnlySaver,
+                enabled = model.controlsEnabled && !model.audioOnlySaver && !model.screenSharing,
                 onClick = actions.onToggleVideo,
                 modifier = Modifier.testTag(CallTestTags.VIDEO),
             )
-            CallControlButton(
+            if (!model.localVideoOn || model.screenSharing) CallControlButton(
                 glyph = CallGlyph.Vector(Icons.Rounded.DataSaverOn),
                 label = stringResource(R.string.call_action_saver),
                 checked = model.audioOnlySaver,

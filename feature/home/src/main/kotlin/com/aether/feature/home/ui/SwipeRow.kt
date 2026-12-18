@@ -97,7 +97,7 @@ internal fun SwipeableChatRow(
             onLongClick = onLongClick,
             customActions = actions,
             modifier = Modifier
-                .offset { IntOffset(((if (rtl) -offset.value else offset.value)).roundToInt(), 0) }
+                .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .background(AetherTheme.colors.canvas)
                 .draggable(
                     state = dragState,

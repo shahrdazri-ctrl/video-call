@@ -1,6 +1,7 @@
 package com.aether.feature.calls.active
 
 import androidx.compose.runtime.Immutable
+import com.aether.core.common.id.Ulid
 import com.aether.core.webrtc.audio.AudioRoute
 import com.aether.core.webrtc.audio.ns.NoiseSuppressionMode
 import com.aether.core.webrtc.pip.CallBannerModel
@@ -91,8 +92,13 @@ data class CallScreenUiModel(
     val outgoingVideoRequestPending: Boolean = false,
     val videoRequestDeclined: Boolean = false,
     val screenSharing: Boolean = false,
+    val remotePresenting: Boolean = false,
+    val presentationRequest: Boolean = false,
+    val profileId: String? = null,
+    val avatar: String? = null,
     val noiseMode: NoiseSuppressionMode = NoiseSuppressionMode.STANDARD,
     val endReason: CallEndReason? = null,
+    val secondOfMinute: Int? = null,
 ) {
     val controlsEnabled: Boolean get() = stage != CallStage.ENDED && stage != CallStage.INCOMING
     val incoming: Boolean get() = stage == CallStage.INCOMING
@@ -140,8 +146,14 @@ object CallScreenMapper {
             outgoingVideoRequestPending = state.outgoingVideoRequestPending,
             videoRequestDeclined = state.videoRequestDeclined,
             screenSharing = state.screenSharing,
+            remotePresenting = state.remotePresenting,
+            presentationRequest = state.incomingVideoRequest?.presenting == true,
+            profileId = state.peer.userId.takeIf { it.size == 16 }?.let { Ulid.fromBytes(it).toString() },
             noiseMode = noiseMode,
             endReason = state.endReason,
+            secondOfMinute = state.connectedAtMillis?.takeIf { elapsed != null }?.let {
+                (((nowMillis - it).coerceAtLeast(0L) / 1_000L) % 60L).toInt()
+            },
         )
     }
 }

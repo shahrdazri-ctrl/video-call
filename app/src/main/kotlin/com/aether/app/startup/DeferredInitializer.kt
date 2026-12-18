@@ -55,7 +55,11 @@ class DeferredInitializer @Inject constructor(
     private fun installCoil() {
         SingletonImageLoader.setSafe { ctx ->
             ImageLoader.Builder(ctx)
-                .memoryCache { MemoryCache.Builder().maxSizePercent(ctx, MEMORY_CACHE_PERCENT).build() }
+                .memoryCache {
+                    val lowRam = ctx.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
+                    val limit = if (lowRam) LOW_RAM_CACHE else NORMAL_CACHE
+                    MemoryCache.Builder().maxSizeBytes(minOf(Runtime.getRuntime().maxMemory() / HEAP_DIVISOR, limit)).build()
+                }
                 .diskCache {
                     DiskCache.Builder()
                         .directory(ctx.cacheDir.resolve("coil").toOkioPath())
@@ -74,7 +78,9 @@ class DeferredInitializer @Inject constructor(
     }
 
     private companion object {
-        const val MEMORY_CACHE_PERCENT = 0.2
+        const val HEAP_DIVISOR = 8L
+        const val LOW_RAM_CACHE = 8L * 1024 * 1024
+        const val NORMAL_CACHE = 32L * 1024 * 1024
         const val DISK_CACHE_BYTES = 128L * 1024 * 1024
     }
 }

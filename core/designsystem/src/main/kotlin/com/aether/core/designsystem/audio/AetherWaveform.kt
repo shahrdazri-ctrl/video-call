@@ -38,6 +38,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -193,7 +194,13 @@ private inline fun DrawScope.drawBars(bars: FloatArray, barWidth: Float, gap: Fl
 @Composable
 fun PlaybackSpeedPill(speed: PlaybackSpeed, color: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val motion = AetherTheme.motion
-    val description = stringResource(R.string.aether_audio_speed, speed.label)
+    val persian = LocalConfiguration.current.locales[0].language == "fa"
+    fun label(rate: PlaybackSpeed): String = if (!persian) rate.label else when (rate) {
+        PlaybackSpeed.Normal -> "۱×"
+        PlaybackSpeed.Fast -> "۱٫۵×"
+        PlaybackSpeed.Double -> "۲×"
+    }
+    val description = stringResource(R.string.aether_audio_speed, label(speed))
     Box(
         modifier = modifier
             .widthIn(min = 44.dp)
@@ -209,7 +216,8 @@ fun PlaybackSpeedPill(speed: PlaybackSpeed, color: Color, onClick: () -> Unit, m
             label = "speed",
         ) { value ->
             // Rates such as "1.5×" are numeric notation and must not be bidi-mirrored in RTL locales.
-            Text(value.label, style = AetherTheme.typography.telemetry.copy(textDirection = TextDirection.Ltr), color = color)
+            val type = if (persian) AetherTheme.typography.labelSmall else AetherTheme.typography.telemetry
+            Text(label(value), style = type.copy(textDirection = TextDirection.Ltr), color = color)
         }
     }
 }

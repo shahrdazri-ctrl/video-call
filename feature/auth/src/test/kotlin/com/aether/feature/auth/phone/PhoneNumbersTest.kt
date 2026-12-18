@@ -63,6 +63,8 @@ class PhoneNumbersTest {
         assertEquals("123456", SmsCodeExtractor.extract("Your Aether code is 123456. Do not share it."))
         assertEquals("482913", SmsCodeExtractor.extract("482-913 is your Aether verification code"))
         assertNull(SmsCodeExtractor.extract("Call 0123456789 now"))
+        assertEquals("123456", SmsCodeExtractor.extract("کد ورود شما ۱۲۳۴۵۶"))
+        assertEquals("123456", SmsCodeExtractor.extract("١٢٣-٤٥٦"))
         assertNull(SmsCodeExtractor.extract(null))
     }
 }

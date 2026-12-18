@@ -57,8 +57,8 @@ data class CallTelemetry(
 )
 
 /** Mid-call video escalation consent (Phase 150). */
-data class VideoUpgradeRequest(val fromName: String) {
-    val prompt: String get() = "$fromName wants to turn on video"
+data class VideoUpgradeRequest(val fromName: String, val presenting: Boolean = false) {
+    val prompt: String get() = "$fromName می‌خواهد تماس تصویری بگیرد"
 }
 
 /**
@@ -81,7 +81,7 @@ data class CallUiState(
     val audioRouteName: String? = null,
     val cameraFacing: CameraFacing = CameraFacing.FRONT,
     val audioOnlySaver: Boolean = false,
-    /** Calm network pill, e.g. "Weak signal · Voice prioritized". */
+    /** Calm network pill, e.g. "اینترنت ضعیف · اولویت با صداست". */
     val networkPill: String? = null,
     val videoPausedByNetwork: Boolean = false,
     val telemetry: CallTelemetry? = null,
@@ -92,6 +92,7 @@ data class CallUiState(
     val lastHandoverBlipMs: Long? = null,
     /** We are presenting our screen (drives the floating red "Stop sharing" pill). */
     val screenSharing: Boolean = false,
+    val remotePresenting: Boolean = false,
     val endReason: CallEndReason? = null,
 ) {
     val isActive: Boolean get() = phase != CallPhase.ENDED

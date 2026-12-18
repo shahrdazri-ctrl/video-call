@@ -17,6 +17,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -25,7 +27,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.avatar.AetherAvatar
@@ -69,6 +70,17 @@ fun ChatRow(
         modifier
             .fillMaxWidth()
             .heightIn(min = ROW_HEIGHT)
+            .then(
+                if (row.pinned) {
+                    Modifier.background(
+                        Brush.horizontalGradient(
+                            listOf(Color.Transparent, colors.accent.copy(alpha = 0.07f), colors.accent.copy(alpha = 0.035f)),
+                        ),
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .testTag(HomeTestTags.row(row.id))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = peekLabel)
             .clearAndSetSemantics {
@@ -77,16 +89,16 @@ fun ChatRow(
                 if (onLongClick != null) onLongClick(peekLabel) { onLongClick(); true }
                 if (customActions.isNotEmpty()) this.customActions = customActions
             }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        AetherAvatar(row.avatar, size = 52.dp, contentDescription = null)
+        AetherAvatar(row.avatar, size = 56.dp, contentDescription = null)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     row.title,
-                    style = if (row.hasUnread) type.bodyEmphasis else type.body,
+                    style = if (row.hasUnread) type.titleSmall else type.bodyEmphasis,
                     color = colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -96,13 +108,13 @@ fun ChatRow(
                 Text(
                     row.timeLabel,
                     style = type.timestamp,
-                    color = if (row.hasUnread && !row.muted) colors.accent else colors.inkTertiary,
+                    color = if (row.hasUnread && !row.muted) colors.accent else colors.inkSecondary,
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     secondLine.annotated(),
-                    style = if (secondLine.live) type.bodySmall.copy(fontStyle = FontStyle.Italic) else type.bodySmall,
+                    style = if (secondLine.live) type.label else type.bodySmall,
                     color = if (secondLine.live) colors.accent else colors.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

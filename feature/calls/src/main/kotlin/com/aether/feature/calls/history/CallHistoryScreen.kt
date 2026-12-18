@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import com.aether.core.common.persianDigits
 import com.aether.core.database.model.CallOutcome
 import com.aether.core.designsystem.avatar.AetherAvatar
 import com.aether.core.designsystem.avatar.AvatarUiModel
@@ -178,7 +179,7 @@ private fun FilterChip(label: String, selected: Boolean, badge: Int, tag: String
         if (badge > 0) {
             Box(
                 Modifier.clip(RoundedCornerShape(10.dp)).background(colors.error).padding(horizontal = 6.dp, vertical = 1.dp),
-            ) { Text(badge.toString(), style = AetherTheme.typography.labelSmall, color = colors.onError) }
+            ) { Text(badge.toString().persianDigits(), style = AetherTheme.typography.labelSmall, color = colors.onError) }
         }
     }
 }

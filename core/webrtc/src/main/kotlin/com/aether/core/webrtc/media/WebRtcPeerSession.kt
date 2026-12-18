@@ -21,6 +21,7 @@ import com.aether.core.webrtc.sdp.SdpInspector
 import com.aether.core.webrtc.sdp.SdpMunger
 import com.aether.core.webrtc.sdp.applyAudioPlan
 import com.aether.core.webrtc.session.CallVideoTracks
+import com.aether.core.webrtc.session.CameraFacing
 import com.aether.core.webrtc.session.PeerEvent
 import com.aether.core.webrtc.session.PeerSession
 import com.aether.core.webrtc.session.PeerSessionConfig
@@ -28,9 +29,11 @@ import com.aether.core.webrtc.session.PeerSessionFactory
 import com.aether.core.webrtc.stats.CallStatsSample
 import com.aether.core.webrtc.stats.RtcStatsParser
 import com.aether.core.webrtc.stats.toEntries
+import com.aether.core.webrtc.video.VideoBitrateController
 import com.aether.core.webrtc.video.VideoCodecKind
 import com.aether.core.webrtc.video.VideoContentKind
 import com.aether.core.webrtc.video.VideoLayerPlanner
+import com.aether.core.webrtc.video.VideoSendPlan
 import com.aether.core.webrtc.video.applyVideoPlan
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.nio.ByteBuffer
@@ -97,6 +100,11 @@ class WebRtcPeerSession(
         RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV, listOf(STREAM_ID)),
     )
     private var videoTransceiver: RtpTransceiver? = null
+    override var cameraFacing = CameraFacing.FRONT
+        private set
+    private var availableBps: Int? = null
+    private var audioReserve = 0
+    private var lastPlan: VideoSendPlan? = null
     private var camera: CameraVideoCapturer? = null
     private var surfaceHelper: SurfaceTextureHelper? = null
     private var videoSource: VideoSource? = null
@@ -145,6 +153,8 @@ class WebRtcPeerSession(
         return munged
     }
 
+    override fun pendingOffer(): String? = pc.localDescription?.takeIf { it.type == SessionDescription.Type.OFFER }?.description
+
     override suspend fun createAnswer(withVideo: Boolean): String {
         ensureVideo(withVideo)
         val answer = awaitCreate { pc.createAnswer(it, MediaConstraints()) }
@@ -178,28 +188,44 @@ class WebRtcPeerSession(
             stopCamera()
             return true
         }
-        if (localVideo != null) return true
+        return localVideo != null || openCamera()
+    }
+
+    private fun openCamera(): Boolean {
         val enumerator = Camera2Enumerator(context)
-        val name = enumerator.deviceNames.firstOrNull(enumerator::isFrontFacing)
+        val name = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) == (cameraFacing == CameraFacing.FRONT) }
             ?: enumerator.deviceNames.firstOrNull()
             ?: return false
         val capturer = enumerator.createCapturer(name, null) ?: return false
         val helper = SurfaceTextureHelper.create(CAPTURE_THREAD, provider.eglBase.eglBaseContext)
         val source = factory.createVideoSource(false)
-        capturer.initialize(helper, context, source.capturerObserver)
-        val plan = VideoLayerPlanner.plan(VideoCodecKind.H264, VideoContentKind.CAMERA, profile)
-        capturer.startCapture(
-            plan.captureWidth.coerceAtLeast(MIN_W),
-            plan.captureHeight.coerceAtLeast(MIN_H),
-            plan.captureFps.coerceAtLeast(MIN_FPS),
-        )
+        try {
+            capturer.initialize(helper, context, source.capturerObserver)
+            val plan = VideoLayerPlanner.plan(VideoCodecKind.H264, VideoContentKind.CAMERA, profile)
+            capturer.startCapture(
+                plan.captureWidth.coerceAtLeast(MIN_W),
+                plan.captureHeight.coerceAtLeast(MIN_H),
+                plan.captureFps.coerceAtLeast(MIN_FPS),
+            )
+        } catch (e: RuntimeException) {
+            // A revoked permission or unavailable camera must not take down the voice session.
+            SafeLogger.w(TAG, e) { "camera capture unavailable" }
+            capturer.dispose()
+            source.dispose()
+            helper.dispose()
+            return false
+        }
         val track = factory.createVideoTrack(VIDEO_TRACK_ID, source)
+        cameraFacing = if (enumerator.isFrontFacing(name)) CameraFacing.FRONT else CameraFacing.BACK
         camera = capturer
         surfaceHelper = helper
         videoSource = source
         localVideo = track
         ensureVideo(true)
-        videoTransceiver?.sender?.setTrack(track, false)
+        if (videoTransceiver?.sender?.setTrack(track, false) != true) {
+            stopCamera()
+            return false
+        }
         applyVideoPlan()
         _videoTracks.value = _videoTracks.value.copy(local = track)
         return true
@@ -207,15 +233,27 @@ class WebRtcPeerSession(
 
     override suspend fun switchCamera(): Boolean {
         val capturer = camera ?: return false
-        return suspendCancellableCoroutine { cont ->
-            capturer.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
-                override fun onCameraSwitchDone(isFrontCamera: Boolean) = cont.resume(true)
-                override fun onCameraSwitchError(errorDescription: String?) = cont.resume(false)
-            })
-        }
+        val devices = Camera2Enumerator(context)
+        val target = devices.deviceNames.firstOrNull {
+            if (cameraFacing == CameraFacing.FRONT) devices.isBackFacing(it) else devices.isFrontFacing(it)
+        } ?: return false
+        val facing = suspendCancellableCoroutine<CameraFacing?> { cont ->
+            capturer.switchCamera(
+                object : CameraVideoCapturer.CameraSwitchHandler {
+                    override fun onCameraSwitchDone(isFrontCamera: Boolean) =
+                        cont.resume(if (isFrontCamera) CameraFacing.FRONT else CameraFacing.BACK)
+                    override fun onCameraSwitchError(errorDescription: String?) = cont.resume(null)
+                },
+                target,
+            )
+        } ?: return false
+        if (camera !== capturer) return false
+        cameraFacing = facing
+        return true
     }
 
     override fun setVideoSendAllowed(allowed: Boolean) {
+        if (allowed == videoSendAllowed) return
         videoSendAllowed = allowed
         applyVideoPlan()
     }
@@ -225,8 +263,28 @@ class WebRtcPeerSession(
         audioTransceiver.sender.applyAudioPlan(AudioEncodingPlan.of(opus, profile, redEnabled = true))
     }
 
+    override fun updateUplink(bps: Long?, audioBps: Long) {
+        // Drop quickly, ramp up smoothly. A missing estimate is different from an estimate of zero.
+        val measured = bps?.coerceIn(0, Int.MAX_VALUE.toLong())?.toInt()
+        val previous = availableBps
+        availableBps = if (previous != null && measured != null && measured > previous) {
+            previous + (measured - previous) / 3
+        } else {
+            measured
+        }
+        audioReserve = audioBps.coerceIn(0, OpusParameters.MAX_BITRATE.toLong()).toInt()
+        if (localVideo != null || screenTrack != null) applyVideoPlan()
+    }
+
     override fun applyNetworkProfile(profile: CallNetworkProfile) {
         this.profile = profile
+        availableBps = null
+        val plan = VideoLayerPlanner.plan(VideoCodecKind.H264, VideoContentKind.CAMERA, profile)
+        camera?.changeCaptureFormat(
+            plan.captureWidth.coerceAtLeast(MIN_W),
+            plan.captureHeight.coerceAtLeast(MIN_H),
+            plan.captureFps.coerceAtLeast(MIN_FPS),
+        )
         applyAudio(OpusProfiles.forProfile(profile), profile)
         applyVideoPlan()
     }
@@ -234,8 +292,7 @@ class WebRtcPeerSession(
     override fun remoteOffersVideo(sdp: String): Boolean = SdpInspector.authorSends(sdp, "video")
 
     override suspend fun startScreenShare(request: ScreenShareRequest, onStopped: () -> Unit): Boolean {
-        stopScreenShare()
-        stopCamera()
+        if (screen != null) return false
         val metrics = context.resources.displayMetrics
         val (width, height) = ScreenCaptureGeometry.fit(metrics.widthPixels, metrics.heightPixels)
         val capturer = ScreenCapturerAndroid(
@@ -257,13 +314,18 @@ class WebRtcPeerSession(
             helper.dispose()
             return false
         }
+        // Projection consent can expire. Keep the existing camera alive until capture actually succeeds.
+        stopCamera()
         val track = factory.createVideoTrack(SCREEN_TRACK_ID, source)
         screen = capturer
         screenHelper = helper
         screenSource = source
         screenTrack = track
         ensureVideo(true)
-        videoTransceiver?.sender?.setTrack(track, false)
+        if (videoTransceiver?.sender?.setTrack(track, false) != true) {
+            stopScreenShare()
+            return false
+        }
         applyVideoPlan()
         _videoTracks.value = _videoTracks.value.copy(local = track)
         if (request.systemAudioSupported) capturer.mediaProjection?.let { provider.screenAudioMixer.attach(context, it) }
@@ -317,7 +379,14 @@ class WebRtcPeerSession(
         if (transceiver == null) {
             if (!withVideo && !remoteDescriptionHasVideo()) return
             val init = RtpTransceiver.RtpTransceiverInit(direction(withVideo), listOf(STREAM_ID))
-            videoTransceiver = pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, init).also { created ->
+            // A remote offer already created a receiver. Use its m-line for our camera and screen too.
+            val offered = if (remoteDescriptionHasVideo()) {
+                pc.transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO && !it.isStopped }
+            } else {
+                null
+            }
+            videoTransceiver = (offered ?: pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, init)).also { created ->
+                if (offered != null) created.setDirection(direction(withVideo))
                 cryptors.encryptSender(created.sender, config.localParticipantId, localKeyIndex())
             }
         } else {
@@ -338,8 +407,11 @@ class WebRtcPeerSession(
         val content = if (screenTrack != null) VideoContentKind.SCREEN_SHARE else VideoContentKind.CAMERA
         val plan = VideoLayerPlanner.plan(VideoCodecKind.H264, content, profile)
         val sending = videoSendAllowed && (localVideo != null || screenTrack != null)
-        val effective = if (sending) plan else plan.copy(layers = plan.layers.map { it.copy(active = false) })
-        sender.applyVideoPlan(effective)
+        val effective = when {
+            !sending -> VideoSendPlan.disabled(plan.codec, content)
+            else -> availableBps?.let { VideoBitrateController.allocate(plan, it, maxOf(audioReserve, opus.maxAverageBitrate)) } ?: plan
+        }
+        if (effective != lastPlan && sender.applyVideoPlan(effective)) lastPlan = effective
     }
 
     private fun videoCapKbps(): Int? = when (profile) {

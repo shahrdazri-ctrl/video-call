@@ -27,12 +27,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.SpatialAudioOff
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -378,7 +378,7 @@ private fun GroupTools(model: GroupCallUiModel, actions: GroupCallActions, onRea
             )
         }
         ToolChip(
-            glyph = CallGlyph.Vector(Icons.Rounded.ClosedCaption),
+            glyph = CallGlyph.Vector(Icons.Rounded.Subtitles),
             label = stringResource(R.string.call_action_captions),
             description = stringResource(R.string.call_action_captions),
             active = model.captions.enabled,

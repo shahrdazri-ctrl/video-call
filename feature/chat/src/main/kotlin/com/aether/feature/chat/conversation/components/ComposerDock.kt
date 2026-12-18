@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.glass.AetherGlassSurface
 import com.aether.core.designsystem.scaffold.LocalImeAnimationState
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.enamel
 import com.aether.feature.chat.R
 import com.aether.feature.chat.conversation.ComposerUi
 
@@ -108,7 +109,13 @@ fun ComposerDock(
     val keyboardHeight = rememberKeyboardHeight()
     Column(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
         if (state.scheduledCount > 0 && state.editing == null) ScheduledChip(state.scheduledCount, callbacks.onOpenScheduled)
-        AetherGlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp)) {
+        AetherGlassSurface(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(30.dp),
+            shadowElevation = 8.dp,
+            border = AetherTheme.colors.hairline,
+            tint = AetherTheme.colors.surface.copy(alpha = 0.94f),
+        ) {
             Column {
                 ContextBar(state, replyAuthor, callbacks)
                 InputRow(state, recordMode, drawer, callbacks, showAttach, showRecorder)
@@ -290,10 +297,9 @@ private fun TrailingButton(state: ComposerUi, recordMode: RecordMode, callbacks:
     }
     Box(
         Modifier
-            .padding(4.dp)
-            .size(44.dp)
+            .size(48.dp)
+            .enamel(CircleShape)
             .clip(CircleShape)
-            .background(if (target == Trailing.SEND) colors.accent else colors.surfaceElevated)
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLong)
             .semantics {
                 contentDescription = label
@@ -315,7 +321,7 @@ private fun TrailingButton(state: ComposerUi, recordMode: RecordMode, callbacks:
                 Trailing.VOICE -> Icons.Rounded.Mic
                 Trailing.VIDEO -> Icons.Rounded.Videocam
             }
-            Icon(icon, contentDescription = null, tint = if (mode == Trailing.SEND) colors.onAccent else colors.ink)
+            Icon(icon, contentDescription = null, tint = colors.onAccent)
         }
     }
 }

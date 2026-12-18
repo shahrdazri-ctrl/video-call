@@ -2,6 +2,7 @@ package com.aether.app.navigation
 
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import com.aether.app.net.NetworkStatusRoute
 import com.aether.app.platform.camera.CameraRoute
 import com.aether.app.platform.picker.ChatPickerRoute
 import com.aether.app.platform.picker.NewChatRoute
@@ -14,6 +15,7 @@ import com.aether.core.common.navigation.AetherNavigator
  * which composes `:core:media`'s camera with the share pipeline so captures reach any chat.
  */
 fun NavGraphBuilder.platformGraph(navigator: AetherNavigator) {
+    composable<AetherDestination.NetworkLab> { NetworkStatusRoute(onBack = navigator::back) }
     composable<AetherDestination.ChatPicker> {
         ChatPickerRoute(
             onOpenChat = { chatId, voiceNote ->

@@ -52,7 +52,7 @@ class AudioFirstDegradationFsmTest {
         val state = fsm.state
         assertFalse(state.videoAllowed)
         assertTrue(state.protectAudio)
-        assertEquals("Weak signal · Voice prioritized", state.pill)
+        assertEquals("اینترنت ضعیف · اولویت با صداست", state.pill)
         assertEquals(AudioOnlyReason.WEAK_SIGNAL, state.reason)
         assertEquals(4_000L, state.sinceMs)
     }
@@ -144,7 +144,7 @@ class AudioFirstDegradationFsmTest {
         val forced = fsm.onProfile(CallNetworkProfile.SURVIVAL_2G, 3_000)
         assertEquals(DegradationPhase.AUDIO_FIRST, forced.phase)
         assertEquals(AudioOnlyReason.NETWORK_PROFILE, forced.reason)
-        assertEquals("2G network · Audio only", forced.pill)
+        assertEquals("شبکهٔ نسل دوم · فقط صدا", forced.pill)
         val lifted = fsm.onProfile(CallNetworkProfile.STANDARD_4G, 4_000)
         assertEquals(DegradationPhase.VIDEO, lifted.phase)
     }

@@ -3,6 +3,7 @@
 //
 //	gateway           serve
 //	gateway migrate   apply database migrations and exit
+//	gateway check     validate release settings without contacting services
 package main
 
 import (
@@ -29,6 +30,13 @@ func main() {
 }
 
 func run(logger *slog.Logger) error {
+	if len(os.Args) > 1 && os.Args[1] == "check" {
+		if err := config.CheckProduction(); err != nil {
+			return err
+		}
+		logger.Info("release configuration check passed")
+		return nil
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err

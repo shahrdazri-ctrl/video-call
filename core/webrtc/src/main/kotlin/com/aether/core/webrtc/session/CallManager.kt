@@ -279,7 +279,11 @@ class CallManager internal constructor(
             deps.system.showNotification(model(c, CallNotificationKind.ONGOING))
             return@launch
         }
-        c.startScreenShare(request)
+        if (_activeCall.value !== c) return@launch
+        c.startScreenShare(request).join()
+        if (_activeCall.value === c && !c.state.value.screenSharing) {
+            deps.system.showNotification(model(c, CallNotificationKind.ONGOING))
+        }
     }
 
     fun stopScreenShare() {

@@ -2,7 +2,6 @@ package com.aether.feature.home.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +17,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
@@ -28,6 +28,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -37,10 +41,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.icon.AetherIcons
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.enamel
 import com.aether.feature.home.R
 import com.aether.feature.home.model.FolderUi
 import com.aether.feature.home.model.HomeTab
@@ -57,11 +63,24 @@ internal fun HomeTabs(
     events: HomeEvents,
     modifier: Modifier = Modifier,
 ) {
+    val scroll = rememberScrollState()
+    val edge = AetherTheme.colors.canvas
     Row(
         modifier
             .fillMaxWidth()
             .height(pillsHeight())
-            .horizontalScroll(rememberScrollState())
+            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+            .drawWithCache {
+                val left = Brush.horizontalGradient(listOf(edge, Color.Transparent), endX = 28.dp.toPx())
+                val right = Brush.horizontalGradient(listOf(Color.Transparent, edge), startX = size.width - 28.dp.toPx())
+                onDrawWithContent {
+                    drawContent()
+                    val rtl = layoutDirection == LayoutDirection.Rtl
+                    if (if (rtl) scroll.canScrollForward else scroll.canScrollBackward) drawRect(left)
+                    if (if (rtl) scroll.canScrollBackward else scroll.canScrollForward) drawRect(right)
+                }
+            }
+            .horizontalScroll(scroll)
             .selectableGroup()
             .padding(horizontal = 12.dp)
             .testTag(HomeTestTags.TABS),
@@ -137,14 +156,13 @@ private fun Pill(
         Modifier
             .bringIntoViewRequester(bringIntoView)
             .heightIn(min = PILL_HEIGHT)
-            .background(if (selected) colors.accent else colors.surfaceGlass, shape)
-            .border(1.dp, if (selected) colors.accent else colors.hairline, shape)
+            .then(if (selected) Modifier.enamel(shape) else Modifier.background(colors.surfaceElevated.copy(alpha = 0.68f), shape))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = longClickLabel)
             .semantics {
                 this.role = role
                 if (role == Role.Tab) this.selected = selected
             }
-            .padding(PaddingValues(horizontal = 14.dp, vertical = 4.dp))
+            .padding(PaddingValues(horizontal = 15.dp, vertical = 4.dp))
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),

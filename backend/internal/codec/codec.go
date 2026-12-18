@@ -86,6 +86,7 @@ func (c *Codec) register(version uint8, dict []byte) error {
 	// libzstd level 19, which squeezes a few more percent out of their (far fewer) frames.
 	enc, err := zstd.NewWriter(nil,
 		zstd.WithEncoderDict(dict),
+		zstd.WithEncoderConcurrency(2),
 		zstd.WithEncoderLevel(zstd.SpeedBetterCompression),
 		zstd.WithEncoderCRC(false),
 		zstd.WithSingleSegment(true),
@@ -97,7 +98,7 @@ func (c *Codec) register(version uint8, dict []byte) error {
 	dec, err := zstd.NewReader(nil,
 		zstd.WithDecoderDicts(dict),
 		zstd.WithDecoderMaxMemory(uint64(c.maxDecoded)),
-		zstd.WithDecoderConcurrency(0),
+		zstd.WithDecoderConcurrency(2),
 	)
 	if err != nil {
 		return err
@@ -132,6 +133,9 @@ func (c *Codec) Decode(frame []byte) ([]byte, error) {
 	case CodecRaw:
 		if header&0xF != 0 {
 			return nil, ErrUnknownDict
+		}
+		if len(frame)-1 > c.maxDecoded {
+			return nil, ErrTooLarge
 		}
 		return append([]byte(nil), frame[1:]...), nil
 	case CodecZstdDict:

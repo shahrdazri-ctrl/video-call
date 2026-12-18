@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import com.aether.core.designsystem.theme.AetherPalette
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.feature.home.model.HomeTab
 import com.aether.feature.home.model.HomeUiState
@@ -79,6 +80,18 @@ class HomeScreenTest {
         rule.onNodeWithTag(HomeTestTags.LIST).performScrollToNode(hasTestTag(HomeTestTags.ARCHIVED))
         rule.onNodeWithTag(HomeTestTags.ARCHIVED).performClick()
         assertEquals(listOf("search", "add", "settings", "my-story", "story:u-ada", "archived"), log)
+    }
+
+    @Test
+    fun gardenButtonRequestsTheOppositeTheme() {
+        var requested: Boolean? = null
+        rule.setContent {
+            AetherTheme(palette = AetherPalette.PorcelainStudio) {
+                HomeScreen(HomeSamples.populated, HomeSamples.actions(), events = HomeEvents(onSetDark = { requested = it }))
+            }
+        }
+        rule.onNodeWithTag("garden-light").performClick()
+        rule.runOnIdle { assertTrue(requested == true) }
     }
 
     @Test

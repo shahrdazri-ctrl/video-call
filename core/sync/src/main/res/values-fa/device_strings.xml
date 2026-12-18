@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="device_linked_channel">دستگاه‌های تازه متصل‌شده</string>
+    <string name="device_linked_channel_description">اعلان اتصال دستگاه جدید به حساب</string>
+    <string name="device_linked_title">دستگاه جدیدی به حسابتان وصل شد</string>
+    <string name="device_linked_named">%1$s می‌تواند پیام‌هایتان را بخواند و پیام بفرستد. اگر آن را نمی‌شناسید، از بخش دستگاه‌های متصل در تنظیمات حذفش کنید.</string>
+    <string name="device_linked_unnamed">دستگاه تازه‌ای می‌تواند پیام‌هایتان را بخواند و پیام بفرستد. اگر آن را نمی‌شناسید، از بخش دستگاه‌های متصل در تنظیمات حذفش کنید.</string>
+</resources>

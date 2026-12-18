@@ -34,6 +34,8 @@ import com.aether.feature.calls.ui.CallVideo
 import com.aether.feature.calls.ui.WebRtcTrackSource
 import com.aether.feature.calls.watch.WatchTogetherPanel
 import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 /**
  * Stateful 1:1 call route: [ActiveCallScreen] over [ActiveCallViewModel], plus the platform glue (PiP, renderers,
@@ -69,6 +71,10 @@ fun ActiveCallRoute(
         if (uri != null) viewModel.openWatchMedia(uri)
     }
     val call = state.call ?: return
+    val photo = remember(platform, call.profileId) {
+        call.profileId?.let { platform.callUserDao().observe(it).map { user -> user?.avatarLocalPath } } ?: flowOf(null)
+    }
+    val avatar by photo.collectAsStateWithLifecycle(initialValue = null)
     val renderContext = remember(platform) { platform.renderContext() }
     val video = CallVideoSlots(
         remote = tracks.remote?.let { track ->
@@ -77,17 +83,18 @@ fun ActiveCallRoute(
                     source = WebRtcTrackSource(track),
                     context = renderContext,
                     modifier = modifier,
+                    fill = !call.remotePresenting,
                     onResolution = viewModel::onRemoteResolution,
                 )
             }
         },
         local = tracks.local?.let { track ->
-            { modifier -> CallVideo(WebRtcTrackSource(track), renderContext, modifier, mirror = call.frontCamera) }
+            { modifier -> CallVideo(WebRtcTrackSource(track), renderContext, modifier, mirror = call.frontCamera && !call.screenSharing) }
         },
     )
     val showWatch = watchOpen || state.watch.open || state.watch.peerStarted
     ActiveCallScreen(
-        model = call,
+        model = call.copy(avatar = avatar),
         captions = state.captions,
         inPip = inPip,
         video = video,
@@ -100,7 +107,13 @@ fun ActiveCallRoute(
             onHangUp = viewModel::hangUp,
             onAnswer = { withVideo -> permissions.withPermissions(withVideo) { allowed -> viewModel.answer(allowed) } },
             onDecline = viewModel::decline,
-            onAcceptVideo = { permissions.withPermissions(video = true) { if (it) viewModel.acceptVideo() else viewModel.declineVideo() } },
+            onAcceptVideo = {
+                if (call.presentationRequest) {
+                    viewModel.acceptVideo()
+                } else {
+                    permissions.withPermissions(video = true) { if (it) viewModel.acceptVideo() else viewModel.declineVideo() }
+                }
+            },
             onDeclineVideo = viewModel::declineVideo,
             onNoiseMode = viewModel::setNoiseMode,
             onToggleCaptions = viewModel::toggleCaptions,

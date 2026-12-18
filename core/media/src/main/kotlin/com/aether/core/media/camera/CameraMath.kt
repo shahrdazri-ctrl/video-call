@@ -2,6 +2,7 @@ package com.aether.core.media.camera
 
 import android.net.Uri
 import androidx.compose.runtime.Immutable
+import com.aether.core.common.persianDigits
 import kotlin.math.roundToInt
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -32,7 +33,7 @@ object CameraMath {
         val tenths = (ev * TENTHS).roundToInt()
         val sign = if (tenths > 0) "+" else if (tenths < 0) "−" else "±"
         val abs = kotlin.math.abs(tenths)
-        return "$sign${abs / TENTHS}.${abs % TENTHS} EV"
+        return "$sign${abs / TENTHS}٫${abs % TENTHS} نوردهی".persianDigits()
     }
 
     private const val TENTHS = 10

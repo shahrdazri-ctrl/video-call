@@ -42,6 +42,9 @@ interface PeerSession {
     val videoTracks: StateFlow<CallVideoTracks>
 
     suspend fun createOffer(withVideo: Boolean, iceRestart: Boolean = false): String
+
+    /** Current local offer including any candidates gathered since the first signaling frame. */
+    fun pendingOffer(): String? = null
     suspend fun createAnswer(withVideo: Boolean): String
     suspend fun setRemoteOffer(sdp: String)
     suspend fun setRemoteAnswer(sdp: String)
@@ -57,6 +60,8 @@ interface PeerSession {
     fun setVideoSendAllowed(allowed: Boolean)
     fun applyAudio(opus: OpusParameters, profile: CallNetworkProfile)
     fun applyNetworkProfile(profile: CallNetworkProfile)
+    fun updateUplink(bps: Long?, audioBps: Long)
+    val cameraFacing: CameraFacing
 
     /** Whether the remote description currently negotiates a video m-line with media flowing to us. */
     fun remoteOffersVideo(sdp: String): Boolean

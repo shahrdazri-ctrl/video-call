@@ -26,6 +26,6 @@ class UnifiedPushProvider(private val context: Context) : PushProvider {
 
     companion object {
         const val INSTANCE = "aether"
-        private const val MESSAGE_FOR_DISTRIBUTOR = "Aether: wake-ups for new messages"
+        private const val MESSAGE_FOR_DISTRIBUTOR = "اعلان پیام‌های تازهٔ اتر"
     }
 }

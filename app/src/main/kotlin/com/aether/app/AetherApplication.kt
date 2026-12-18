@@ -23,6 +23,11 @@ class AetherApplication : Application(), Configuration.Provider {
     @ApplicationScope
     lateinit var applicationScope: CoroutineScope
 
+    override fun attachBaseContext(base: android.content.Context) {
+        java.util.Locale.setDefault(Persian)
+        super.attachBaseContext(base.inPersian())
+    }
+
     override fun onCreate() {
         StartupTrace.measureOnCreate {
             super.onCreate()
@@ -37,3 +42,12 @@ class AetherApplication : Application(), Configuration.Provider {
             .setMinimumLoggingLevel(if (BuildConfig.DEBUG) android.util.Log.INFO else android.util.Log.ERROR)
             .build()
 }
+
+internal val Persian = java.util.Locale.forLanguageTag("fa-IR")
+
+/** Also localise resources on Android 8–12, where system per-app locales are unavailable. */
+internal fun android.content.Context.inPersian(): android.content.Context =
+    createConfigurationContext(android.content.res.Configuration().apply {
+        setLocale(Persian)
+        setLayoutDirection(Persian)
+    })

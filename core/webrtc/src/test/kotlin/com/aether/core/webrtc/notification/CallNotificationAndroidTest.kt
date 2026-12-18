@@ -83,10 +83,10 @@ class CallNotificationAndroidTest {
         val n = factory.build(model(CallNotificationKind.ONGOING, muted = true))
         assertEquals(CallNotificationFactory.CHANNEL_ONGOING, n.channelId)
         assertNull(n.fullScreenIntent)
-        assertTrue(n.actions.any { it.title == "Unmute" })
+        assertTrue(n.actions.any { it.title == "با صدا" })
         assertEquals(1_000L, n.`when`)
         val outgoing = factory.build(model(CallNotificationKind.OUTGOING))
-        assertTrue(outgoing.actions.any { it.title == "Mute" })
+        assertTrue(outgoing.actions.any { it.title == "بی‌صدا" })
     }
 
     @Test

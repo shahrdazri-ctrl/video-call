@@ -1,0 +1,30 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="aether_nav_chats">گفت‌وگوها</string>
+    <string name="aether_nav_stories">داستان‌ها</string>
+    <string name="aether_nav_calls">تماس‌ها</string>
+    <string name="aether_nav_communities">انجمن‌ها</string>
+    <plurals name="aether_unread_badge_description">
+        <item quantity="one">%d خوانده‌نشده</item>
+        <item quantity="other">%d خوانده‌نشده</item>
+    </plurals>
+    <string name="aether_badge_overflow">۹۹+</string>
+    <string name="aether_audio_play">پخش پیام صوتی</string>
+    <string name="aether_audio_pause">مکث پیام صوتی</string>
+    <string name="aether_audio_speed">سرعت پخش %1$s</string>
+    <string name="aether_audio_scrubber">موقعیت پیام صوتی</string>
+    <string name="aether_audio_recording">ضبط پیام صوتی</string>
+    <string name="aether_net_offline">آفلاین · در صف</string>
+    <plurals name="aether_net_offline_queued">
+        <item quantity="one">آفلاین · %d در صف</item>
+        <item quantity="other">آفلاین · %d در صف</item>
+    </plurals>
+    <string name="aether_net_survival">اینترنت ضعیف · صدا در اولویت است</string>
+    <string name="aether_net_connecting">در حال اتصال…</string>
+    <string name="aether_net_reconnecting">اتصال دوباره…</string>
+    <string name="aether_sheet_handle">دستگیره، برای تغییر اندازه دو بار لمس کنید</string>
+    <string name="aether_sheet_dismiss">بستن</string>
+    <string name="aether_reaction_description">واکنش با %1$s</string>
+    <string name="aether_list_detail_empty">گفت‌وگویی را انتخاب کنید</string>
+    <string name="aether_lightbox_close">بستن نمایشگر رسانه</string>
+</resources>

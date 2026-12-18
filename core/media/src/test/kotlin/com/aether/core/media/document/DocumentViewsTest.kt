@@ -37,9 +37,9 @@ class DocumentViewsTest {
         rule.setContent {
             AetherTheme { DocumentBubble(DocumentBubbleModel(info, DocumentTransfer.READY), onClick = { opened++ }) }
         }
-        rule.onNodeWithText("PDF").assertIsDisplayed()
+        rule.onNodeWithText("سند").assertIsDisplayed()
         rule.onNodeWithText("report.pdf").assertIsDisplayed()
-        rule.onNodeWithText("2.4 MB · 12 pages").assertIsDisplayed()
+        rule.onNodeWithText("۲٫۴ مگابایت · 12 pages").assertIsDisplayed()
         rule.onNodeWithContentDescription("Open document report.pdf").performClick()
         assertEquals(1, opened)
     }
@@ -50,8 +50,8 @@ class DocumentViewsTest {
         rule.setContent {
             AetherTheme { DocumentBubble(DocumentBubbleModel(info, DocumentTransfer.DOWNLOADING, progress = 0.5f), onClick = {}) }
         }
-        rule.onNodeWithText("2 KB / 4 KB").assertIsDisplayed()
-        rule.onNodeWithText("AUDIO").assertDoesNotExist()
+        rule.onNodeWithText("۲ کیلوبایت / ۴ کیلوبایت").assertIsDisplayed()
+        rule.onNodeWithText("صدا").assertDoesNotExist()
     }
 
     @Test

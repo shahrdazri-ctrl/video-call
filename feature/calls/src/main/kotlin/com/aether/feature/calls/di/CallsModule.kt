@@ -1,5 +1,6 @@
 package com.aether.feature.calls.di
 
+import com.aether.core.database.dao.UserDao
 import com.aether.core.webrtc.pip.CallPipController
 import com.aether.core.webrtc.pip.OngoingCallBanner
 import com.aether.feature.calls.engine.AudioManagerHeadphoneMonitor
@@ -62,6 +63,7 @@ abstract class CallsModule {
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface CallsPlatformEntryPoint {
+    fun callUserDao(): UserDao
     fun pipController(): CallPipController
     fun renderContext(): CallVideoRenderContext
     fun ongoingCallBanner(): OngoingCallBanner

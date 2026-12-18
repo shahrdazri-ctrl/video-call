@@ -1,0 +1,87 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">اتر</string>
+    <string name="secure_storage_unavailable_title">فضای امن در دسترس نیست</string>
+    <string name="secure_storage_unavailable_body">کلیدهای سخت‌افزاری باز نشدند. حساب و پیام‌هایتان هنوز روی این دستگاه هستند. قفل گوشی را باز کنید و دوباره تلاش کنید.</string>
+    <string name="secure_storage_retry">تلاش دوباره</string>
+    <string name="notification_you">شما</string>
+    <string name="notification_unknown_sender">کاربر اتر</string>
+    <string name="notification_new_message">پیام جدید</string>
+    <string name="notification_photo">عکس</string>
+    <string name="notification_video">ویدیو</string>
+    <string name="notification_voice">پیام صوتی</string>
+    <string name="notification_video_message">پیام ویدیویی</string>
+    <string name="notification_file">فایل</string>
+    <string name="notification_sticker">برچسب</string>
+    <string name="notification_gif">تصویر متحرک</string>
+    <string name="notification_location">موقعیت مکانی</string>
+    <string name="notification_contact">مخاطب</string>
+    <string name="notification_poll">نظرسنجی</string>
+    <string name="notification_checklist">فهرست کارها</string>
+    <string name="notification_event">رویداد</string>
+    <plurals name="notification_new_messages">
+        <item quantity="one">%d پیام جدید</item>
+        <item quantity="other">%d پیام جدید</item>
+    </plurals>
+    <string name="widget_chats_label">گفت‌وگوها</string>
+    <string name="widget_chats_description">گفت‌وگوهای اخیر و سنجاق‌شده با تعداد پیام‌های خوانده‌نشده</string>
+    <string name="widget_chats_title">گفت‌وگوها</string>
+    <string name="widget_voice_note_label">ضبط سریع صدا</string>
+    <string name="widget_voice_note_description">با یک لمس پیام صوتی ضبط کنید</string>
+    <string name="widget_voice_note_title">یادداشت صوتی</string>
+    <string name="widget_voice_note_action">ضبط یادداشت صوتی</string>
+    <string name="widget_voice_note_to">ضبط پیام صوتی برای %1$s</string>
+    <string name="widget_signed_out">برای ورود، اتر را باز کنید</string>
+    <string name="widget_no_chats">اولین گفت‌وگو</string>
+    <string name="widget_pinned">سنجاق‌شده</string>
+    <plurals name="widget_unread_total">
+        <item quantity="one">%1$d پیام خوانده‌نشده</item>
+        <item quantity="other">%1$d پیام خوانده‌نشده</item>
+    </plurals>
+    <plurals name="widget_chat_unread">
+        <item quantity="one">%1$s، %2$d پیام خوانده‌نشده</item>
+        <item quantity="other">%1$s، %2$d پیام خوانده‌نشده</item>
+    </plurals>
+    <string name="share_target_label">ارسال با اتر</string>
+    <string name="picker_title_share">ارسال به…</string>
+    <string name="picker_title_voice_note">پیام صوتی برای…</string>
+    <string name="picker_back">بازگشت</string>
+    <string name="picker_search">جست‌وجوی گفت‌وگوها</string>
+    <string name="picker_send">ارسال</string>
+    <string name="picker_send_failed">محتوا خوانده نشد. دوباره به اشتراک بگذارید.</string>
+    <string name="picker_empty">گفت‌وگویی برای انتخاب نیست</string>
+    <string name="picker_group">گروه</string>
+    <plurals name="picker_items">
+        <item quantity="one">%1$d مورد</item>
+        <item quantity="other">%1$d مورد</item>
+    </plurals>
+    <string name="shortcut_new_chat_short">گفت‌وگوی جدید</string>
+    <string name="shortcut_new_chat_long">شروع گفت‌وگو</string>
+    <string name="shortcut_camera_short">دوربین</string>
+    <string name="shortcut_camera_long">گرفتن عکس یا ویدیو</string>
+    <string name="shortcut_saved_short">ذخیره‌شده</string>
+    <string name="shortcut_saved_long">پیام‌های ذخیره‌شده</string>
+    <string name="new_chat_title">گفت‌وگوی جدید</string>
+    <string name="new_chat_search">جست‌وجوی مخاطبان</string>
+    <string name="new_chat_add_contact">افزودن مخاطب</string>
+    <string name="new_chat_empty">برای شروع گفت‌وگو مخاطبی اضافه کنید.</string>
+    <string name="camera_permission_title">دسترسی به دوربین</string>
+    <string name="camera_permission_body">برای عکس و فیلم اجازهٔ دسترسی به دوربین را بدهید. برای ضبط صدای ویدیو، میکروفن هم لازم است.</string>
+    <string name="camera_permission_allow">اجازه می‌دهم</string>
+    <string name="camera_permission_close">فعلاً نه</string>
+    <string name="notification_reply">پاسخ</string>
+    <string name="notification_reply_label">پیام</string>
+    <string name="notification_mark_read">خوانده شد</string>
+    <string name="network_status">وضعیت شبکه</string>
+    <string name="net_offline">بدون اتصال</string>
+    <string name="net_voice">بسیار ضعیف</string>
+    <string name="net_limited">محدود</string>
+    <string name="net_standard">خوب</string>
+    <string name="net_fast">سریع</string>
+    <string name="net_estimate">سرعت تقریبی دریافت</string>
+    <string name="net_delay">زمان رفت و برگشت</string>
+    <string name="net_loss">بسته‌های از دست رفته</string>
+    <string name="net_kbps">%1$s کیلوبیت در ثانیه</string>
+    <string name="net_ms">%1$s میلی‌ثانیه</string>
+    <string name="net_unmeasured">هنوز اندازه‌گیری نشده</string>
+</resources>
