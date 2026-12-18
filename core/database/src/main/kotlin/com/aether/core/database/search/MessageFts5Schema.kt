@@ -9,8 +9,8 @@ import com.aether.core.common.log.SafeLogger
  *
  * - External-content table over `messages` keyed by `local_id` (an `INTEGER PRIMARY KEY`, so `VACUUM` never
  *   renumbers it), so message text is stored once.
- * - `unicode61 remove_diacritics 2` folds case and accents for every script; `prefix='2 3'` adds prefix indexes so
- *   as-you-type prefix queries stay index lookups.
+ * - `unicode61 remove_diacritics 2` folds case and accents for every script. Direct lookups for two through
+ *   five characters avoid expanding common prefixes during typing. Existing indexes work until a full rebuild.
  * - Triggers keep the index in sync on insert/update/delete. Only searchable rows are indexed: non-null body,
  *   not revoked (delete-for-everyone), not view-once. The `'delete'` commands replay exactly the old values
  *   that were indexed, as external-content FTS5 requires.
@@ -66,7 +66,7 @@ object MessageFts5Schema {
             content='messages',
             content_rowid='local_id',
             tokenize='unicode61 remove_diacritics 2',
-            prefix='2 3'
+            prefix='2 3 4 5'
         )
     """.trimIndent()
 

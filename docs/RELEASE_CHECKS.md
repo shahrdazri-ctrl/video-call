@@ -72,6 +72,8 @@ The in-process gateway passed all ten steps in a local run at 32 kbps, 800 ms ro
 
 ## Device acceptance
 
+New FTS5 indexes store prefixes of two through five characters for interactive search. This trades disk space and insert work for faster repeated lookups. An existing two- and three-character index stays usable. The next explicit `MessageSearchEngine.rebuild()` replaces the derived index inside a transaction. Check free space and schedule a rebuild away from launch. The ranking window stays at 256 matches. Test a fresh install and a restored database, including Persian queries, equal scores and exclusions for view-once messages.
+
 Use dedicated test devices with disposable accounts and no personal data. The host Robolectric SQLite library skipped two FTS5-specific checks. Run the encrypted database tests on Android, including `SqlCipherDatabaseTest` and `SqlCipherStressTest`, before accepting search behavior and latency. The app instrumentation suite includes the Persian launch and sign-in test.
 
 ```sh

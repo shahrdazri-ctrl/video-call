@@ -9,6 +9,7 @@ import com.aether.core.database.entity.MessageEntity
 import com.aether.core.database.model.ChatType
 import com.aether.core.database.model.MessageStatus
 import com.aether.core.database.model.MessageType
+import com.aether.core.database.search.MessageFts5Schema
 import com.aether.core.database.search.MessageSearchEngine
 import com.aether.core.database.search.MessageSearchQuery
 import java.io.File
@@ -68,6 +69,29 @@ class SqlCipherEncryptionTest {
             return true
         }
         return false
+    }
+
+    @Test
+    fun rebuildingALegacyIndexPreservesSearchResults() = runBlocking {
+        val db = SqlCipherTestDatabases.open(name)
+        try {
+            val sql = db.openHelper.writableDatabase
+            MessageFts5Schema.drop(sql)
+            MessageFts5Schema.createStatements.forEach { sql.execSQL(it.replace("prefix='2 3 4 5'", "prefix='2 3'")) }
+            seed(db)
+            val engine = MessageSearchEngine(db)
+            val query = MessageSearchQuery("searc", limit = 200)
+            val before = engine.search(query)
+            assertEquals(200, before.size)
+            engine.rebuild()
+            assertEquals(before, engine.search(query))
+            assertTrue(MessageFts5Schema.verify(sql))
+            sql.query("SELECT sql FROM sqlite_master WHERE name = 'messages_fts5'").use {
+                assertTrue(it.moveToFirst() && "prefix='2 3 4 5'" in it.getString(0))
+            }
+        } finally {
+            db.close()
+        }
     }
 
     @Test

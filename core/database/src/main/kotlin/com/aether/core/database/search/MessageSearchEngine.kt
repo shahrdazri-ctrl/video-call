@@ -72,7 +72,12 @@ class MessageSearchEngine @Inject constructor(private val database: AetherDataba
     /** Rebuilds both indexes from `messages` (after a backup restore or detected corruption). */
     suspend fun rebuild() = database.withTransaction {
         dao.rebuildFts4()
-        if (engine() == SearchEngineKind.FTS5) MessageFts5Schema.repopulate(database.openHelper.writableDatabase)
+        if (engine() == SearchEngineKind.FTS5) {
+            // Adopt the current prefix lengths during an explicit rebuild, never on the startup path.
+            val sql = database.openHelper.writableDatabase
+            MessageFts5Schema.drop(sql)
+            check(MessageFts5Schema.install(sql)) { "Could not recreate FTS5 index" }
+        }
     }
 
     /** Merges index segments; intended for an idle/charging maintenance worker. */
