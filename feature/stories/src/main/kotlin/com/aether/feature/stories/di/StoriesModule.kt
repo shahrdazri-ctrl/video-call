@@ -1,6 +1,8 @@
 package com.aether.feature.stories.di
 
 import com.aether.core.sync.stories.StoryMediaTransfer
+import com.aether.feature.stories.creator.DefaultStoryStudio
+import com.aether.feature.stories.creator.StoryStudio
 import com.aether.feature.stories.data.MediaStoryTransfer
 import com.aether.feature.stories.viewer.ChatStoryReplySender
 import com.aether.feature.stories.viewer.StoryReplySender
@@ -18,4 +20,7 @@ abstract class StoriesModule {
 
     @Binds
     abstract fun replies(impl: ChatStoryReplySender): StoryReplySender
+
+    @Binds
+    abstract fun studio(impl: DefaultStoryStudio): StoryStudio
 }

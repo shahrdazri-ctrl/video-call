@@ -4,6 +4,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherNavigator
+import com.aether.feature.stories.creator.StoryCreatorRoute
 import com.aether.feature.stories.hub.StoriesHubRoute
 import com.aether.feature.stories.viewer.StoryViewerRoute
 
@@ -18,6 +19,9 @@ fun NavGraphBuilder.storiesGraph(navigator: AetherNavigator) {
             onCreate = { navigator.navigate(AetherDestination.StoryCreator) },
             onBack = navigator::back,
         )
+    }
+    composable<AetherDestination.StoryCreator> {
+        StoryCreatorRoute(onClose = navigator::back)
     }
     composable<AetherDestination.StoryViewer> {
         StoryViewerRoute(

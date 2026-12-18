@@ -26,6 +26,7 @@ import com.aether.core.designsystem.theme.prefs.WallpaperSettings
 import com.aether.feature.stories.common.StoryCardStyle
 import com.aether.feature.stories.common.StoryFont
 import com.aether.feature.stories.common.StoryGradient
+import com.aether.feature.stories.creator.StudioContactUi
 import com.aether.feature.stories.hub.StoriesHubUiState
 import com.aether.feature.stories.hub.StoryAuthorUi
 import com.aether.feature.stories.viewer.SlideKind
@@ -142,6 +143,8 @@ object StorySamples {
             StoryViewerRowUi(userId(i + 1), name, avatar(i + 1), minutesAgo = (i * 7).toLong(), reaction = if (i == 0) "🔥" else null)
         }.toImmutableList(),
     )
+
+    fun studioContacts() = names.indices.map { StudioContactUi(userId(it), avatar(it)) }.toImmutableList()
 
     fun hub() = StoriesHubUiState(
         loading = false,

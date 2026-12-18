@@ -2,12 +2,22 @@ package com.aether.feature.stories.screenshots
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.aether.core.database.model.AudienceListType
+import com.aether.core.database.model.StoryAudience
+import com.aether.feature.stories.common.StoryFont
+import com.aether.feature.stories.common.StoryGradient
+import com.aether.feature.stories.creator.AudienceListEditorUi
+import com.aether.feature.stories.creator.CreatorMode
+import com.aether.feature.stories.creator.StoryCreatorActions
+import com.aether.feature.stories.creator.StoryCreatorScreen
+import com.aether.feature.stories.creator.StoryCreatorUiState
 import com.aether.feature.stories.hub.StoriesHubScreen
 import com.aether.feature.stories.testing.StoriesVariant
 import com.aether.feature.stories.testing.StorySamples
 import com.aether.feature.stories.testing.captureVariant
 import com.aether.feature.stories.viewer.StoryViewerActions
 import com.aether.feature.stories.viewer.StoryViewerScreen
+import kotlinx.collections.immutable.persistentSetOf
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +32,10 @@ enum class StoriesScenario {
     ViewerReplying,
     ViewerPendingMedia,
     ViewerOwnViewers,
+    StudioText,
+    StudioPhotoSource,
+    StudioAudience,
+    StudioCloseFriends,
 }
 
 /**
@@ -56,5 +70,31 @@ private fun Scenario(scenario: StoriesScenario) {
         StoriesScenario.ViewerReplying -> StoryViewerScreen(StorySamples.viewer().copy(replying = true), StoryViewerActions())
         StoriesScenario.ViewerPendingMedia -> StoryViewerScreen(StorySamples.viewer(index = 2), StoryViewerActions())
         StoriesScenario.ViewerOwnViewers -> StoryViewerScreen(StorySamples.ownWithViewers(), StoryViewerActions())
+        StoriesScenario.StudioText -> StoryCreatorScreen(
+            StoryCreatorUiState(text = "Tram 28 at golden hour", font = StoryFont.Serif, gradient = StoryGradient.Ember),
+            StoryCreatorActions(),
+        )
+        StoriesScenario.StudioPhotoSource -> StoryCreatorScreen(StoryCreatorUiState(mode = CreatorMode.Photo), StoryCreatorActions())
+        StoriesScenario.StudioAudience -> StoryCreatorScreen(
+            StoryCreatorUiState(
+                text = "x",
+                choosingAudience = true,
+                audience = StoryAudience.CLOSE_FRIENDS,
+                closeFriendsCount = 4,
+                exceptCount = 1,
+            ),
+            StoryCreatorActions(),
+        )
+        StoriesScenario.StudioCloseFriends -> StoryCreatorScreen(
+            StoryCreatorUiState(
+                choosingAudience = true,
+                editingList = AudienceListEditorUi(
+                    AudienceListType.CLOSE_FRIENDS,
+                    StorySamples.studioContacts(),
+                    persistentSetOf(StorySamples.userId(0), StorySamples.userId(2)),
+                ),
+            ),
+            StoryCreatorActions(),
+        )
     }
 }
