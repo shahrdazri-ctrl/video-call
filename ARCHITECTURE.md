@@ -462,7 +462,8 @@ flowchart TB
 Schema: `backend/migrations/0001`–`0008`. The privacy invariant is stated at the top of `0001_core_schema.sql`:
 message, story and group payloads are opaque client ciphertext; phone numbers are stored only as keyed hashes;
 profiles and device names only as client ciphertext. The tables and their columns are in
-[`backend/migrations/`](backend/migrations).
+[`backend/migrations/`](backend/migrations); a table-by-table account of what each one holds and for how long is in
+[`store/DATA_SAFETY.md`](store/DATA_SAFETY.md#what-the-server-stores-complete-table-list).
 
 ## 9. Local storage
 

@@ -91,7 +91,9 @@ The relay must route envelopes, so it necessarily handles some metadata. Being e
 - **Link previews:** when previews are enabled, the URL is sent to the gateway's preview proxy so the linked site
   never sees the user's IP address. The proxy keeps an in-memory cache for up to one hour.
 
-The stored fields are defined in [backend/migrations/](backend/migrations).
+The stored fields are defined in [backend/migrations/](backend/migrations). [`store/DATA_SAFETY.md`](store/DATA_SAFETY.md)
+maps every table to the Play Data safety form, with retention. The server has no account-deletion endpoint yet
+(gap G18 in [`docs/HANDOFF.md`](docs/HANDOFF.md)).
 
 ### Out of scope for the threat model
 

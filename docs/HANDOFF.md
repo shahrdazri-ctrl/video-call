@@ -2,7 +2,7 @@
 
 > **Audience:** the next engineer or autonomous coding agent continuing Aether.
 > **Read first:** [`CLAUDE.md`](../CLAUDE.md) for the conventions, [`docs/MASTER_PROMPT.md`](MASTER_PROMPT.md) for the spec (the source of truth for scope), and [`PHASE_LEDGER.md`](../PHASE_LEDGER.md) for progress.
-> **Reference docs:** [`ARCHITECTURE.md`](../ARCHITECTURE.md), [`SECURITY.md`](../SECURITY.md), [`LOW_BANDWIDTH_BENCHMARKS.md`](../LOW_BANDWIDTH_BENCHMARKS.md).
+> **Reference docs:** [`ARCHITECTURE.md`](../ARCHITECTURE.md), [`SECURITY.md`](../SECURITY.md), [`LOW_BANDWIDTH_BENCHMARKS.md`](../LOW_BANDWIDTH_BENCHMARKS.md), [`store/DATA_SAFETY.md`](../store/DATA_SAFETY.md).
 
 ---
 
@@ -10,8 +10,8 @@
 
 | Item | Value |
 |---|---|
-| Phases complete & verified | **196 / 200**. Epochs 1–9 (001–180) are complete, and Epoch 10 is done through 196. Each phase has a ledger row; `scripts/ledger_backfill.sh` resolves the `pending` hashes. |
-| Phases remaining | **4**: 197 (Play Store assets and Data Safety), 198 (full regression run), 199 (hygiene sweep), 200 (tag `v1.0.0-rc1` and final report). |
+| Phases complete & verified | **197 / 200**. Epochs 1–9 (001–180) are complete, and Epoch 10 is done through 197. Each phase has a ledger row; `scripts/ledger_backfill.sh` resolves the `pending` hashes. |
+| Phases remaining | **3**: 198 (full regression run), 199 (hygiene sweep), 200 (tag `v1.0.0-rc1` and final report). |
 | Installable app | Yes. `:app` has the full Hilt graph and one `AetherNavHost` over every `AetherDestination`. `LaunchSmokeTest` (fresh install → onboarding) passes on the CI API 34 emulator. |
 | CI | Seven workflows (see the README). `android.yml` builds, lints and unit-tests every module including `:app`, and runs `connectedDebugAndroidTest` for every module on an API 34 emulator. |
 | Branches | Verified work lands on the integration branch through `wave/*` branches, one per work package. The old `handoff/wip-*` snapshots are superseded: everything they contained has been rebuilt, tested and committed as `phase-NNN` work. Do not merge them. |
@@ -28,7 +28,7 @@
 | 7 Media pipeline | 121–140 | ✅ |
 | 8 Calling | 141–160 | ✅ |
 | 9 Stories, multi-device, privacy & settings | 161–180 | ✅ |
-| 10 Performance, security & release | 181–200 | 181–196 ✅; 197–200 open |
+| 10 Performance, security & release | 181–200 | 181–197 ✅; 198–200 open |
 
 ---
 
@@ -127,6 +127,8 @@ Status of every gap raised during the build. Closed gaps name the phase and the 
 | G15 | Call signalling (`CallSignal`) is TLS-protected but not end-to-end encrypted; the server sees SDP and ICE candidates. | **Open, documented** in `SECURITY.md`. Call media is end-to-end encrypted (SFrame). |
 | G16 | Device budgets (cold-start TTID < 350 ms, scroll P95 < 8.33 ms, Doze drain < 1.5 %/12 h) are measured only on the CI emulator, where they are reported but not enforced. Idle PSS < 120 MB is asserted in `benchmark.yml`. | **Open**: needs a physical mid-range device run with `--enforce always`. |
 | G17 | The on-air Opus bitrate and "zero call drop" under 32 kbps / 25 % loss / 800 ms RTT are not measured; only the negotiated SDP and the FSM are (`Epoch8GateTest`). | **Open**: needs a two-device call through a network shaper. |
+| G18 | No account-deletion path: the backend has no route that deletes a `users` row (or backup objects), so only devices, username, passkeys, registration lock and push endpoint can be removed. Google Play requires in-app and web account deletion. | **Open, blocks Play submission.** All per-user tables already `ON DELETE CASCADE` from `users`, so the server side is one authenticated `DELETE /v1/account` plus purging the backup namespace; see `store/DATA_SAFETY.md`. |
+| G19 | Store screenshots (phase 197) are produced by `scripts/capture_store_screenshots.sh` on a device or emulator; none are committed yet. The conversation screen is not in the set because `:app`'s androidTest classpath lacks `paging-compose`. | **Open**: run the script on an API 34 emulator; add `androidTestImplementation(libs.androidx.paging.compose)` to capture the conversation. |
 
 ---
 
@@ -134,7 +136,6 @@ Status of every gap raised during the build. Closed gaps name the phase and the 
 
 | Phase | What | Notes |
 |---|---|---|
-| 197 | Play Store listing copy, Data Safety mapping, release notes, screenshot capture via instrumentation | Store metadata in fastlane layout; screenshots need a device or emulator. |
 | 198 | Full regression run | `./gradlew clean ktlintCheck detekt lintRelease testReleaseUnitTest assembleRelease bundleRelease`, then `cd backend && go vet ./... && go test -race ./...` and `scripts/run_chaos_suite.sh`. Run Gradle with `--max-workers` sized to the machine. |
 | 199 | Hygiene sweep | Placeholder comments, hardcoded localhost URLs in release flavours (`gradle.properties` defaults `aether.apiUrl` to the emulator host loopback, so release pipelines must pass `-Paether.apiUrl`), unused resources (`lintRelease` UnusedResources), dead code. |
 | 200 | Tag `v1.0.0-rc1` and final report | Set `PHASE_LEDGER.md` to `200/200 COMPLETE` after `scripts/ledger_backfill.sh`; list the `.aab`/`.apk` outputs, benchmark results and security audit results, and the exact commands to run the app and the docker backend. |

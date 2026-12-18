@@ -1,0 +1,6 @@
+First release candidate.
+• End-to-end encrypted chats, groups, stories and calls, with post-quantum key agreement.
+• Built for slow networks: offline queue, batched delivery, resumable 64 KB media uploads and audio-first calls on 2G.
+• Groups up to 1,024 members, communities, channels, polls, threads and disappearing messages.
+• Link up to five more devices and bring your history with you.
+• Encrypted backups, app lock, a private vault, widgets and five languages.
