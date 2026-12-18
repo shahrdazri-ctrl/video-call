@@ -2,6 +2,7 @@ package com.aether.feature.chat.conversation
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -254,6 +255,15 @@ class ConversationScreenTest {
         )
         rule.onNodeWithTag("thread-${root.id}").performClick()
         assertTrue("openThread" in commands.names())
+    }
+
+    @Test
+    @Config(qualifiers = "fa-rIR-w411dp-h891dp-xhdpi")
+    fun persianVoiceCallButtonIsAccessibleAndStartsAudioOnly() {
+        show()
+        rule.onNodeWithTag("conversation-voice-call").assertIsDisplayed()
+            .assertContentDescriptionEquals("تماس صوتی").performClick()
+        assertEquals(listOf(false), commands.args("startCall"))
     }
 
     @Test

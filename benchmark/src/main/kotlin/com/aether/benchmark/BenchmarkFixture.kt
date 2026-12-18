@@ -7,7 +7,6 @@ import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
-import java.util.regex.Pattern
 
 /**
  * The app side of the fixture is `com.aether.app.benchmark.BenchmarkCorpus` (nonMinifiedRelease / benchmarkRelease
@@ -94,8 +93,7 @@ fun MacrobenchmarkScope.sendMessage(text: String) {
  * connect, so the screen may close by itself; either way the conversation is shown again afterwards.
  */
 fun MacrobenchmarkScope.openCallScreenAndBack() {
-    check(device.wait(Until.hasObject(By.desc(VOICE_CALL)), UI_TIMEOUT_MS)) { "voice call button did not appear" }
-    device.findObject(By.desc(VOICE_CALL)).click()
+    find("conversation-voice-call").click()
     device.wait(Until.gone(By.res("timeline")), CALL_SCREEN_TIMEOUT_MS)
     device.waitForIdle()
     navigateBackUntil("timeline")
@@ -112,7 +110,6 @@ private fun MacrobenchmarkScope.navigateBackUntil(tag: String) {
     find(tag)
 }
 
-private val VOICE_CALL: Pattern = Pattern.compile("Voice call", Pattern.CASE_INSENSITIVE)
 private const val GESTURE_MARGIN_DIVISOR = 5
 private const val CALL_SCREEN_TIMEOUT_MS = 3_000L
 private const val BACK_TIMEOUT_MS = 2_000L

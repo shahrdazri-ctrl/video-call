@@ -19,6 +19,9 @@ import org.junit.runner.RunWith
 class StrictModeComplianceTest {
     @Test
     fun launchAndIdleProduceNoViolationsFromAetherCode() {
+        // Other tests in this process drive 40 rotations/recreations. Track this launch's watchdog
+        // events separately, retaining all app-code violations (including process initialization).
+        val start = ViolationLog.all().size
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.recreate()
@@ -27,7 +30,7 @@ class StrictModeComplianceTest {
         }
         val ours = ViolationLog.fromAetherCode()
         assertTrue("StrictMode violations in Aether code: $ours", ours.isEmpty())
-        val stalls = ViolationLog.all().filter { it.type == DebugDiagnosticsInitializer.ANR_TYPE }
+        val stalls = ViolationLog.all().drop(start).filter { it.type == DebugDiagnosticsInitializer.ANR_TYPE }
         assertTrue("main thread stalls: $stalls", stalls.isEmpty())
     }
 

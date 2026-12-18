@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -103,7 +104,7 @@ fun ConversationHeader(
             }
             ShieldButton(header.isVerified, onVerify)
             if (header.canCall && !header.isNoteToSelf) {
-                IconButton(onClick = { onCall(false) }) {
+                IconButton(onClick = { onCall(false) }, modifier = Modifier.testTag("conversation-voice-call")) {
                     Icon(Icons.Rounded.Call, contentDescription = stringResource(R.string.chat_voice_call), tint = colors.ink)
                 }
                 IconButton(onClick = { onCall(true) }) {

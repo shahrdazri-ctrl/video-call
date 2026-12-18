@@ -110,6 +110,15 @@ class Fts5TriggerSyncTest {
     }
 
     @Test
+    fun `equal Persian matches keep newest first even across the page boundary`() {
+        val hits = List(60) { insert("پیام امروز") }
+        insert("پیام امروز", viewOnce = true)
+        val query = MessageSearchQuery("پیام", order = SearchOrder.RELEVANCE, limit = 3)
+        assertEquals(hits.takeLast(3).reversed().map { it.toString() }, db.search(query).map { it.first })
+        assertTrue(db.search(query.copy(text = "فردا")).isEmpty())
+    }
+
+    @Test
     fun `repopulate rebuilds an index that was dropped while messages kept changing`() {
         val first = insert("rebuild target one")
         MessageFts5Schema.dropStatements.forEach { db.exec(it) }

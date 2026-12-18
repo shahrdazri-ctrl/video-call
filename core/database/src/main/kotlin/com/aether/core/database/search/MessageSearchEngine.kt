@@ -101,11 +101,9 @@ class MessageSearchEngine @Inject constructor(private val database: AetherDataba
         }
 
         /**
-         * Relevance is ranked over the newest [RELEVANCE_WINDOW] matches only (gap G7): the window's lower `rowid`
-         * bound comes from the FTS5 doclist streamed newest-first, so BM25 scores at most that many rows, and
-         * `snippet()`/`highlight()` run only for the final page instead of for every match of a common prefix. The page
-         * is re-read by one streaming scan bounded to the same window (probing FTS5 by `rowid` per row would re-expand
-         * the prefix query every time).
+         * Score the newest [RELEVANCE_WINDOW] hits as FTS5 streams them in descending rowid order. Keep only
+         * row ids and scores in memory. The second scan reads the span of the final page, so we expand the
+         * prefix once for that page and generate snippets only for rows that survived ranking.
          */
         const val RELEVANCE_WINDOW = 256
 
@@ -154,31 +152,24 @@ class MessageSearchEngine @Inject constructor(private val database: AetherDataba
             val table = MessageFts5Schema.TABLE
             val chat = query.chatId?.toString()
             val chatJoin = if (chat != null) " JOIN messages cm ON cm.local_id = $table.rowid AND cm.chat_id = ?" else ""
-            val args = mutableListOf<Any>()
-            // 1. Lower rowid bound of the newest RELEVANCE_WINDOW matches (streamed, no sort).
-            args.addAll(listOfNotNull<Any>(chat, match, RELEVANCE_WINDOW - 1))
-            // 2. BM25 over that window only.
-            args.addAll(listOfNotNull<Any>(chat, match, query.limit))
-            // 3. Snippets for the final page.
-            args.addAll(highlightArgs())
-            args += match
+            val args = listOfNotNull<Any>(chat, match, RELEVANCE_WINDOW, query.limit) + highlightArgs() + match
+            // Freeze the candidate set before sorting. CROSS JOIN keeps message body lookups after the page filter.
             val sql = """
-                WITH bound AS (
-                    SELECT $table.rowid AS rid FROM $table$chatJoin
-                    WHERE $table MATCH ? ORDER BY $table.rowid DESC LIMIT 1 OFFSET ?
+                WITH candidates AS MATERIALIZED (
+                    SELECT $table.rowid AS rid, bm25($table) AS score FROM $table$chatJoin
+                    WHERE $table MATCH ? ORDER BY $table.rowid DESC LIMIT ?
                 ),
-                ranked AS (
-                    SELECT $table.rowid AS rid, $table.rank AS score FROM $table$chatJoin
-                    WHERE $table MATCH ? AND $table.rowid >= COALESCE((SELECT rid FROM bound), 0)
-                    ORDER BY $table.rank LIMIT ?
+                ranked AS MATERIALIZED (
+                    SELECT rid, score FROM candidates ORDER BY score, rid DESC LIMIT ?
                 )
                 SELECT $PROJECTION,
                        snippet($table, 0, ?, ?, ?, ?) AS snippet,
                        highlight($table, 0, ?, ?) AS highlighted
                 FROM $table
                 JOIN ranked ON ranked.rid = $table.rowid
-                JOIN messages m ON m.local_id = $table.rowid
-                WHERE $table MATCH ? AND $table.rowid >= COALESCE((SELECT rid FROM bound), 0)
+                CROSS JOIN messages m ON m.local_id = $table.rowid
+                WHERE $table MATCH ?
+                  AND $table.rowid BETWEEN (SELECT min(rid) FROM ranked) AND (SELECT max(rid) FROM ranked)
                   AND m.is_revoked = 0 AND m.is_view_once = 0
                 ORDER BY ranked.score, m.local_id DESC
             """.trimIndent()

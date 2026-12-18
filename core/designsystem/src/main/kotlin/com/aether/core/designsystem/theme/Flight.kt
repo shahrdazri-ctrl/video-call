@@ -12,17 +12,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.R
 import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.icon.AetherIcons
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Fine concentric engraving shared by the welcome illustration and voice calls. */
 @Composable
@@ -36,22 +38,27 @@ fun Modifier.flightHalo(): Modifier {
             listOf(aqua.copy(alpha = 0.24f), aqua.copy(alpha = 0.06f), Color.Transparent),
             radius = radius.coerceAtLeast(1f),
         )
+        // Cache two sets of ticks per size. This avoids 72 canvas saves and rotations on every draw.
+        val minor = Path()
+        val major = Path()
+        val cx = size.width / 2
+        val cy = size.height / 2
+        repeat(72) { i ->
+            val angle = i * PI / 36
+            val x = radius * sin(angle).toFloat()
+            val y = -radius * cos(angle).toFloat()
+            val long = i % 9 == 0
+            val end = if (long) 0.805f else 0.844f
+            val ticks = if (long) major else minor
+            ticks.moveTo(cx + x * 0.86f, cy + y * 0.86f)
+            ticks.lineTo(cx + x * end, cy + y * end)
+        }
         onDrawBehind {
             drawCircle(light, radius)
             drawCircle(aqua.copy(alpha = 0.22f), radius * 0.72f, style = rim)
             drawCircle(aqua.copy(alpha = 0.16f), radius * 0.91f, style = rim)
-            repeat(72) { i ->
-                rotate(i * 5f) {
-                    val long = i % 9 == 0
-                    val from = center - Offset(0f, radius * 0.86f)
-                    drawLine(
-                        aqua.copy(alpha = if (long) 0.65f else 0.22f),
-                        from,
-                        from + Offset(0f, radius * if (long) 0.055f else 0.016f),
-                        rim.width,
-                    )
-                }
-            }
+            drawPath(minor, aqua.copy(alpha = 0.22f), style = rim)
+            drawPath(major, aqua.copy(alpha = 0.65f), style = rim)
         }
     }
 }
