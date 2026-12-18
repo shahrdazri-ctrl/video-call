@@ -59,6 +59,8 @@ android {
         // host loopback); release pipelines pass -Paether.apiUrl=... / -Paether.rpId=... (see docs/HANDOFF.md).
         buildConfigField("String", "AETHER_API_URL", "\"${providers.gradleProperty("aether.apiUrl").get()}\"")
         buildConfigField("String", "AETHER_RP_ID", "\"${providers.gradleProperty("aether.rpId").get()}\"")
+        // Verified App Links (Phase 179) live on the WebAuthn relying-party domain, which already serves assetlinks.json.
+        manifestPlaceholders["appLinkHost"] = providers.gradleProperty("aether.rpId").get()
         buildConfigField("String", "AETHER_GIF_PROXY_URL", "\"${providers.gradleProperty("aether.gifProxyUrl").getOrElse("")}\"")
         if (!abiSplits) ndk { abiFilters += shippedAbis }
     }

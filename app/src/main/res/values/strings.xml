@@ -57,4 +57,22 @@
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>
     </plurals>
+    <!-- Phase 179: launcher shortcuts, new chat, camera, notification actions -->
+    <string name="shortcut_new_chat_short">New chat</string>
+    <string name="shortcut_new_chat_long">Start a new chat</string>
+    <string name="shortcut_camera_short">Camera</string>
+    <string name="shortcut_camera_long">Take a photo or video</string>
+    <string name="shortcut_saved_short">Saved</string>
+    <string name="shortcut_saved_long">Saved Messages</string>
+    <string name="new_chat_title">New chat</string>
+    <string name="new_chat_search">Search contacts</string>
+    <string name="new_chat_add_contact">Add contact</string>
+    <string name="new_chat_empty">No contacts yet. Add someone to start chatting.</string>
+    <string name="camera_permission_title">Camera access needed</string>
+    <string name="camera_permission_body">Allow camera access to take photos and videos. Microphone access adds sound to videos.</string>
+    <string name="camera_permission_allow">Allow</string>
+    <string name="camera_permission_close">Not now</string>
+    <string name="notification_reply">Reply</string>
+    <string name="notification_reply_label">Message</string>
+    <string name="notification_mark_read">Mark as read</string>
 </resources>

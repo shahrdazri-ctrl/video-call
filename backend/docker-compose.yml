@@ -159,6 +159,9 @@ services:
       AETHER_OTP_WEBHOOK_SECRET: ${AETHER_OTP_WEBHOOK_SECRET:-}
       AETHER_WEBAUTHN_RP_ID: ${AETHER_WEBAUTHN_RP_ID:-aether.local}
       AETHER_WEBAUTHN_ORIGINS: ${AETHER_WEBAUTHN_ORIGINS:-https://aether.local}
+      # Digital Asset Links for verified App Links and passkeys (comma-separated; both or neither).
+      AETHER_ANDROID_PACKAGES: ${AETHER_ANDROID_PACKAGES:-}
+      AETHER_ANDROID_CERT_SHA256: ${AETHER_ANDROID_CERT_SHA256:-}
       AETHER_TURN_SECRET: *turn-secret
       AETHER_TURN_URIS: ${AETHER_TURN_URIS:-turn:localhost:3478?transport=udp,turn:localhost:3478?transport=tcp,turns:localhost:443?transport=tcp}
       AETHER_LIVEKIT_URL: ${AETHER_LIVEKIT_URL:-ws://localhost:7880}

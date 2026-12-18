@@ -9,9 +9,12 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.aether.app.MainActivity
 import com.aether.app.R
+import com.aether.app.platform.shortcuts.ConversationShortcuts
+import com.aether.app.platform.shortcuts.ShortcutChat
 import com.aether.core.common.id.Ulid
 import com.aether.core.common.log.SafeLogger
 import com.aether.core.common.time.Clock
@@ -33,6 +36,10 @@ import kotlinx.coroutines.flow.first
  * Posts one MessagingStyle notification per chat for newly committed incoming messages. Plaintext only ever comes
  * from the local (SQLCipher) database; the push payload itself never carries content. Honors per-chat mute with the
  * mention override, the lock-screen privacy level and the per-chat/global channels of Notification Studio.
+ *
+ * Phase 179: every notification is a conversation notification (backed by the chat's long-lived shortcut) with
+ * inline Reply (RemoteInput, smart replies allowed) and Mark-as-read actions that also appear on Wear OS watches;
+ * both run through [NotificationActions].
  */
 @Singleton
 class AndroidMessageNotifier @Inject constructor(
@@ -42,6 +49,7 @@ class AndroidMessageNotifier @Inject constructor(
     private val preferences: NotificationPreferencesRepository,
     private val accounts: AccountStore,
     private val clock: Clock,
+    private val shortcuts: ConversationShortcuts,
 ) : MessageNotifier {
     private val manager = NotificationManagerCompat.from(context)
 
@@ -81,6 +89,7 @@ class AndroidMessageNotifier @Inject constructor(
                     }
                     style.addMessage(text, item.message.timestamp.toEpochMilli(), sender)
                 }
+                shortcuts.ensure(ShortcutChat(chatId.value, chatTitle, chat.peerUserId, isGroup))
                 post(chatId, prefs.channelFor(chatId.value, isGroup), style, detail, items.size)
             }
     }
@@ -114,12 +123,56 @@ class AndroidMessageNotifier @Inject constructor(
             .setShortcutId(chatId.value)
             .setPublicVersion(publicVersion)
             .setVisibility(visibilityFor(detail))
+        val reply = replyAction(chatId)
+        val markRead = markReadAction(chatId)
+        builder.addAction(reply)
+            .addAction(markRead)
+            .extend(NotificationCompat.WearableExtender().addAction(reply).addAction(markRead))
         try {
             manager.notify(chatId.value, NOTIFICATION_ID, builder.build())
         } catch (e: SecurityException) {
             SafeLogger.w(TAG, e) { "notification permission revoked while posting" }
         }
     }
+
+    /** Inline reply; the PendingIntent is mutable (RemoteInput fills it in) but explicit to our own receiver. */
+    private fun replyAction(chatId: Ulid): NotificationCompat.Action {
+        val input = RemoteInput.Builder(NotificationActions.KEY_REPLY_TEXT)
+            .setLabel(context.getString(R.string.notification_reply_label))
+            .build()
+        val intent = PendingIntent.getBroadcast(
+            context,
+            requestCode(chatId, REQUEST_REPLY),
+            actionIntent(NotificationActions.ACTION_REPLY, chatId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+        )
+        return NotificationCompat.Action.Builder(R.drawable.ic_notification_reply, context.getString(R.string.notification_reply), intent)
+            .addRemoteInput(input)
+            .setAllowGeneratedReplies(true)
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+            .setShowsUserInterface(false)
+            .build()
+    }
+
+    private fun markReadAction(chatId: Ulid): NotificationCompat.Action {
+        val intent = PendingIntent.getBroadcast(
+            context,
+            requestCode(chatId, REQUEST_MARK_READ),
+            actionIntent(NotificationActions.ACTION_MARK_READ, chatId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val label = context.getString(R.string.notification_mark_read)
+        return NotificationCompat.Action.Builder(R.drawable.ic_notification_read, label, intent)
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+            .setShowsUserInterface(false)
+            .build()
+    }
+
+    private fun actionIntent(action: String, chatId: Ulid): Intent = Intent(context, NotificationActionReceiver::class.java)
+        .setAction(action)
+        .putExtra(NotificationActions.EXTRA_CHAT_ID, chatId.value)
+
+    private fun requestCode(chatId: Ulid, kind: Int): Int = chatId.hashCode() * REQUEST_KINDS + kind
 
     private fun visibilityFor(detail: NotificationPolicy.Detail): Int = if (detail == NotificationPolicy.Detail.NOTHING) {
         NotificationCompat.VISIBILITY_SECRET
@@ -151,8 +204,13 @@ class AndroidMessageNotifier @Inject constructor(
         },
     )
 
-    private companion object {
-        const val TAG = "MessageNotifier"
+    companion object {
+        private const val TAG = "MessageNotifier"
+
+        /** Message notifications are tagged with the chat id and share this id. */
         const val NOTIFICATION_ID = 1
+        private const val REQUEST_KINDS = 3
+        private const val REQUEST_REPLY = 1
+        private const val REQUEST_MARK_READ = 2
     }
 }

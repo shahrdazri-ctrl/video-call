@@ -144,6 +144,10 @@ abstract class ChatDao {
     )
     abstract fun observeTotalUnread(now: Instant): Flow<Int>
 
+    /** Chats with unread incoming messages; message notifications of every other chat are stale (Phase 179). */
+    @Query("SELECT id FROM chats WHERE unread_count > 0")
+    abstract fun observeUnreadIds(): Flow<List<Ulid>>
+
     @Query("SELECT COUNT(*) FROM chats WHERE is_archived = 1 AND is_locked = 0")
     abstract fun observeArchivedCount(): Flow<Int>
 

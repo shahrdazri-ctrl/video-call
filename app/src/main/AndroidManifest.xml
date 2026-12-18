@@ -41,15 +41,45 @@
                 <data android:mimeType="audio/*" />
                 <data android:mimeType="application/*" />
             </intent-filter>
+            <!-- Phase 179: aether:// links (notifications, reminders, QR codes, shortcuts, other apps). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="aether" />
+                <data android:host="chat" />
+                <data android:host="contact" />
+                <data android:host="user" />
+                <data android:host="join" />
+                <data android:host="new-chat" />
+                <data android:host="camera" />
+                <data android:host="saved" />
+            </intent-filter>
+            <!-- Phase 179: verified App Links for profiles and group invites (assetlinks.json served by the gateway). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="${appLinkHost}" />
+                <data android:pathPrefix="/u/" />
+                <data android:pathPrefix="/join/" />
+            </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- Phase 178: Glance home-screen widgets. -->
+        <!-- Phase 179: Reply / Mark as read from the notification shade, lock screen and Wear OS. -->
+        <receiver
+            android:name=".notifications.NotificationActionReceiver"
+            android:exported="false" />
+
+        <!-- Phase 178: Glance home-screen widgets. Only AppWidgetService (BIND_APPWIDGET) may broadcast updates. -->
         <receiver
             android:name=".platform.widget.ChatsWidgetReceiver"
             android:exported="true"
+            android:permission="android.permission.BIND_APPWIDGET"
             android:label="@string/widget_chats_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -61,6 +91,7 @@
         <receiver
             android:name=".platform.widget.QuickVoiceNoteWidgetReceiver"
             android:exported="true"
+            android:permission="android.permission.BIND_APPWIDGET"
             android:label="@string/widget_voice_note_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

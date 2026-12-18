@@ -23,8 +23,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.aether.app.navigation.AetherNavHost
 import com.aether.app.navigation.DeepLinkRequest
+import com.aether.app.platform.SavedMessages
 import com.aether.app.platform.share.PendingShareStore
 import com.aether.app.platform.share.SharedContent
 import com.aether.core.common.id.Ulid
@@ -37,6 +39,7 @@ import com.aether.core.webrtc.notification.LockScreenCallWindow
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -45,6 +48,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var pendingShare: PendingShareStore
+
+    @Inject
+    lateinit var savedMessages: SavedMessages
 
     private val startup: StartupViewModel by viewModels()
     private val deepLink = MutableStateFlow<DeepLinkRequest?>(null)
@@ -79,6 +85,12 @@ class MainActivity : ComponentActivity() {
             val content = intent?.let { SharedContent.fromIntent(it, contentResolver::getType) } ?: return
             pendingShare.put(content)
         }
+        if (isSavedMessagesLink(intent)) {
+            lifecycleScope.launch {
+                savedMessages.chatId()?.let { deepLink.value = DeepLinkRequest(AetherDestination.Chat(it.toString()), System.nanoTime()) }
+            }
+            return
+        }
         val destination = destinationOf(intent) ?: return
         if (destination is AetherDestination.ActiveCall) LockScreenCallWindow.apply(this)
         deepLink.value = DeepLinkRequest(destination, System.nanoTime())
@@ -109,6 +121,10 @@ class MainActivity : ComponentActivity() {
                 ?.let { (it as? AetherLinks.Target.Destination)?.destination }
             else -> null
         }
+
+        /** `aether://saved` needs the database (Note to Self is created on first use), so it is resolved separately. */
+        fun isSavedMessagesLink(intent: Intent?): Boolean = intent?.action == Intent.ACTION_VIEW &&
+            intent.dataString?.let { AetherLinks.parse(it, BuildConfig.AETHER_RP_ID) } == AetherLinks.Target.SavedMessages
 
         private fun Intent.directShareChatId(): String? = getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)?.ulidOrNull()
 

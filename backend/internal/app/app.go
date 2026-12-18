@@ -161,6 +161,15 @@ func New(cfg *config.Config, st Stores, checks []server.Check, sender auth.OTPSe
 	health := server.HealthHandler(checks)
 	mux.Handle("GET /healthz", health)
 	mux.Handle("GET /readyz", health)
+	apps := make([]server.AndroidApp, 0, len(cfg.AndroidPackages))
+	for _, pkg := range cfg.AndroidPackages {
+		apps = append(apps, server.AndroidApp{Package: pkg, CertSHA256: cfg.AndroidCertSHA256})
+	}
+	assetLinks, err := server.AssetLinksHandler(apps)
+	if err != nil {
+		return nil, err
+	}
+	mux.Handle("GET /.well-known/assetlinks.json", assetLinks)
 	a.Auth.Routes(mux)
 
 	bus := st.Bus

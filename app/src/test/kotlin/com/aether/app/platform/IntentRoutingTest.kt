@@ -10,7 +10,9 @@ import com.aether.app.platform.share.SharedContent
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherLinks
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -48,6 +50,16 @@ class IntentRoutingTest {
         assertEquals(AetherDestination.ContactInfo(chat), MainActivity.destinationOf(profile))
         assertNull(MainActivity.destinationOf(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.org/u/$chat"))))
         assertNull(MainActivity.destinationOf(Intent(Intent.ACTION_VIEW, Uri.parse("aether://saved"))))
+    }
+
+    @Test
+    fun launcherShortcutLinksMapOntoTheirScreens() {
+        assertEquals(AetherDestination.NewChat, MainActivity.destinationOf(Intent(Intent.ACTION_VIEW, Uri.parse("aether://new-chat"))))
+        assertEquals(AetherDestination.Camera(), MainActivity.destinationOf(Intent(Intent.ACTION_VIEW, Uri.parse("aether://camera"))))
+        assertTrue(MainActivity.isSavedMessagesLink(Intent(Intent.ACTION_VIEW, Uri.parse("aether://saved"))))
+        assertFalse(MainActivity.isSavedMessagesLink(Intent(Intent.ACTION_VIEW, Uri.parse("aether://camera"))))
+        val invite = Intent(Intent.ACTION_VIEW, Uri.parse(AetherLinks.invite(BuildConfig.AETHER_RP_ID, "Invite_42")))
+        assertEquals(AetherDestination.JoinGroup("Invite_42"), MainActivity.destinationOf(invite))
     }
 
     @Test
