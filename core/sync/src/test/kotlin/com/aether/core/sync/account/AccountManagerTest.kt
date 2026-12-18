@@ -91,7 +91,7 @@ class AccountManagerTest {
     private val config = NetworkConfig(apiBaseUrl = "https://api.aether.test")
     private val api = HttpAccountApi({ http }, config, AuthenticatedHttp({ http }, config) { "tok" })
     private val manager = AccountManager(
-        store, api, identityStore, preKeyStore, preKeyApi, db.userDao(), clock, SingleAetherDispatchers(Dispatchers.Unconfined), random,
+        store, api, identityStore, preKeyStore, preKeyApi, db.userDao(), clock, SingleAetherDispatchers(Dispatchers.Unconfined), random, {},
     )
 
     @After
@@ -294,7 +294,7 @@ class AccountManagerTest {
         val lockedApi = HttpAccountApi({ failingHttp }, config, AuthenticatedHttp({ failingHttp }, config) { "tok" })
         val locked = AccountManager(
             store, lockedApi, identityStore, preKeyStore, preKeyApi, db.userDao(), clock,
-            SingleAetherDispatchers(Dispatchers.Unconfined), random,
+            SingleAetherDispatchers(Dispatchers.Unconfined), random, {},
         )
         val error = assertThrows(ApiException::class.java) {
             runBlocking { locked.verifyOtp(PhoneVerification("s1", 60, "+1555"), "1", registrationLock = ByteArray(32)) }
