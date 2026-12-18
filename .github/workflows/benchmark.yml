@@ -72,7 +72,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      BENCHMARK_CLASSES: com.aether.benchmark.StartupBenchmark,com.aether.benchmark.ScrollBenchmark
+      BENCHMARK_CLASSES: com.aether.benchmark.StartupBenchmark,com.aether.benchmark.ScrollBenchmark,com.aether.benchmark.IdleMemoryBenchmark
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -92,6 +92,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Build the benchmark APKs
         run: ./gradlew :app:assembleBenchmarkRelease :benchmark:assembleBenchmarkRelease
+      # IdleMemoryBenchmark asserts the 120 MB idle-PSS budget itself, so an over-budget build fails this step.
       - name: Run macrobenchmarks on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
