@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -19,6 +20,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,10 +54,13 @@ class MainActivity : ComponentActivity() {
             AetherTheme(repository = themePreferences) {
                 val route by startup.route.collectAsStateWithLifecycle()
                 val link by deepLink.collectAsStateWithLifecycle()
-                when (val current = route) {
-                    StartRoute.Pending -> Unit
-                    StartRoute.SecureStorageUnavailable -> SecureStorageUnavailable(onRetry = startup::retry)
-                    is StartRoute.Graph -> AetherNavHost(start = current.start, deepLink = link)
+                // Test tags double as UiAutomator resource ids, so the macrobenchmarks (phases 181-183) can find lists.
+                Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+                    when (val current = route) {
+                        StartRoute.Pending -> Unit
+                        StartRoute.SecureStorageUnavailable -> SecureStorageUnavailable(onRetry = startup::retry)
+                        is StartRoute.Graph -> AetherNavHost(start = current.start, deepLink = link)
+                    }
                 }
             }
         }

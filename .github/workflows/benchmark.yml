@@ -1,0 +1,67 @@
+name: Aether performance
+
+# Phases 181-183. Profile generation and macrobenchmarks need a device, so they run here on an API 34 emulator
+# (KVM-accelerated x86_64, same runner setup as the instrumentation job in android.yml).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * 1"
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+
+jobs:
+  baseline-profile:
+    name: Baseline + startup profile (API 34)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the profiling APKs
+        run: ./gradlew :app:assembleNonMinifiedRelease :benchmark:assembleNonMinifiedRelease
+      - name: Generate profiles on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: ./gradlew :app:generateBaselineProfile
+      - name: Show the generated profiles
+        run: |
+          ls -l app/src/main/generated/baselineProfiles/
+          wc -l app/src/main/generated/baselineProfiles/*.txt
+      - name: Upload profiles
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-profiles
+          path: app/src/main/generated/baselineProfiles/*.txt
+          if-no-files-found: error
+      - name: Upload instrumentation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-profile-reports
+          path: |
+            benchmark/build/reports/androidTests/**
+            benchmark/build/outputs/connected_android_test_additional_output/**
+          if-no-files-found: ignore
