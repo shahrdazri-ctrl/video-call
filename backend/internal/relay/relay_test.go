@@ -582,6 +582,47 @@ func TestSenderKeyFanOutCopiesOneCiphertextToEveryMemberDevice(t *testing.T) {
 	c1.quiet(10 * time.Millisecond)
 }
 
+// Phase 161: a story is one Sender-Key fan-out whose expires_at bounds its mailbox lifetime on the server.
+func TestStoryFanOutExpiresFromTheMailbox(t *testing.T) {
+	e := newEnv(t, nil)
+	alice, bob, carol := e.user(1), e.user(1), e.user(1)
+	audience := ulid.New()
+	a1, b1 := e.connect(alice, 1), e.connect(bob, 1)
+	now := time.Now()
+	m := &wire.EncryptedMessage{
+		Id: ulid.New().Bytes(), Recipient: audience.Bytes(), Type: wire.EncryptedMessage_SENDER_KEY,
+		Ciphertext: randBytes(200), GroupId: audience.Bytes(), FanoutRecipients: append(append([]byte{}, bob.Bytes()...), carol.Bytes()...),
+		ExpiresAt: uint64(now.Add(24 * time.Hour).UnixMilli()),
+	}
+	if r := sendMsg(a1, m); r.DeliveredDevices != 2 || r.QueuedDevices != 2 {
+		t.Fatalf("receipt %+v", r)
+	}
+	if d := b1.next().GetDeliver(); d == nil || d.ExpiresAt != m.ExpiresAt {
+		t.Fatalf("live copy lost its expiry: %v", d)
+	}
+	ctx := context.Background()
+	if live, _ := e.mem.Pending(ctx, carol, 1, 0, now.Add(23*time.Hour), 10); len(live) != 1 {
+		t.Fatalf("offline viewer's story missing before expiry: %d", len(live))
+	}
+	if gone, _ := e.mem.Pending(ctx, carol, 1, 0, now.Add(25*time.Hour), 10); len(gone) != 0 {
+		t.Fatal("expired story still in the mailbox")
+	}
+	// A story whose lifetime already ended is refused; a far-future expiry is capped at the mailbox retention.
+	expired := proto.Clone(m).(*wire.EncryptedMessage)
+	expired.Id, expired.ExpiresAt = ulid.New().Bytes(), uint64(now.Add(-time.Minute).UnixMilli())
+	a1.send(&wire.ClientFrame{Body: &wire.ClientFrame_Send{Send: expired}})
+	if f := a1.next(); f.GetError().GetCode() != wire.ServerError_BAD_FRAME {
+		t.Fatalf("expired story accepted: %v", f)
+	}
+	far := proto.Clone(m).(*wire.EncryptedMessage)
+	far.Id, far.FanoutRecipients, far.ExpiresAt = ulid.New().Bytes(), carol.Bytes(), uint64(now.Add(90*24*time.Hour).UnixMilli())
+	sendMsg(a1, far)
+	b1.quiet(20 * time.Millisecond)
+	if kept, _ := e.mem.Pending(ctx, carol, 1, 0, now.Add(31*24*time.Hour), 10); len(kept) != 0 {
+		t.Fatal("client expiry outlived the mailbox retention")
+	}
+}
+
 func TestSenderKeyFanOutValidation(t *testing.T) {
 	e := newEnv(t, nil)
 	alice, bob := e.user(1), e.user(1)

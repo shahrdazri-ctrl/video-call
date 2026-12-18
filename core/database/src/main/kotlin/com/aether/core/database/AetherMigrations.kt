@@ -29,5 +29,20 @@ object AetherMigrations {
         }
     }
 
-    val ALL: List<Migration> = listOf(MIGRATION_1_2)
+    /**
+     * 2 → 3: story media pointers (Phases 161–162). Received stories keep the plaintext size and digest needed to
+     * decrypt and verify their media, plus the micro-preview object fetched first on 2G/3G.
+     */
+    val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `stories` ADD COLUMN `size_bytes` INTEGER")
+            db.execSQL("ALTER TABLE `stories` ADD COLUMN `sha256` BLOB")
+            db.execSQL("ALTER TABLE `stories` ADD COLUMN `preview_remote_id` TEXT")
+            db.execSQL("ALTER TABLE `stories` ADD COLUMN `preview_media_key` BLOB")
+            db.execSQL("ALTER TABLE `stories` ADD COLUMN `preview_size_bytes` INTEGER")
+            db.execSQL("ALTER TABLE `stories` ADD COLUMN `preview_local_path` TEXT")
+        }
+    }
+
+    val ALL: List<Migration> = listOf(MIGRATION_1_2, MIGRATION_2_3)
 }

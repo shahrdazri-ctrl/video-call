@@ -27,6 +27,7 @@ import com.aether.core.database.model.MessageType
 import com.aether.core.database.model.NetworkClass
 import com.aether.core.database.model.StoryAudience
 import com.aether.core.database.model.StoryMediaType
+import com.aether.core.database.model.TransferState
 import com.aether.core.database.relation.CallQuality
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -285,6 +286,44 @@ class SocialDaoTest {
         data.clock.advanceBy(86_400_000)
         assertEquals(3, stories.purgeExpired(data.now()).size)
         assertTrue(stories.observeAuthors(data.now()).first().isEmpty())
+    }
+
+    @Test
+    fun storyPublishingQueueSweepScheduleAndPreviewPaths() = runTest {
+        val stories = db.storyDao()
+        val base = StoryEntity(
+            id = data.ulid(),
+            authorUserId = "me",
+            isOutgoing = true,
+            mediaType = StoryMediaType.IMAGE,
+            audience = StoryAudience.ALL_CONTACTS,
+            createdAt = data.now(),
+            expiresAt = data.now().plusSeconds(86_400),
+            localPath = "/s/main",
+            transferState = TransferState.PENDING_UPLOAD,
+        )
+        stories.upsert(base)
+        val received = base.copy(
+            id = data.ulid(),
+            authorUserId = "amy",
+            isOutgoing = false,
+            transferState = TransferState.REMOTE,
+            expiresAt = data.now().plusSeconds(3_600),
+            localPath = null,
+        )
+        stories.upsert(received)
+        stories.setPreviewPath(received.id, "/s/preview")
+
+        assertEquals(listOf(base.id), stories.unpublished(data.now()).map { it.id })
+        stories.setTransferState(base.id, TransferState.UPLOADED)
+        assertTrue(stories.unpublished(data.now()).isEmpty())
+        assertEquals(data.now().plusSeconds(3_600), stories.nextExpiry())
+        assertEquals(listOf(received.id), stories.activeByAuthor("amy", data.now()).map { it.id })
+
+        data.clock.advanceBy(3_600_000)
+        assertEquals(listOf("/s/preview"), stories.purgeExpired(data.now()))
+        assertEquals(1, stories.delete(base.id))
+        assertNull(stories.nextExpiry())
     }
 
     @Test

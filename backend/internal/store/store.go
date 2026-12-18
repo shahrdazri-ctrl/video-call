@@ -244,13 +244,15 @@ type Envelope struct {
 	Payload   []byte // serialized EncryptedMessage (ciphertext inside)
 	ServerTS  time.Time
 	DeliverAt time.Time // zero = immediately
+	// ExpiresAt drops the envelope undelivered once passed (Phase 161 stories); zero = the 30-day mailbox default.
+	ExpiresAt time.Time
 }
 
 // MailboxStore persists envelopes for offline devices until acknowledged.
 type MailboxStore interface {
 	// Enqueue stores envelopes; duplicates (same device + message id) are ignored.
 	Enqueue(ctx context.Context, envs []Envelope) error
-	// Pending returns up to limit deliverable envelopes with Seq > afterSeq, in arrival order, for one device.
+	// Pending returns up to limit deliverable, unexpired envelopes with Seq > afterSeq, in arrival order, for one device.
 	Pending(ctx context.Context, userID ulid.ID, deviceID uint8, afterSeq int64, now time.Time, limit int) ([]Envelope, error)
 	// Ack deletes acknowledged envelopes and returns how many existed.
 	Ack(ctx context.Context, userID ulid.ID, deviceID uint8, messageIDs []ulid.ID) (int, error)

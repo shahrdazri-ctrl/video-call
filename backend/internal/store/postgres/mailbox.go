@@ -28,10 +28,17 @@ func (s *Store) Enqueue(ctx context.Context, envs []store.Envelope) error {
 			ts = time.Now()
 		}
 		// Devices removed meanwhile are skipped instead of failing the whole fan-out.
-		batch.Queue(`INSERT INTO mailbox_queues (user_id, device_id, message_id, envelope, server_ts, deliver_at)
-			SELECT $1, $2, $3, $4, $5, $6 WHERE EXISTS (SELECT 1 FROM devices WHERE user_id = $1 AND device_id = $2)
+		var expiresAt *time.Time
+		if !e.ExpiresAt.IsZero() {
+			x := e.ExpiresAt
+			expiresAt = &x
+		}
+		// A NULL expiry keeps the column default (30 days); stories pass their own 24-hour deadline.
+		batch.Queue(`INSERT INTO mailbox_queues (user_id, device_id, message_id, envelope, server_ts, deliver_at, expires_at)
+			SELECT $1, $2, $3, $4, $5, $6, COALESCE($7, now() + interval '30 days')
+			WHERE EXISTS (SELECT 1 FROM devices WHERE user_id = $1 AND device_id = $2)
 			ON CONFLICT (user_id, device_id, message_id) DO NOTHING`,
-			e.UserID[:], int16(e.DeviceID), e.MessageID[:], e.Payload, ts, deliverAt)
+			e.UserID[:], int16(e.DeviceID), e.MessageID[:], e.Payload, ts, deliverAt, expiresAt)
 	}
 	return s.pool.SendBatch(ctx, batch).Close()
 }

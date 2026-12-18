@@ -153,6 +153,9 @@ message EncryptedMessage {
   // copies this one ciphertext to every device of every listed user (except the sending device) and strips the list
   // from the delivered copies; `recipient` then names the distribution (group id). Empty = ordinary addressed send.
   bytes fanout_recipients = 13;
+  // Unix ms after which the relay drops the envelope instead of delivering it (Phase 161: a story's 24-hour lifetime
+  // ends on the server too, so an offline device never downloads an expired story). 0 = the mailbox default.
+  uint64 expires_at = 14;
 }
 
 // Plaintext inner payload. Never leaves the device unencrypted: serialized → Zstd dictionary → AEAD.
@@ -204,6 +207,10 @@ message Content {
   CalendarInvite calendar = 32;
   // Broadcast channel control: subscriptions, view watermarks and aggregated post counters (Phase 114).
   ChannelEvent channel = 33;
+  // Ephemeral story post or deletion (Phase 161), Sender-Key encrypted once for the story audience. Never a bubble.
+  StoryFrame story = 34;
+  // A viewer's view receipt (and optional reaction) for one of the author's stories, sent pairwise to the author.
+  StoryView story_view = 35;
 }
 
 message Reply {
@@ -704,6 +711,9 @@ message StoryFrame {
   uint32 media_bytes = 8;
   // Set when this frame announces deletion of a story.
   bool deleted = 9;
+  // Plaintext story when the frame itself travels inside an end-to-end encrypted `Content.story` (Sender-Key fan-out,
+  // Phase 161); `ciphertext` is then empty.
+  StoryContent content = 10;
 }
 
 // Plaintext of StoryFrame.ciphertext.
@@ -714,6 +724,16 @@ message StoryContent {
   fixed32 background_argb = 3;
   repeated Mention mentions = 4;
   LinkPreview link = 5;
+  // Text-card styling (font, gradient or mesh background) as produced by the story studio (Phase 163).
+  string style_spec = 6;
+}
+
+// A view receipt for a story (Phase 161/162): sent only when the viewer's read-receipt privacy rule allows it.
+message StoryView {
+  bytes story_id = 1;
+  // Optional quick reaction; empty = plain view.
+  string reaction_emoji = 2;
+  uint64 viewed_at = 3;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

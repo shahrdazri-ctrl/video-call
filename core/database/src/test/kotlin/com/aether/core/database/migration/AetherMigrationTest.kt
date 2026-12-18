@@ -64,6 +64,27 @@ class AetherMigrationTest {
         assertTrue("migrations must end at the current version", versions.isEmpty() || versions.max() == AetherDatabase.VERSION)
     }
 
+    /** 2 → 3 (Phases 161–162): existing stories survive and gain empty media-pointer columns. */
+    @Test
+    fun storiesSurviveMigrationToVersion3() {
+        val name = "migration-2-3-stories.db"
+        helper.createDatabase(name, 2).use { db ->
+            db.execSQL(
+                "INSERT INTO stories (id, author_user_id, is_outgoing, media_type, body, transfer_state, audience, created_at, " +
+                    "expires_at, view_count) VALUES ('01J0000000000000000000STRY', '01J00000000000000000000USR', 0, 3, 'hello', 4, 1, " +
+                    "1000, 86401000, 2)",
+            )
+        }
+        helper.runMigrationsAndValidate(name, 3, true, AetherMigrations.MIGRATION_2_3).use { db ->
+            db.query("SELECT body, view_count, size_bytes, sha256, preview_remote_id, preview_local_path FROM stories").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("hello", c.getString(0))
+                assertEquals(2, c.getInt(1))
+                (2..5).forEach { assertTrue("column $it starts empty", c.isNull(it)) }
+            }
+        }
+    }
+
     private companion object {
         const val DB_NAME = "migration-baseline.db"
     }

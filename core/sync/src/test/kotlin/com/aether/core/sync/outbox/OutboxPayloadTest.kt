@@ -26,6 +26,27 @@ class OutboxPayloadTest {
     }
 
     @Test
+    fun `story envelope keeps its distribution and expiry, and version 2 rows still decode`() {
+        val distribution = ulids.next()
+        val story = OutboxPayload.Envelope(
+            ulids.next(),
+            listOf("a"),
+            byteArrayOf(7),
+            senderKeyDistribution = distribution,
+            expiresAtMillis = 86_400_000L,
+        )
+        val bytes = OutboxPayload.encode(story)
+        val decoded = OutboxPayload.decode(bytes) as OutboxPayload.Envelope
+        assertEquals(distribution, decoded.senderKeyDistribution)
+        assertEquals(86_400_000L, decoded.expiresAtMillis)
+        // A row queued by the previous release: version byte 2, no trailing expiry.
+        val legacy = bytes.copyOf(bytes.size - Long.SIZE_BYTES).also { it[0] = 2 }
+        val old = OutboxPayload.decode(legacy) as OutboxPayload.Envelope
+        assertEquals(distribution, old.senderKeyDistribution)
+        assertEquals(0L, old.expiresAtMillis)
+    }
+
+    @Test
     fun `receipt round-trips and corrupt payloads are rejected`() {
         val ids = List(5) { ulids.next() }
         val receipt = OutboxPayload.Receipt(3, ulids.next(), ulids.next(), ids)

@@ -569,6 +569,10 @@ func (s *Store) Pending(_ context.Context, id ulid.ID, dev uint8, afterSeq int64
 	defer s.mu.Unlock()
 	var out []store.Envelope
 	for k, e := range s.mailbox {
+		if !e.ExpiresAt.IsZero() && !e.ExpiresAt.After(now) {
+			delete(s.mailbox, k) // expired story: gone for good, like the Postgres purge
+			continue
+		}
 		if k.user == id && k.dev == dev && e.Seq > afterSeq && (e.DeliverAt.IsZero() || !e.DeliverAt.After(now)) {
 			out = append(out, e)
 		}

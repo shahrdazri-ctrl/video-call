@@ -22,6 +22,7 @@ import com.aether.core.sync.metering.BandwidthRecorder
 import com.aether.core.sync.outbox.OutboxProcessor
 import com.aether.core.sync.push.NotificationDispatcher
 import com.aether.core.sync.push.PushManager
+import com.aether.core.sync.stories.StoryRuntime
 import com.aether.core.sync.work.SyncWorkScheduler
 import com.aether.core.webrtc.session.CallManager
 import com.aether.feature.settings.notifications.NotificationChannelManager
@@ -61,6 +62,7 @@ class AppRuntime @Inject constructor(
     private val push: Lazy<PushManager>,
     private val notifications: Lazy<NotificationDispatcher>,
     private val calls: Lazy<CallManager>,
+    private val stories: Lazy<StoryRuntime>,
     private val workScheduler: Lazy<SyncWorkScheduler>,
     private val channels: NotificationChannelManager,
     private val notificationPreferences: NotificationPreferencesRepository,
@@ -81,7 +83,7 @@ class AppRuntime @Inject constructor(
     }
 
     private suspend fun runRegisteredSession() = coroutineScope {
-        SafeLogger.i(TAG) { "account registered: starting relay, sync and call signaling" }
+        SafeLogger.i(TAG) { "account registered: starting relay, sync, call signaling and stories" }
         relay.get().start(this)
         scheduler.get().start(this)
         sync.get().start(this)
@@ -90,6 +92,7 @@ class AppRuntime @Inject constructor(
         push.get().start(this)
         notifications.get().start(this)
         calls.get().start()
+        stories.get().start(this)
         launch(dispatchers.io) { schedulePeriodicWork() }
         launch(dispatchers.default) { publishPendingPreKeys() }
     }
