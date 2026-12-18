@@ -54,6 +54,7 @@ type Store struct {
 	discovery     map[ulid.ID]store.DiscoveryEntry
 	provisioning  map[string]provisioning
 	history       map[string]provisioning
+	deletions     map[ulid.ID]store.AccountDeletion
 }
 
 type provisioning struct {
@@ -88,6 +89,7 @@ func New() *Store {
 		discovery:     map[ulid.ID]store.DiscoveryEntry{},
 		provisioning:  map[string]provisioning{},
 		history:       map[string]provisioning{},
+		deletions:     map[ulid.ID]store.AccountDeletion{},
 	}
 }
 
@@ -801,4 +803,75 @@ func (s *Store) DeleteHistory(_ context.Context, user ulid.ID, transfer []byte) 
 		}
 	}
 	return nil
+}
+
+// --- Account deletion ---
+
+func (s *Store) DeleteAccount(_ context.Context, d store.AccountDeletion) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := d.UserID
+	if _, ok := s.users[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(s.users, id)
+	delete(s.identity, id)
+	delete(s.agreement, id)
+	for k, p := range s.passkeys {
+		if p.UserID == id {
+			delete(s.passkeys, k)
+		}
+	}
+	for k := range s.devices {
+		if k.user == id {
+			s.removeDeviceLocked(k)
+		}
+	}
+	for k, c := range s.challenges {
+		if c.UserID == id {
+			delete(s.challenges, k)
+		}
+	}
+	for mid, m := range s.media {
+		if m.OwnerID == id {
+			delete(s.media, mid)
+			delete(s.chunks, mid)
+		}
+	}
+	if name, ok := s.usernames[id]; ok {
+		delete(s.usernameOwner, name)
+		delete(s.usernames, id)
+	}
+	delete(s.discovery, id)
+	prefix := id.String() + "/"
+	for k := range s.history {
+		if strings.HasPrefix(k, prefix) {
+			delete(s.history, k)
+		}
+	}
+	s.deletions[id] = d
+	return nil
+}
+
+func (s *Store) AccountDeletion(_ context.Context, id ulid.ID) (store.AccountDeletion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.deletions[id]
+	if !ok {
+		return store.AccountDeletion{}, store.ErrNotFound
+	}
+	return d, nil
+}
+
+func (s *Store) MediaOwnedBy(_ context.Context, owner ulid.ID) ([]ulid.ID, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []ulid.ID
+	for id, m := range s.media {
+		if m.OwnerID == owner {
+			out = append(out, id)
+		}
+	}
+	slices.SortFunc(out, func(a, b ulid.ID) int { return bytes.Compare(a[:], b[:]) })
+	return out, nil
 }

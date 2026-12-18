@@ -128,13 +128,16 @@ type DiscoveryIndex interface {
 type Service struct {
 	cfg     Config
 	otpRate *limiter
+	// deleteLockRate allows one registration-lock attempt per account per interval on deletion requests.
+	deleteLockRate *limiter
+	deletion       deletionHooks
 }
 
 func NewService(cfg Config) *Service {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Service{cfg: cfg, otpRate: newLimiter(30 * time.Second)}
+	return &Service{cfg: cfg, otpRate: newLimiter(30 * time.Second), deleteLockRate: newLimiter(30 * time.Second)}
 }
 
 func nonce() ([]byte, error) {
@@ -145,6 +148,29 @@ func nonce() ([]byte, error) {
 
 // StartPhone begins phone verification and delivers a code (or arms the development verifier).
 func (s *Service) StartPhone(ctx context.Context, rawPhone string) (ulid.ID, time.Duration, error) {
+	return s.startVerification(ctx, rawPhone, purposeRegister)
+}
+
+// verificationPurpose separates registration codes from account-deletion codes: the code hash is bound to the
+// purpose, so a session started for one can never complete the other.
+type verificationPurpose bool
+
+const (
+	purposeRegister verificationPurpose = false
+	purposeDelete   verificationPurpose = true
+)
+
+// deleteCodeDomain prefixes the session id in the code hash of account-deletion sessions.
+var deleteCodeDomain = []byte("AETHER-DELETE-OTP-V1")
+
+func (p verificationPurpose) codeContext(id ulid.ID) []byte {
+	if p == purposeDelete {
+		return append(append([]byte(nil), deleteCodeDomain...), id[:]...)
+	}
+	return id[:]
+}
+
+func (s *Service) startVerification(ctx context.Context, rawPhone string, purpose verificationPurpose) (ulid.ID, time.Duration, error) {
 	phone, err := NormalizePhone(rawPhone)
 	if err != nil {
 		return ulid.ID{}, 0, err
@@ -164,8 +190,8 @@ func (s *Service) StartPhone(ctx context.Context, rawPhone string) (ulid.ID, tim
 			return ulid.ID{}, 0, err
 		}
 	}
-	session := store.VerificationSession{ID: id, PhoneHash: hash, CodeHash: codeHash(id[:], code), ExpiresAt: now.Add(otpTTL)}
-	if s.cfg.Discovery != nil {
+	session := store.VerificationSession{ID: id, PhoneHash: hash, CodeHash: codeHash(purpose.codeContext(id), code), ExpiresAt: now.Add(otpTTL)}
+	if s.cfg.Discovery != nil && purpose == purposeRegister {
 		if session.DiscoveryBucket, session.DiscoveryTag, err = s.cfg.Discovery.Entry(phone); err != nil {
 			return ulid.ID{}, 0, err
 		}
@@ -182,6 +208,32 @@ func (s *Service) StartPhone(ctx context.Context, rawPhone string) (ulid.ID, tim
 	return id, otpTTL, nil
 }
 
+// checkCode consumes one attempt of a verification session and, when the code matches, the session itself.
+func (s *Service) checkCode(ctx context.Context, sessionID ulid.ID, code string, purpose verificationPurpose) (store.VerificationSession, error) {
+	v, err := s.cfg.Accounts.GetVerification(ctx, sessionID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !s.cfg.Now().Before(v.ExpiresAt)) {
+		return store.VerificationSession{}, ErrBadCode
+	}
+	if err != nil {
+		return store.VerificationSession{}, err
+	}
+	attempts, err := s.cfg.Accounts.BumpVerificationAttempts(ctx, sessionID)
+	if err != nil {
+		return store.VerificationSession{}, err
+	}
+	if attempts > otpMaxAttempts {
+		_ = s.cfg.Accounts.DeleteVerification(ctx, sessionID)
+		return store.VerificationSession{}, ErrTooManyAttempts
+	}
+	if !codesEqual(codeHash(purpose.codeContext(sessionID), code), v.CodeHash) {
+		return store.VerificationSession{}, ErrBadCode
+	}
+	if err := s.cfg.Accounts.DeleteVerification(ctx, sessionID); err != nil {
+		return store.VerificationSession{}, err
+	}
+	return v, nil
+}
+
 // VerifyPhone checks the code and registers (or re-registers) the account's primary device.
 // A re-registration of an account with a registration lock must present the matching lockToken; the code is
 // consumed first so a wrong PIN cannot be retried without a fresh OTP.
@@ -189,25 +241,8 @@ func (s *Service) VerifyPhone(ctx context.Context, sessionID ulid.ID, code strin
 	if err := reg.validate(true); err != nil {
 		return store.User{}, err
 	}
-	v, err := s.cfg.Accounts.GetVerification(ctx, sessionID)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && !s.cfg.Now().Before(v.ExpiresAt)) {
-		return store.User{}, ErrBadCode
-	}
+	v, err := s.checkCode(ctx, sessionID, code, purposeRegister)
 	if err != nil {
-		return store.User{}, err
-	}
-	attempts, err := s.cfg.Accounts.BumpVerificationAttempts(ctx, sessionID)
-	if err != nil {
-		return store.User{}, err
-	}
-	if attempts > otpMaxAttempts {
-		_ = s.cfg.Accounts.DeleteVerification(ctx, sessionID)
-		return store.User{}, ErrTooManyAttempts
-	}
-	if !codesEqual(codeHash(sessionID[:], code), v.CodeHash) {
-		return store.User{}, ErrBadCode
-	}
-	if err := s.cfg.Accounts.DeleteVerification(ctx, sessionID); err != nil {
 		return store.User{}, err
 	}
 	if err := s.checkRegistrationLock(ctx, v.PhoneHash, lockToken); err != nil {

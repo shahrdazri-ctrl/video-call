@@ -30,3 +30,5 @@ func TestDirectory(t *testing.T) {
 	s := New()
 	storetest.Directory(t, s, s)
 }
+
+func TestAccountDeletion(t *testing.T) { storetest.AccountDeletion(t, New()) }

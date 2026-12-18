@@ -168,6 +168,38 @@ class HttpAccountApi(
         authed.execute(request)
     }
 
+    /** `POST /v1/account/delete/challenge` (primary only): a single-use nonce this device signs to delete the account. */
+    suspend fun startAccountDeletion(): ByteArray {
+        val response = authed.execute(
+            HttpRequest(
+                "POST",
+                authed.url("$DELETE_PATH/challenge"),
+                body = EMPTY_JSON,
+                contentType = AuthenticatedHttp.JSON,
+                category = TrafficCategory.SYNC,
+            ),
+        )
+        return b64(decode(response, DeletionChallenge.serializer()).nonce)
+    }
+
+    /**
+     * `DELETE /v1/account`: deletes the account with the signed deletion challenge ([AccountDeletionProof]) and, when the
+     * account has a registration lock, the Two-Step Verification token (HTTP 423 `registration_locked` without it, 429
+     * `rate_limited` for a second attempt within the throttle window). A retry after a lost 204 also answers 204.
+     */
+    suspend fun deleteAccount(nonce: ByteArray, signature: ByteArray, registrationLock: ByteArray?) {
+        val body = DeleteAccountBody(enc(nonce), enc(signature), registrationLock?.let(::enc))
+        authed.execute(
+            HttpRequest(
+                "DELETE",
+                authed.url(ACCOUNT_PATH),
+                body = json.encodeToString(DeleteAccountBody.serializer(), body).toByteArray(),
+                contentType = AuthenticatedHttp.JSON,
+                category = TrafficCategory.SYNC,
+            ),
+        )
+    }
+
     /** `POST /v1/account/passkeys/start`: a creation challenge for adding a passkey to this account. */
     suspend fun startPasskeyAdd(): PasskeyCreationOptions {
         val response = authed.execute(
@@ -444,6 +476,16 @@ class HttpAccountApi(
     private class PushBody(val kind: String, val address: String)
 
     @Serializable
+    private class DeletionChallenge(val nonce: String)
+
+    @Serializable
+    private class DeleteAccountBody(
+        val nonce: String,
+        val signature: String,
+        @SerialName("registration_lock") val registrationLock: String? = null,
+    )
+
+    @Serializable
     private class LockBody(val token: String)
 
     @Serializable
@@ -475,6 +517,8 @@ class HttpAccountApi(
         private const val LOCK_PATH = "v1/account/registration-lock"
         private const val PASSKEYS_PATH = "v1/account/passkeys"
         private const val USERNAME_PATH = "v1/account/username"
+        private const val ACCOUNT_PATH = "v1/account"
+        private const val DELETE_PATH = "v1/account/delete"
         private val EMPTY_JSON = "{}".toByteArray()
         private const val MILLIS = 1_000L
         private const val HTTP_NOT_FOUND = 404

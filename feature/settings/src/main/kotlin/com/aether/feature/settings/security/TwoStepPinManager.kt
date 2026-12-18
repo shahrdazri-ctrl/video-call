@@ -52,6 +52,15 @@ sealed interface PinVerification {
     data object NotEnabled : PinVerification
 }
 
+/** Result of [TwoStepPinManager.registrationLockFor]. */
+sealed interface RegistrationLockProof {
+    /** The PIN passed the local check; [token] is the server lock token (`null` for passkey-only accounts). */
+    class Ready(val token: ByteArray?) : RegistrationLockProof
+
+    /** The local verifier rejected the PIN (wrong, or locked out). */
+    data class Rejected(val verification: PinVerification) : RegistrationLockProof
+}
+
 /**
  * Phase 169 — Two-Step Verification PIN.
  *
@@ -112,6 +121,20 @@ class TwoStepPinManager(
     }
 
     suspend fun verify(pin: CharArray): PinVerification = mutex.withLock { verifyLocked(pin) }
+
+    /**
+     * Account deletion: the registration-lock token for [pin]. With a local PIN record the PIN is first verified
+     * (and throttled) here; without one (a reinstalled app on an account whose lock is still set) the server is the
+     * only judge, and it throttles attempts itself. The caller wipes the token after use.
+     */
+    suspend fun registrationLockFor(pin: CharArray): RegistrationLockProof = mutex.withLock {
+        if (readRecord() != null) {
+            val verification = verifyLocked(pin)
+            if (verification != PinVerification.Correct) return@withLock RegistrationLockProof.Rejected(verification)
+        }
+        val phone = gateway.accountPhoneNumber() ?: return@withLock RegistrationLockProof.Ready(null)
+        RegistrationLockProof.Ready(withContext(dispatchers.default) { RegistrationLockKey.derive(pin, phone, lockParams) })
+    }
 
     private suspend fun verifyLocked(pin: CharArray): PinVerification {
         val record = readRecord() ?: return PinVerification.NotEnabled

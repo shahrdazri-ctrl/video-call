@@ -10,10 +10,18 @@
   "encrypted_in_transit": true,
   "end_to_end_encrypted_content_excluded": true,
   "deletion": {
-    "user_can_request_deletion": "partial",
-    "deletable_in_app": ["username", "passkeys", "registration_lock", "push_endpoint", "linked_devices"],
-    "account_deletion_endpoint": false,
-    "gap": "G18"
+    "user_can_request_deletion": "yes",
+    "account_deletion_in_app": "Settings > Security > Delete account",
+    "account_deletion_web_url_path": "/account/delete",
+    "account_deletion_endpoint": true,
+    "proof_of_freshness": {
+      "app": "device-key signature over a single-use server challenge, plus the registration-lock token when a two-step PIN is set",
+      "web": "one-time code sent to the number; accounts with a two-step PIN must delete in the app"
+    },
+    "server_data_deleted": ["account", "devices_and_push_endpoints", "prekeys_and_identity_keys", "undelivered_mailbox", "passkeys", "registration_lock", "username", "discovery_entry", "history_transfer_chunks", "uploaded_media", "backups"],
+    "retained_after_deletion": ["account_deletions: random account id, channel, time"],
+    "local_data_wiped": ["keystore_keys", "database", "preferences", "caches", "media_files"],
+    "deletable_in_app": ["account", "username", "passkeys", "registration_lock", "push_endpoint", "linked_devices"]
   },
   "collected": [
     {

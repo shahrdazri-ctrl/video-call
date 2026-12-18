@@ -215,9 +215,14 @@ func New(cfg *config.Config, st Stores, checks []server.Check, sender auth.OTPSe
 	if st.Directory != nil {
 		(&directory.Service{Store: st.Directory, OPRF: discovery}).Routes(mux, a.Auth.Middleware)
 	}
+	purgers := []auth.AccountPurger{a.Media}
 	if objects, ok := blobs.(backup.Objects); ok {
-		(&backup.Service{Objects: objects}).Routes(mux, a.Auth.Middleware)
+		backups := &backup.Service{Objects: objects}
+		backups.Routes(mux, a.Auth.Middleware)
+		purgers = append(purgers, backups)
 	}
+	// Account deletion (G18) erases backups and uploaded media, then ends the account's live relay sessions.
+	a.Auth.SetDeletionHooks(a.Relay, purgers...)
 	a.Handler = httpx.RejectDotSegments(mux)
 	return a, nil
 }

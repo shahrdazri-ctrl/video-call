@@ -3,6 +3,7 @@ package backup
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -103,5 +104,33 @@ func TestRejectsBadNamesOversizeAndAnonymous(t *testing.T) {
 	anon := client{alice.t, alice.srv, "nobody"}
 	if code, _ := anon.do("GET", "/v1/backup/list", nil); code != 401 {
 		t.Fatalf("anonymous list: %d", code)
+	}
+}
+
+// Account deletion erases the whole backup namespace of the account, in batches, and nothing else.
+func TestPurgeAccountErasesOnlyThatNamespace(t *testing.T) {
+	alice, bob, blobs := setup(t)
+	for i := range purgeBatch + 5 {
+		name := fmt.Sprintf("/v1/backup/objects/chunk/%04x", i)
+		if code, _ := alice.do("PUT", name, []byte{1}); code != 204 {
+			t.Fatalf("put %d: %d", i, code)
+		}
+	}
+	if code, _ := bob.do("PUT", "/v1/backup/objects/manifest/aa", []byte("sealed")); code != 204 {
+		t.Fatal("bob put")
+	}
+	owner, err := ulid.Parse(alice.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := (&Service{Objects: blobs}).PurgeAccount(t.Context(), owner)
+	if err != nil || n != purgeBatch+5 {
+		t.Fatalf("purged %d, %v", n, err)
+	}
+	if code, body := alice.do("GET", "/v1/backup/list", nil); code != 200 || !strings.Contains(string(body), `"names":[]`) {
+		t.Fatalf("alice list after purge: %d %s", code, body)
+	}
+	if code, body := bob.do("GET", "/v1/backup/objects/manifest/aa", nil); code != 200 || string(body) != "sealed" {
+		t.Fatalf("bob's backup damaged: %d", code)
 	}
 }

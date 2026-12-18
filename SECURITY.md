@@ -92,8 +92,21 @@ The relay must route envelopes, so it necessarily handles some metadata. Being e
   never sees the user's IP address. The proxy keeps an in-memory cache for up to one hour.
 
 The stored fields are defined in [backend/migrations/](backend/migrations). [`store/DATA_SAFETY.md`](store/DATA_SAFETY.md)
-maps every table to the Play Data safety form, with retention. The server has no account-deletion endpoint yet
-(gap G18 in [`docs/HANDOFF.md`](docs/HANDOFF.md)).
+maps every table to the Play Data safety form, with retention.
+
+- **Account deletion:** Settings › Security › Delete account, or the web page at `/account/delete`. A bearer token
+  alone never deletes an account. In the app, the primary device signs a single-use, two-minute server challenge
+  (purpose `account-delete`, bound to the account and device) with its Ed25519 device key over `AETHER-DELETE-V1 ||
+  nonce || account || device`. If a registration lock is set, the request must also carry the lock token derived
+  from the Two-Step PIN; wrong tokens are limited to one try per account every 30 s. On the web, a fresh one-time
+  code to the number must be entered, and the code hash is bound to the deletion purpose so a registration code
+  cannot be reused. PIN-protected accounts are sent to the app. The server first erases the account's media and
+  backup namespace (if that fails, nothing is deleted). It then deletes the `users` row, and every per-user table
+  cascades: devices and push endpoints, keys, mailbox, passkeys, username, discovery entry and tokens. Live relay
+  sessions on every replica are closed. An `account_deletions` row (random account id, channel, time) makes retries
+  idempotent, and the audit log line carries only a hashed account reference, never the number. The phone number
+  can register again as a new account. The app then deletes its Keystore keys and all app storage and restarts into
+  onboarding. See `backend/internal/auth/deletion.go`.
 
 ### Out of scope for the threat model
 

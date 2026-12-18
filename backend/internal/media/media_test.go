@@ -38,6 +38,7 @@ type fixture struct {
 	tokens  *auth.Tokens
 	clock   *time.Time
 	signKey []byte
+	media   *media.Service
 }
 
 func newFixture(t *testing.T, blobs media.BlobStore) *fixture {
@@ -51,6 +52,7 @@ func newFixture(t *testing.T, blobs media.BlobStore) *fixture {
 	mux := http.NewServeMux()
 	ms := &media.Service{Store: mem, Blobs: blobs, Signer: media.NewSigner(f.signKey, 15*time.Minute, clock), Now: clock}
 	ms.Routes(mux, svc.Middleware)
+	f.media = ms
 	f.srv = httptest.NewServer(mux)
 	ms.PublicURL = f.srv.URL
 	t.Cleanup(f.srv.Close)
@@ -361,4 +363,39 @@ func TestIntegrationMinIOBlobs(t *testing.T) {
 		t.Fatalf("missing object: %v", err)
 	}
 	runResumableFlow(t, blobs)
+}
+
+// Account deletion erases the chunk bytes and rows of every upload of the account, and nothing else.
+func TestPurgeAccountDeletesOnlyTheOwnersUploads(t *testing.T) {
+	blobs := media.NewMemoryBlobs()
+	f := newFixture(t, blobs)
+	alice, bob := f.user(), f.user()
+	data := randBytes(media.ChunkSize + 100)
+	first, second, kept := f.create(alice, len(data)), f.create(alice, 10), f.create(bob, len(data))
+	f.upload(alice, first, data)
+	f.upload(alice, second, data[:10])
+	f.upload(bob, kept, data)
+	if blobs.Len() != 5 {
+		t.Fatalf("stored chunks %d", blobs.Len())
+	}
+	owner, _, err := f.tokens.Verify(alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := f.media.PurgeAccount(context.Background(), owner.UserID)
+	if err != nil || n != 3 {
+		t.Fatalf("purged %d, %v", n, err)
+	}
+	if blobs.Len() != 2 {
+		t.Fatalf("chunks left %d, want bob's 2", blobs.Len())
+	}
+	if ids, err := f.mem.MediaOwnedBy(context.Background(), owner.UserID); err != nil || len(ids) != 0 {
+		t.Fatalf("rows left %v %v", ids, err)
+	}
+	if f.offset(bob, kept) != len(data) {
+		t.Fatal("bob's upload damaged")
+	}
+	if n, err := f.media.PurgeAccount(context.Background(), owner.UserID); err != nil || n != 0 {
+		t.Fatalf("second purge %d, %v", n, err)
+	}
 }

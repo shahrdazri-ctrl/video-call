@@ -112,3 +112,20 @@ func (s *Store) DeleteMedia(ctx context.Context, id ulid.ID) error {
 	}
 	return nil
 }
+
+func (s *Store) MediaOwnedBy(ctx context.Context, owner ulid.ID) ([]ulid.ID, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id FROM media_objects WHERE owner_id = $1 ORDER BY id`, owner[:])
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ulid.ID
+	for rows.Next() {
+		var id []byte
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, idOf(id))
+	}
+	return out, rows.Err()
+}

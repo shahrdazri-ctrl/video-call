@@ -10,7 +10,7 @@ comes from. Where the form's wording and the code disagree, the code wins and th
 |---|---|---|
 | Does the app collect or share user data? | **Yes**, a small set needed to run the service (below). Message, call, story, profile, backup and media **content is not collected**: it reaches the server only as client-side ciphertext it cannot decrypt. | `backend/migrations/0001_core_schema.sql` header (privacy invariant); `TestSchemaHasNoPlaintextMessageColumns` in `backend/internal/store/postgres/migrate_test.go` |
 | Is all data encrypted in transit? | **Yes.** TLS 1.3 minimum; cleartext traffic is disabled; system CAs only. | `app/src/main/res/xml/network_security_config.xml`; `backend/internal/server/tls.go` |
-| Can users request deletion? | **Partially.** Users can remove devices, username, passkeys, registration lock and push endpoint; there is **no account-deletion endpoint yet** (gap G18 in `docs/HANDOFF.md`). Play requires an in-app and web deletion path before submission. | Route list in `backend/internal/*`; no `DELETE FROM users` exists in `backend/internal/store/postgres/` |
+| Can users request deletion? | **Yes, in the app and on the web.** In the app: Settings › Security › Delete account (two-step confirmation; the primary device signs a single-use server challenge, plus the Two-Step Verification PIN when set). On the web: `https://<gateway>/account/delete` explains the in-app path and deletes after a one-time code to the number (accounts with a Two-Step PIN must use the app). The server deletes the `users` row (every per-user table cascades), the backup namespace and uploaded media, revokes tokens and live sessions; the app then erases its Keystore keys, database, preferences, caches and media. Users can also remove devices, username, passkeys, registration lock and push endpoint individually. | `backend/internal/auth/deletion.go`, `deletion_http.go`, `web/`; `backend/migrations/0009_account_deletion.sql`; `core/sync/.../account/AccountManager.kt` (`deleteAccount`), `LocalDataWiper.kt`; `feature/settings/.../security/DeleteAccount.kt` |
 | Is data shared with third parties? | **No sharing** in Play's sense. Service providers process data on our behalf: the push transport (FCM, or the user's UnifiedPush distributor) and the SMS gateway that delivers one-time codes. | `core/sync/src/main/kotlin/com/aether/core/sync/push/`; `backend/internal/auth/phone.go` (`WebhookSender`) |
 | Independent security review | Not claimed. | |
 
@@ -56,19 +56,20 @@ not sold.
 
 ## What the server stores (complete table list)
 
-From `backend/migrations/0001`–`0008` and the Postgres store in `backend/internal/store/postgres/`:
+From `backend/migrations/0001`–`0009` and the Postgres store in `backend/internal/store/postgres/`:
 
 | Table | Content | Plaintext personal data? | Lifetime |
 |---|---|---|---|
-| `users` | ULID, phone HMAC, passkey public key, encrypted profile, 32-byte registration-lock value | No | Until account deletion (no endpoint yet, G18) |
+| `users` | ULID, phone HMAC, passkey public key, encrypted profile, 32-byte registration-lock value | No | Until account deletion (`DELETE /v1/account` or the web page) |
 | `devices` | Public auth key, registration id, encrypted name, last-seen time, push endpoint | Push token / URL | Until the device is removed or the account re-registers |
 | `identity_keys`, `signed_prekeys`, `one_time_prekeys`, `pq_prekeys` | Public keys | No | Prekeys consumed on use; cascade with device |
 | `mailbox_queues` | Opaque envelope, server timestamp, sequence | No | Deleted on ack; at most 30 days |
-| `media_objects`, `media_chunks` | Opaque encrypted blobs and upload offsets | No | 30 days |
+| `media_objects`, `media_chunks` | Opaque encrypted blobs and upload offsets | No | 30 days, or until the uploader's account is deleted |
 | `verification_sessions`, `auth_challenges` | Code hash, phone HMAC, nonces | No | Minutes; deleted on use |
 | `account_passkeys` | WebAuthn credential id and public key | No | Until removed |
 | `usernames` | Chosen username | Username | Until removed |
 | `discovery_entries` | 16-bit bucket and OPRF tag of the user's own number | No | Until the number changes |
 | `provisioning_envelopes`, `history_chunks` | Ciphertext | No | Short expiry, deleted on retrieval |
 | `groups`, `group_members`, `channels`, `channel_subscribers`, `stories` | Schema only; no handler writes them (group state travels inside encrypted messages) | No | n/a |
-| Object store (MinIO/S3) | Encrypted backup chunks and manifests | No | No delete route exists (PUT/GET/HEAD/list only); covered by G18 |
+| `account_deletions` | Random account id, channel (app or web) and time of a deletion | No | Kept as the deletion audit record and so retried requests are answered correctly |
+| Object store (MinIO/S3) | Encrypted backup chunks and manifests; encrypted media chunks | No | Backups until the account is deleted (the whole `backup/<account>/` namespace is erased); media 30 days or until the uploader's account is deleted |

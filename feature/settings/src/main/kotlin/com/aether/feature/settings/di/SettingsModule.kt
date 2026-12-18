@@ -18,6 +18,8 @@ import com.aether.feature.settings.devices.LinkedDevicesGateway
 import com.aether.feature.settings.devices.ManagedLinkedDevices
 import com.aether.feature.settings.language.AppCompatLocaleController
 import com.aether.feature.settings.language.AppLocaleController
+import com.aether.feature.settings.security.AccountDeletionGateway
+import com.aether.feature.settings.security.ManagedAccountDeletion
 import com.aether.feature.settings.security.PasskeyCreator
 import com.aether.feature.settings.security.TwoStepPinManager
 import com.aether.feature.settings.security.TwoStepVerificationGateway
@@ -90,4 +92,7 @@ interface SettingsBindings {
 
     @Binds
     fun bindLinkedDevicesGateway(impl: ManagedLinkedDevices): LinkedDevicesGateway
+
+    @Binds
+    fun bindAccountDeletionGateway(impl: ManagedAccountDeletion): AccountDeletionGateway
 }

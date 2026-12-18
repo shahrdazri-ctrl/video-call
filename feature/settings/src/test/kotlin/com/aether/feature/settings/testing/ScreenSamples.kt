@@ -144,7 +144,7 @@ private fun securityState() = SecurityUiState(
     auditIntegrity = AuditIntegrity.Intact(2),
 )
 
-private fun securityActions() = SecurityActions({}, {}, {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {})
+private fun securityActions() = SecurityActions({}, {}, {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {})
 
 private fun themeActions() = ThemeStudioActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
 

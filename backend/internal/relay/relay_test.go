@@ -647,3 +647,39 @@ func TestSenderKeyFanOutValidation(t *testing.T) {
 		t.Fatalf("want UNKNOWN_RECIPIENT, got %v", f)
 	}
 }
+
+// Account deletion ends every live session of the account, on whichever replica holds it, and leaves other
+// accounts' sessions alone.
+func TestRevokeSessionsEndsTheAccountsSessionsOnEveryReplica(t *testing.T) {
+	bus := relay.NewMemoryBus()
+	a := newEnv(t, bus)
+	b := newEnvSharing(t, a, bus)
+	victim, other := a.user(2), a.user(1)
+	primary := a.connect(victim, 1)
+	companion := b.connect(victim, 2)
+	bystander := a.connect(other, 1)
+
+	if err := a.relay.RevokeSessions(context.Background(), victim, []uint8{1, 2}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*client{primary, companion} {
+		f := c.next()
+		if f.GetError().GetCode() != wire.ServerError_UNAUTHORIZED {
+			t.Fatalf("revoked session got %v", f)
+		}
+		select {
+		case err := <-c.ended:
+			if err != nil {
+				t.Fatalf("revoked session ended with %v", err)
+			}
+			c.closeOnce.Do(func() {})
+		case <-time.After(wait):
+			t.Fatal("revoked session still running")
+		}
+	}
+	bystander.quiet(100 * time.Millisecond)
+	bystander.send(&wire.ClientFrame{Body: &wire.ClientFrame_Ping{Ping: &wire.Ping{ClientTs: 2}}})
+	if f := bystander.recv(wait); f.GetPong() == nil {
+		t.Fatalf("bystander session not alive: %v", f)
+	}
+}

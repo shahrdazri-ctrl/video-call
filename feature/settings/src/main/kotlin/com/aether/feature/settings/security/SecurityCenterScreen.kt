@@ -66,8 +66,14 @@ import com.aether.feature.settings.ui.SettingsTextField
 import com.aether.feature.settings.ui.settingsTouchTarget
 
 @Composable
-fun SecurityCenterRoute(onBack: () -> Unit, onManageDevices: () -> Unit, viewModel: SecurityViewModel = hiltViewModel()) {
+fun SecurityCenterRoute(
+    onBack: () -> Unit,
+    onManageDevices: () -> Unit,
+    viewModel: SecurityViewModel = hiltViewModel(),
+    deletion: DeleteAccountViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val deletionState by deletion.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val request = state.pendingPasskeyRequestJson
     LaunchedEffect(request) {
@@ -95,7 +101,12 @@ fun SecurityCenterRoute(onBack: () -> Unit, onManageDevices: () -> Unit, viewMod
             onManageDevices = onManageDevices,
             onVerifyAudit = viewModel::refreshAudit,
             onMessageShown = viewModel::consumeMessage,
+            onDeleteAccount = deletion::start,
         ),
+    )
+    DeleteAccountDialogs(
+        state = deletionState,
+        actions = DeleteAccountActions(onCancel = deletion::cancel, onProceed = deletion::proceed, onConfirm = deletion::confirm),
     )
 }
 
@@ -112,6 +123,7 @@ class SecurityActions(
     val onManageDevices: () -> Unit,
     val onVerifyAudit: () -> Unit,
     val onMessageShown: () -> Unit,
+    val onDeleteAccount: () -> Unit,
 )
 
 private enum class PinDialogMode { Create, Change, Disable }
@@ -191,6 +203,7 @@ fun SecurityCenterScreen(state: SecurityUiState, onBack: () -> Unit, actions: Se
             }
         }
         item(key = "audit") { AuditSection(state, actions, context) }
+        item(key = "delete_account") { DeleteAccountSection(actions.onDeleteAccount) }
     }
     pinDialog?.let { mode ->
         PinDialog(
@@ -461,7 +474,7 @@ private fun PinDialog(mode: PinDialogMode, onDismiss: () -> Unit, onConfirm: (Ch
 }
 
 @Composable
-private fun PinField(value: String, onChange: (String) -> Unit, label: String, tag: String) {
+internal fun PinField(value: String, onChange: (String) -> Unit, label: String, tag: String) {
     SettingsTextField(
         value = value,
         onValueChange = onChange,

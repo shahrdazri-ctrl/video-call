@@ -474,4 +474,22 @@
     <string name="settings_diagnostics_delete">Delete report</string>
     <string name="settings_diagnostics_share_chooser">Share crash report</string>
     <string name="settings_diagnostics_share_subject">Aether crash report</string>
+    <!-- Account deletion (G18) -->
+    <string name="settings_delete_account_section">Delete account</string>
+    <string name="settings_delete_account_footer">Permanently deletes your account from Aether’s servers and erases this phone’s data.</string>
+    <string name="settings_delete_account_row_summary">Remove your account, backups and data for good</string>
+    <string name="settings_delete_account_explain_title">Delete your account?</string>
+    <string name="settings_delete_account_explain_body">This permanently deletes:\n• your account, its phone number registration, PIN lock and passkeys\n• every linked device and undelivered message\n• your username, encrypted backups and uploaded media\n• every chat, key and file on this phone\n\nMessages you already sent stay on your contacts’ devices. This cannot be undone.</string>
+    <string name="settings_delete_account_continue">Continue</string>
+    <string name="settings_delete_account_confirm_title">Delete account permanently</string>
+    <string name="settings_delete_account_confirm_body">Your account and its data will be erased now. You can register again later, but nothing can be restored.</string>
+    <string name="settings_delete_account_confirm_pin">Enter your two-step PIN to confirm.</string>
+    <string name="settings_delete_account_pin_label">Two-step PIN</string>
+    <string name="settings_delete_account_confirm_button">Delete my account</string>
+    <string name="settings_delete_account_deleting">Deleting your account…</string>
+    <string name="settings_delete_account_error_network">Can’t reach the server. Check your connection and try again.</string>
+    <string name="settings_delete_account_error_pin_required">This account is protected by a two-step PIN. Enter it to continue.</string>
+    <string name="settings_delete_account_error_pin_rejected">Incorrect PIN. Check it and try again.</string>
+    <string name="settings_delete_account_error_rate_limited">Too many attempts. Wait a minute and try again.</string>
+    <string name="settings_delete_account_error_not_primary">Only your primary phone can delete the account. On this device you can unlink it in Linked devices instead.</string>
 </resources>
