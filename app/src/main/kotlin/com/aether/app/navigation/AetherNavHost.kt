@@ -13,6 +13,7 @@ import com.aether.feature.chat.navigation.chatGraph
 import com.aether.feature.groups.navigation.groupsGraph
 import com.aether.feature.home.navigation.homeGraph
 import com.aether.feature.settings.navigation.settingsGraph
+import com.aether.feature.stories.navigation.storiesGraph
 
 /**
  * Root navigation graph: every feature registers its destinations through its `*Graph(navigator)` extension.
@@ -29,6 +30,7 @@ fun AetherNavHost(start: AetherDestination, deepLink: DeepLinkRequest?, modifier
         chatGraph(navigator)
         callsGraph(navigator)
         groupsGraph(navigator)
+        storiesGraph(navigator)
         settingsGraph(navigator)
     }
     LaunchedEffect(deepLink) {

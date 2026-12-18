@@ -466,6 +466,9 @@ class SimMediaServer {
     private val ids = UlidGenerator(FakeClock())
     val uploads = mutableListOf<String>()
 
+    /** Every object fetched, by media id (prefetch budgets are asserted on it). */
+    val downloads = mutableListOf<String>()
+
     suspend fun upload(file: File): StoryMediaPointer {
         if (!online) throw java.io.IOException("offline")
         val bytes = file.readBytes()
@@ -480,6 +483,7 @@ class SimMediaServer {
         if (!online) throw java.io.IOException("offline")
         val (key, bytes) = objects[pointer.mediaId] ?: throw java.io.IOException("no such object")
         if (!key.contentEquals(pointer.mediaKey) || bytes.size.toLong() != pointer.sizeBytes) throw java.io.IOException("wrong key")
+        downloads += pointer.mediaId
         target.writeBytes(bytes)
     }
 }

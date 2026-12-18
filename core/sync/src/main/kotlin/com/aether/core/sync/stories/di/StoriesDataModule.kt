@@ -8,6 +8,7 @@ import com.aether.core.database.DatabaseTransactionRunner
 import com.aether.core.database.dao.DbMetaDao
 import com.aether.core.database.dao.StoryDao
 import com.aether.core.database.dao.UserDao
+import com.aether.core.network.nqe.NetworkQualityEstimator
 import com.aether.core.sync.chat.ResolvedChatPrivacy
 import com.aether.core.sync.groups.ContentInterceptor
 import com.aether.core.sync.groups.SelfUserId
@@ -17,6 +18,7 @@ import com.aether.core.sync.stories.StoryDistributions
 import com.aether.core.sync.stories.StoryFiles
 import com.aether.core.sync.stories.StoryInterceptor
 import com.aether.core.sync.stories.StoryMediaTransfer
+import com.aether.core.sync.stories.StoryPrefetcher
 import com.aether.core.sync.stories.StoryRepository
 import com.aether.core.sync.stories.StoryRuntime
 import com.aether.core.sync.stories.StoryViewPrivacy
@@ -78,7 +80,13 @@ object StoriesDataModule {
 
     @Provides
     @Singleton
-    fun provideStoryRuntime(repository: StoryRepository, clock: Clock): StoryRuntime = StoryRuntime(repository, clock)
+    fun provideStoryPrefetcher(repository: StoryRepository, estimator: NetworkQualityEstimator): StoryPrefetcher =
+        StoryPrefetcher(repository, estimator.profile)
+
+    @Provides
+    @Singleton
+    fun provideStoryRuntime(repository: StoryRepository, prefetcher: StoryPrefetcher, clock: Clock): StoryRuntime =
+        StoryRuntime(repository, prefetcher, clock)
 
     @Provides
     @IntoSet

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Viewer (Phase 162) -->
+    <string name="stories_close">Close stories</string>
+    <string name="stories_reply_hint">Reply privately…</string>
+    <string name="stories_reply_send">Send reply</string>
+    <string name="stories_reply_cancel">Cancel reply</string>
+    <string name="stories_react">React with %1$s</string>
+    <string name="stories_reaction_sent">Reaction sent</string>
+    <string name="stories_delete">Delete story</string>
+    <string name="stories_loading_hd">Loading HD</string>
+    <string name="stories_media_pending">Waiting for the network</string>
+    <string name="stories_progress">Story %1$d of %2$d</string>
+    <string name="stories_text_card">Text story: %1$s</string>
+    <string name="stories_photo">Photo story</string>
+    <string name="stories_video">Video story</string>
+    <string name="stories_just_now">now</string>
+    <plurals name="stories_minutes_ago">
+        <item quantity="one">%d min</item>
+        <item quantity="other">%d min</item>
+    </plurals>
+    <plurals name="stories_hours_ago">
+        <item quantity="one">%d h</item>
+        <item quantity="other">%d h</item>
+    </plurals>
+    <plurals name="stories_seen_by">
+        <item quantity="one">Seen by %d</item>
+        <item quantity="other">Seen by %d</item>
+    </plurals>
+    <string name="stories_viewers_title">Viewers</string>
+    <string name="stories_viewers_empty">No views yet</string>
+    <string name="stories_viewers_close">Hide viewers</string>
+
+    <!-- Hub -->
+    <string name="stories_title">Stories</string>
+    <string name="stories_back">Back</string>
+    <string name="stories_my_story">My story</string>
+    <string name="stories_add">Add a story</string>
+    <string name="stories_empty">No stories from your contacts in the last 24 hours</string>
+    <plurals name="stories_new_count">
+        <item quantity="one">%d new</item>
+        <item quantity="other">%d new</item>
+    </plurals>
+    <string name="stories_all_seen">All seen</string>
+</resources>

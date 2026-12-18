@@ -11,13 +11,16 @@ import kotlinx.coroutines.launch
 
 /**
  * Background duties of stories while the account is registered: resume interrupted publications, sweep expired
- * stories right when the next one expires (re-checked at least hourly).
+ * stories right when the next one expires (re-checked at least hourly), and keep the low-bandwidth prefetch queue
+ * moving ([StoryPrefetcher], Phase 162).
  */
 class StoryRuntime(
     private val repository: StoryRepository,
+    private val prefetcher: StoryPrefetcher?,
     private val clock: Clock,
 ) {
     fun start(scope: CoroutineScope): Job = scope.launch {
+        prefetcher?.start(this)
         while (isActive) {
             val waiting = try {
                 repository.sweep()

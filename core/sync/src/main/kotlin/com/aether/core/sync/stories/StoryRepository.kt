@@ -360,6 +360,10 @@ class StoryRepository(
         }
     }
 
+    /** Unseen received stories whose media is still remote, oldest first (the prefetch queue). */
+    suspend fun prefetchCandidates(limit: Int): List<Ulid> =
+        withContext(dispatchers.io) { stories.prefetchCandidates(now(), limit).map { it.id } }
+
     private fun pointerOf(story: StoryEntity, preview: Boolean): StoryMediaPointer? {
         val remote = (if (preview) story.previewRemoteId else story.remoteId) ?: return null
         val key = (if (preview) story.previewMediaKey else story.mediaKey) ?: return null

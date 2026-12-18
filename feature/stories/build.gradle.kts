@@ -11,10 +11,12 @@ dependencies {
     implementation(projects.core.sync)
     implementation(projects.core.database)
     implementation(projects.core.media)
+    implementation(projects.core.network)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material.iconsExtended)
+    implementation(libs.coil.compose)
 
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
