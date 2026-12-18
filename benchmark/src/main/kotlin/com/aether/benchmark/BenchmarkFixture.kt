@@ -73,7 +73,7 @@ fun MacrobenchmarkScope.openChat(chatId: String) {
     device.waitForIdle()
 }
 
-/** The timeline is reverse-laid-out (newest at the bottom): flinging DOWN in UiAutomator terms loads older pages. */
+/** The timeline is reverse-laid-out (newest at the bottom): flinging UP reveals older messages and pages them in. */
 fun MacrobenchmarkScope.scrollConversation(passes: Int = FLING_PASSES) {
     val timeline = find("timeline")
     timeline.setGestureMargin(device.displayWidth / GESTURE_MARGIN_DIVISOR)
