@@ -155,6 +155,7 @@ class OutboxProcessor(
         priority: OutboxPriority = OutboxPriority.P1_TEXT_MESSAGES,
         operationId: Ulid = hlc.nextOperationId(),
         senderKeyDistribution: Ulid? = groupId,
+        expiresAt: Instant? = null,
     ): OutboxEntity {
         val id = operationId
         return entry(
@@ -162,7 +163,15 @@ class OutboxProcessor(
             priority = priority,
             chatId = chatId,
             target = targetMessageId,
-            payload = OutboxPayload.Envelope(id, recipients, content, groupId, flags, senderKeyDistribution = senderKeyDistribution),
+            payload = OutboxPayload.Envelope(
+                id,
+                recipients,
+                content,
+                groupId,
+                flags,
+                senderKeyDistribution = senderKeyDistribution,
+                expiresAtMillis = expiresAt?.toEpochMilli() ?: 0L,
+            ),
             idempotencyKey = "op:$id",
             id = id,
         )
@@ -348,7 +357,8 @@ class OutboxProcessor(
             a.second.groupId == b.second.groupId &&
             a.second.flags == b.second.flags &&
             a.second.selfSync == b.second.selfSync &&
-            a.second.senderKeyDistribution == b.second.senderKeyDistribution
+            a.second.senderKeyDistribution == b.second.senderKeyDistribution &&
+            a.second.expiresAtMillis == b.second.expiresAtMillis
 
     private fun burst(run: List<Pair<OutboxEntity, OutboxPayload.Envelope>>): SealUnit {
         val head = run.first().second
@@ -360,6 +370,7 @@ class OutboxProcessor(
             flags = head.flags,
             selfSync = head.selfSync,
             senderKeyDistribution = head.senderKeyDistribution,
+            expiresAtMillis = head.expiresAtMillis,
         )
         return SealUnit(run.map { it.first }, payload)
     }

@@ -47,6 +47,7 @@ class SenderKeyFanOutSealer(
                 groupEpoch = epoch
                 deliverAt = payload.deliverAtMillis
                 fanoutRecipients = WireIds.packIds(chunk)
+                expiresAt = payload.expiresAtMillis
             }
         }
         return SealResult.Sealed(envelopes)

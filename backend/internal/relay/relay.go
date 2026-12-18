@@ -29,6 +29,8 @@ const (
 	maxAckIDsPerBatch = 1000
 	// maxFanout bounds one Sender-Key fan-out: a full 1,024-member group (Phase 110).
 	maxFanout = 1024
+	// mailboxRetention is the mailbox default (migration 0001); a client-set expires_at may only shorten it.
+	mailboxRetention = 30 * 24 * time.Hour
 )
 
 var errSessionClosed = errors.New("relay: session closed")
@@ -305,6 +307,11 @@ func (s *session) handle(ctx context.Context, cf *wire.ClientFrame) ([]*wire.Ser
 // Route persists (unless ephemeral) and publishes a server frame to devices of user. msgID identifies the
 // mailbox row; zero means ephemeral (live only). It returns (live, queued) device counts.
 func (r *Relay) Route(ctx context.Context, user ulid.ID, devices []uint8, msgID ulid.ID, frame *wire.ServerFrame, deliverAt time.Time) (int, int, error) {
+	return r.route(ctx, user, devices, msgID, frame, deliverAt, time.Time{})
+}
+
+// route is Route with an optional mailbox expiry (zero = the mailbox default).
+func (r *Relay) route(ctx context.Context, user ulid.ID, devices []uint8, msgID ulid.ID, frame *wire.ServerFrame, deliverAt, expiresAt time.Time) (int, int, error) {
 	payload, err := proto.Marshal(frame)
 	if err != nil {
 		return 0, 0, err
@@ -314,7 +321,9 @@ func (r *Relay) Route(ctx context.Context, user ulid.ID, devices []uint8, msgID 
 	if !msgID.IsZero() {
 		envs := make([]store.Envelope, 0, len(devices))
 		for _, d := range devices {
-			envs = append(envs, store.Envelope{UserID: user, DeviceID: d, MessageID: msgID, Payload: payload, ServerTS: now, DeliverAt: deliverAt})
+			envs = append(envs, store.Envelope{
+				UserID: user, DeviceID: d, MessageID: msgID, Payload: payload, ServerTS: now, DeliverAt: deliverAt, ExpiresAt: expiresAt,
+			})
 		}
 		if err := r.cfg.Mailbox.Enqueue(ctx, envs); err != nil {
 			return 0, 0, err
@@ -386,6 +395,10 @@ func (r *Relay) handleSend(ctx context.Context, p auth.Principal, m *wire.Encryp
 		return r.handleFanout(ctx, p, m, id, recipient, seq)
 	}
 	now := r.cfg.Now()
+	expiresAt, ok := expiryOf(m, now)
+	if !ok {
+		return []*wire.ServerFrame{errorFrame(wire.ServerError_BAD_FRAME, "envelope already expired", seq)}, nil
+	}
 	out := proto.Clone(m).(*wire.EncryptedMessage)
 	if out.Type == wire.EncryptedMessage_UNIDENTIFIED_SENDER {
 		// Sealed sender: identity lives only inside the ciphertext.
@@ -413,7 +426,7 @@ func (r *Relay) handleSend(ctx context.Context, p auth.Principal, m *wire.Encryp
 		msgID = ulid.ID{}
 		deliverAt = time.Time{}
 	}
-	live, queued, err := r.Route(ctx, recipient, devices, msgID, &wire.ServerFrame{Body: &wire.ServerFrame_Deliver{Deliver: out}}, deliverAt)
+	live, queued, err := r.route(ctx, recipient, devices, msgID, &wire.ServerFrame{Body: &wire.ServerFrame_Deliver{Deliver: out}}, deliverAt, expiresAt)
 	if err != nil {
 		return nil, err
 	}
@@ -438,6 +451,10 @@ func (r *Relay) handleFanout(ctx context.Context, p auth.Principal, m *wire.Encr
 		return []*wire.ServerFrame{errorFrame(wire.ServerError_BAD_FRAME, "fan-out envelopes address every device and are stored", seq)}, nil
 	}
 	now := r.cfg.Now()
+	expiresAt, ok := expiryOf(m, now)
+	if !ok {
+		return []*wire.ServerFrame{errorFrame(wire.ServerError_BAD_FRAME, "envelope already expired", seq)}, nil
+	}
 	out := proto.Clone(m).(*wire.EncryptedMessage)
 	out.FanoutRecipients = nil
 	out.Recipient = distribution.Bytes()
@@ -464,7 +481,7 @@ func (r *Relay) handleFanout(ctx context.Context, p auth.Principal, m *wire.Encr
 		if len(devices) == 0 {
 			continue
 		}
-		l, q, err := r.Route(ctx, user, devices, id, frame, deliverAt)
+		l, q, err := r.route(ctx, user, devices, id, frame, deliverAt, expiresAt)
 		if err != nil {
 			return nil, err
 		}
@@ -477,6 +494,22 @@ func (r *Relay) handleFanout(ctx context.Context, p auth.Principal, m *wire.Encr
 	return []*wire.ServerFrame{{Body: &wire.ServerFrame_Receipt{Receipt: &wire.ServerReceipt{
 		MessageId: id.Bytes(), ServerTs: out.ServerTs, DeliveredDevices: uint32(live), QueuedDevices: uint32(queued),
 	}}}}, nil
+}
+
+// expiryOf validates EncryptedMessage.expires_at (Phase 161): zero keeps the mailbox default, a past expiry is
+// refused (the content is already gone for every recipient), and a later one is capped at the mailbox retention.
+func expiryOf(m *wire.EncryptedMessage, now time.Time) (time.Time, bool) {
+	if m.GetExpiresAt() == 0 {
+		return time.Time{}, true
+	}
+	at := time.UnixMilli(int64(m.GetExpiresAt()))
+	if !at.After(now) {
+		return time.Time{}, false
+	}
+	if limit := now.Add(mailboxRetention); at.After(limit) {
+		at = limit
+	}
+	return at, true
 }
 
 func splitIDs(packed []byte) ([]ulid.ID, bool) {

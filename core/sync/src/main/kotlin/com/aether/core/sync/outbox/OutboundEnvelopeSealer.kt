@@ -88,6 +88,7 @@ class SessionEnvelopeSealer(
                 flags = payload.flags
                 payload.groupId?.let { groupId = it.toByteString() }
                 deliverAt = payload.deliverAtMillis
+                expiresAt = payload.expiresAtMillis
             }
         }
         return SealResult.Sealed(envelopes)

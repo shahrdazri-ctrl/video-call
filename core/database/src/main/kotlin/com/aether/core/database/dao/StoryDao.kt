@@ -74,7 +74,13 @@ abstract class StoryDao {
         refreshViewCount(view.storyId)
     }
 
-    @Query("SELECT local_path FROM stories WHERE expires_at <= :now AND local_path IS NOT NULL")
+    @Query(
+        """
+        SELECT local_path FROM stories WHERE expires_at <= :now AND local_path IS NOT NULL
+        UNION ALL
+        SELECT preview_local_path FROM stories WHERE expires_at <= :now AND preview_local_path IS NOT NULL
+        """,
+    )
     protected abstract suspend fun expiredPaths(now: Instant): List<String>
 
     @Query("DELETE FROM stories WHERE expires_at <= :now")
@@ -87,6 +93,35 @@ abstract class StoryDao {
         deleteExpired(now)
         return paths
     }
+
+    /** Earliest expiry among stored stories: when the sweeper must run next. */
+    @Query("SELECT MIN(expires_at) FROM stories")
+    abstract suspend fun nextExpiry(): Instant?
+
+    /** Every story of one author still alive (used when an author is blocked or a story is replaced). */
+    @Query("SELECT * FROM stories WHERE author_user_id = :authorUserId AND expires_at > :now ORDER BY created_at ASC")
+    abstract suspend fun activeByAuthor(authorUserId: String, now: Instant): List<StoryEntity>
+
+    /** Own stories whose media upload or fan-out has not completed yet (resumed after process death). */
+    @Query(
+        """
+        SELECT * FROM stories WHERE is_outgoing = 1 AND expires_at > :now AND transfer_state IN (1, 2, 7)
+        ORDER BY created_at ASC
+        """,
+    )
+    abstract suspend fun unpublished(now: Instant): List<StoryEntity>
+
+    @Query("UPDATE stories SET transfer_state = :state WHERE id = :id")
+    abstract suspend fun setTransferState(id: Ulid, state: TransferState): Int
+
+    @Query("UPDATE stories SET preview_local_path = :path WHERE id = :id")
+    abstract suspend fun setPreviewPath(id: Ulid, path: String?): Int
+
+    @Query("DELETE FROM stories WHERE id = :id")
+    abstract suspend fun delete(id: Ulid): Int
+
+    @Query("SELECT * FROM story_views WHERE story_id = :storyId ORDER BY viewed_at DESC")
+    abstract fun observeViews(storyId: Ulid): Flow<List<StoryViewEntity>>
 
     @Query("SELECT user_id FROM story_audience_members WHERE list_type = :type ORDER BY added_at")
     abstract fun observeAudience(type: AudienceListType): Flow<List<String>>

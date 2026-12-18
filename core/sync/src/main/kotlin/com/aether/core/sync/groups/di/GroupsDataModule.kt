@@ -47,6 +47,8 @@ import com.aether.core.sync.groups.GroupSenderKeyPolicy
 import com.aether.core.sync.groups.SelfUserId
 import com.aether.core.sync.outbox.OutboxProcessor
 import com.aether.core.sync.outbox.OutboxTransport
+import com.aether.core.sync.stories.StoryDistributions
+import com.aether.core.sync.stories.StorySenderKeyPolicy
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -103,7 +105,8 @@ abstract class GroupsDataModule {
             GroupCryptoSession(store, sessions, address)
 
         @Provides
-        fun provideSenderKeyPolicy(groups: GroupDao): SenderKeyPolicy = GroupSenderKeyPolicy(groups)
+        fun provideSenderKeyPolicy(groups: GroupDao, users: UserDao, stories: StoryDistributions): SenderKeyPolicy =
+            StorySenderKeyPolicy(GroupSenderKeyPolicy(groups), stories, groups, users)
 
         @Provides
         @Singleton

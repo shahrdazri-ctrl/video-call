@@ -392,6 +392,28 @@ func Mailbox(t *testing.T, accounts store.AccountStore, mb store.MailboxStore) {
 	if left, _ := mb.Pending(ctx, u.ID, d.DeviceID, 0, now, 10); len(left) != 0 {
 		t.Fatal("mailbox survived device removal")
 	}
+	// Phase 161: an envelope with its own expiry (a story) is delivered until then and never after.
+	story := ulid.New()
+	if err := mb.Enqueue(ctx, []store.Envelope{{
+		UserID: other.ID, DeviceID: 1, MessageID: story, Payload: []byte("story"), ServerTS: now, ExpiresAt: now.Add(24 * time.Hour),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if live, _ := mb.Pending(ctx, other.ID, 1, 0, now.Add(23*time.Hour), 10); !containsID(live, story) {
+		t.Fatal("story dropped before its expiry")
+	}
+	if gone, _ := mb.Pending(ctx, other.ID, 1, 0, now.Add(25*time.Hour), 10); containsID(gone, story) {
+		t.Fatal("expired story still delivered")
+	}
+}
+
+func containsID(envs []store.Envelope, id ulid.ID) bool {
+	for _, e := range envs {
+		if e.MessageID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // Media exercises store.MediaStore.

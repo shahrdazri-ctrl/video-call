@@ -44,6 +44,15 @@ data class StoryEntity(
     @ColumnInfo(name = "expires_at") val expiresAt: Instant,
     @ColumnInfo(name = "seen_at") val seenAt: Instant? = null,
     @ColumnInfo(name = "view_count") val viewCount: Int = 0,
+    /** Plaintext size of the main media object (needed to decrypt its chunks; schema v3). */
+    @ColumnInfo(name = "size_bytes") val sizeBytes: Long? = null,
+    /** SHA-256 of the main media plaintext, checked after download (schema v3). */
+    @ColumnInfo(name = "sha256") val sha256: ImmutableBytes? = null,
+    /** ~8 KB micro-preview fetched first on 2G/3G (Phase 162 progressive prefetch; schema v3). */
+    @ColumnInfo(name = "preview_remote_id") val previewRemoteId: String? = null,
+    @ColumnInfo(name = "preview_media_key") val previewMediaKey: ImmutableBytes? = null,
+    @ColumnInfo(name = "preview_size_bytes") val previewSizeBytes: Long? = null,
+    @ColumnInfo(name = "preview_local_path") val previewLocalPath: String? = null,
 )
 
 /** Who viewed one of our stories, and their optional reaction. */

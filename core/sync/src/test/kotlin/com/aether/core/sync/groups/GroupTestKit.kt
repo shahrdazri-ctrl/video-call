@@ -60,6 +60,14 @@ import com.aether.core.sync.selfsync.AccountStateSync
 import com.aether.core.sync.selfsync.ChatRefs
 import com.aether.core.sync.share.CalendarRepository
 import com.aether.core.sync.share.CalendarRsvpInterceptor
+import com.aether.core.sync.stories.StoryAudienceResolver
+import com.aether.core.sync.stories.StoryDistributions
+import com.aether.core.sync.stories.StoryFiles
+import com.aether.core.sync.stories.StoryInterceptor
+import com.aether.core.sync.stories.StoryMediaPointer
+import com.aether.core.sync.stories.StoryMediaTransfer
+import com.aether.core.sync.stories.StoryRepository
+import com.aether.core.sync.stories.StorySenderKeyPolicy
 import com.aether.core.sync.testing.RecordingTimer
 import com.aether.core.sync.testing.TestTransactions
 import com.aether.core.sync.testing.inMemoryDatabase
@@ -133,6 +141,7 @@ class SimRelay(private val clock: FakeClock) {
 class GroupNetwork(val clock: FakeClock = FakeClock()) {
     val devices = mutableListOf<Device>()
     val relay = SimRelay(clock)
+    val media = SimMediaServer()
     private val ulids = UlidGenerator(clock)
 
     fun device(name: String, userId: String = ulids.next().toString(), deviceId: Int = 1): Device =
@@ -205,12 +214,13 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
         sentFrames += frame
         network.relay.accept(address, frame.send)
     }
+    val storyDistributions = StoryDistributions(db.dbMetaDao(), ulids, clock)
     val distributor = SenderKeyDistributor(
         crypto = crypto,
         sessions = sessions,
         devices = db.deviceDao(),
         ledger = SenderKeyShareLedger(db.dbMetaDao(), clock),
-        policy = GroupSenderKeyPolicy(db.groupDao()),
+        policy = StorySenderKeyPolicy(GroupSenderKeyPolicy(db.groupDao()), storyDistributions, db.groupDao(), db.userDao()),
         transport = { _, frame -> transport(frame) },
         ulids = ulids,
     )
@@ -331,6 +341,25 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
         scope = scope,
     )
     val calendar = CalendarRepository(messages, db.chatDao(), db.dbMetaDao(), outbox, addressing, self, clock)
+
+    /** Whether this user's read-receipt privacy rule lets story authors see their views. */
+    var storyViewReceipts = true
+    val storyDir: File = Files.createTempDirectory("stories").toFile()
+    val stories = StoryRepository(
+        transaction = tx,
+        stories = db.storyDao(),
+        users = db.userDao(),
+        outbox = outbox,
+        distributions = storyDistributions,
+        audiences = StoryAudienceResolver(db.userDao(), db.storyDao()),
+        transfer = network.media.asTransfer,
+        privacy = { _, _ -> storyViewReceipts },
+        files = StoryFiles(storyDir),
+        ulids = ulids,
+        clock = clock,
+        self = self,
+        dispatchers = dispatchers,
+    )
     var extraHandlers: Set<GroupEventHandler> = emptySet()
     val applier by lazy {
         GroupEventApplier(
@@ -357,6 +386,7 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
             ) { userId },
             applier,
             listOf(
+                StoryInterceptor(stories),
                 ChannelEventInterceptor(channels),
                 LiveLocationInterceptor(locations),
                 CalendarRsvpInterceptor(calendar),
@@ -425,6 +455,45 @@ class Device(val network: GroupNetwork, val name: String, val userId: String, de
     fun failures(): List<String> =
         opened.filterIsInstance<Opened.Failed>().map { it.reason }.filter { it != SenderKeyEnvelopeOpener.REASON_APPLIED }
 }
+
+/**
+ * Stand-in for the tus media service plus the `:core:media` chunk cipher: objects are kept under random ULID ids and
+ * keys; a download must present the right key and length. [online] = false makes every transfer fail like a 2G drop.
+ */
+class SimMediaServer {
+    var online = true
+    private val objects = HashMap<String, Pair<ByteArray, ByteArray>>()
+    private val ids = UlidGenerator(FakeClock())
+    val uploads = mutableListOf<String>()
+
+    /** Every object fetched, by media id (prefetch budgets are asserted on it). */
+    val downloads = mutableListOf<String>()
+
+    suspend fun upload(file: File): StoryMediaPointer {
+        if (!online) throw java.io.IOException("offline")
+        val bytes = file.readBytes()
+        val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val id = ids.next().toString()
+        objects[id] = key to bytes
+        uploads += id
+        return StoryMediaPointer(id, key, bytes.size.toLong(), java.security.MessageDigest.getInstance("SHA-256").digest(bytes))
+    }
+
+    suspend fun download(pointer: StoryMediaPointer, target: File) {
+        if (!online) throw java.io.IOException("offline")
+        val (key, bytes) = objects[pointer.mediaId] ?: throw java.io.IOException("no such object")
+        if (!key.contentEquals(pointer.mediaKey) || bytes.size.toLong() != pointer.sizeBytes) throw java.io.IOException("wrong key")
+        downloads += pointer.mediaId
+        target.writeBytes(bytes)
+    }
+}
+
+private val SimMediaServer.asTransfer: StoryMediaTransfer
+    get() = object : StoryMediaTransfer {
+        override suspend fun upload(file: File) = this@asTransfer.upload(file)
+
+        override suspend fun download(pointer: StoryMediaPointer, target: File) = this@asTransfer.download(pointer, target)
+    }
 
 /** Scripted positions: [current] answers one-shot requests, [emit] drives the continuous stream. */
 class FakeLocationSource : LocationSource {

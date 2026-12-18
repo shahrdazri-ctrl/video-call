@@ -31,13 +31,19 @@ sealed interface OutboxPayload {
          * means pairwise Double Ratchet envelopes per device (1:1 chats, Sender Key distribution, membership snapshots).
          */
         val senderKeyDistribution: Ulid? = null,
+        /**
+         * Unix ms after which the relay drops the envelope undelivered (`EncryptedMessage.expires_at`, Phase 161): a
+         * story's 24-hour lifetime. 0 = the relay's mailbox default.
+         */
+        val expiresAtMillis: Long = 0L,
     ) : OutboxPayload {
         init {
             require(recipients.isNotEmpty() || selfSync) { "an envelope needs at least one recipient" }
         }
 
         /** The same envelope sealed pairwise per device (transports without a fan-out relay, e.g. the Nearby mesh). */
-        fun pairwise(): Envelope = Envelope(envelopeId, recipients, content, groupId, flags, deliverAtMillis, selfSync, null)
+        fun pairwise(): Envelope =
+            Envelope(envelopeId, recipients, content, groupId, flags, deliverAtMillis, selfSync, null, expiresAtMillis)
     }
 
     /** End-to-end receipts ([kind] = `AckBatch.Kind` number) for messages [senderUser] sent in [chatId]. */
@@ -49,8 +55,12 @@ sealed interface OutboxPayload {
     ) : OutboxPayload
 
     companion object {
-        /** Version 2 appends [Envelope.senderKeyDistribution]; version 1 rows (queued before the upgrade) stay pairwise. */
-        private const val VERSION = 2
+        /**
+         * Version 3 appends [Envelope.expiresAtMillis]; version 2 appended [Envelope.senderKeyDistribution]; version 1 rows
+         * (queued before that upgrade) stay pairwise. Older rows decode with the defaults.
+         */
+        private const val VERSION = 3
+        private const val VERSION_SENDER_KEY = 2
         private const val VERSION_PAIRWISE_ONLY = 1
         private const val TYPE_ENVELOPE = 1
         private const val TYPE_RECEIPT = 2
@@ -76,6 +86,7 @@ sealed interface OutboxPayload {
                         out.write(payload.content)
                         out.writeBoolean(payload.senderKeyDistribution != null)
                         payload.senderKeyDistribution?.let { out.writeUlid(it) }
+                        out.writeLong(payload.expiresAtMillis)
                     }
                     is Receipt -> {
                         out.writeByte(TYPE_RECEIPT)
@@ -93,7 +104,7 @@ sealed interface OutboxPayload {
         /** Throws [IOException] for a corrupt or unknown payload. */
         fun decode(bytes: ByteArray): OutboxPayload = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
             val version = input.readUnsignedByte()
-            if (version != VERSION && version != VERSION_PAIRWISE_ONLY) throw IOException("unknown outbox payload version")
+            if (version !in VERSION_PAIRWISE_ONLY..VERSION) throw IOException("unknown outbox payload version")
             when (input.readUnsignedByte()) {
                 TYPE_ENVELOPE -> {
                     val id = input.readUlid()
@@ -105,8 +116,9 @@ sealed interface OutboxPayload {
                     val size = input.readInt()
                     if (size !in 0..MAX_CONTENT) throw IOException("content size $size")
                     val content = ByteArray(size).also(input::readFully)
-                    val distribution = if (version >= VERSION && input.readBoolean()) input.readUlid() else null
-                    Envelope(id, recipients, content, group, flags, deliverAt, selfSync, distribution)
+                    val distribution = if (version >= VERSION_SENDER_KEY && input.readBoolean()) input.readUlid() else null
+                    val expiresAt = if (version >= VERSION) input.readLong() else 0L
+                    Envelope(id, recipients, content, group, flags, deliverAt, selfSync, distribution, expiresAt)
                 }
                 TYPE_RECEIPT -> Receipt(
                     kind = input.readInt(),
