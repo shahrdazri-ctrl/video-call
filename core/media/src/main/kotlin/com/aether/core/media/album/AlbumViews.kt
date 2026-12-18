@@ -36,12 +36,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.icon.AetherIcons
@@ -88,7 +86,6 @@ fun AlbumMosaic(
     cornerRadius: Dp = 16.dp,
 ) {
     val density = LocalDensity.current
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Column(modifier) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val widthPx = constraints.maxWidth.toFloat()
@@ -98,7 +95,8 @@ fun AlbumMosaic(
             Box(Modifier.fillMaxWidth().height(with(density) { geometry.height.toDp() })) {
                 geometry.cells.forEach { cell ->
                     val item = items[cell.index]
-                    val x = if (rtl) widthPx - cell.x - cell.width else cell.x
+                    // offset() is start-relative, so RTL mirrors the mosaic by itself.
+                    val x = cell.x
                     Tile(
                         item = item,
                         thumbnails = thumbnails,

@@ -26,6 +26,7 @@ import io.mockk.mockk
 import java.util.Base64
 import kotlinx.collections.immutable.persistentListOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,6 +79,17 @@ class AlbumViewsTest {
             }
         }
         listOf("Photo 1", "Video 2", "Photo 3").forEach { rule.onNodeWithContentDescription(it).assertIsDisplayed() }
+        // The first tile sits at the start edge, which in RTL is the right-hand side.
+        val width = rule.onRoot().fetchSemanticsNode().size.width.toFloat()
+        val first = rule.onNodeWithContentDescription("Photo 1").fetchSemanticsNode().boundsInRoot
+        assertEquals(width, first.right, 1f)
+        assertTrue("first tile starts at ${first.left}", first.left > 0f)
+    }
+
+    @Test
+    fun mosaicStartsAtTheLeftInLtr() {
+        rule.setContent { AetherTheme { AlbumMosaic(items, thumbnails, onOpen = {}) } }
+        assertEquals(0f, rule.onNodeWithContentDescription("Photo 1").fetchSemanticsNode().boundsInRoot.left, 1f)
     }
 
     @Test
