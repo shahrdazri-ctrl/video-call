@@ -41,6 +41,8 @@ import com.aether.feature.settings.ui.SettingsScreenScaffold
 import com.aether.feature.settings.ui.SettingsSecondaryButton
 import com.aether.feature.settings.ui.SettingsSection
 import com.aether.feature.settings.ui.SettingsSwitchRow
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 @Composable
 fun NotificationStudioRoute(onBack: () -> Unit, viewModel: NotificationStudioViewModel = hiltViewModel()) {
@@ -268,7 +270,7 @@ private fun DefaultsSection(title: String, tone: ToneUi, vibration: VibrationPat
 
 @Composable
 private fun CustomChatsSection(
-    chats: List<CustomChatUi>,
+    chats: ImmutableList<CustomChatUi>,
     canAdd: Boolean,
     onOpen: (String) -> Unit,
     onAdd: () -> Unit,
@@ -290,7 +292,7 @@ private fun CustomChatsSection(
                 icon = Icons.Filled.Person,
                 onClick = { onOpen(chat.chatId) },
                 modifier = Modifier.testTag(NotificationTestTags.chat(chat.chatId)),
-                customActions = listOf(
+                customActions = persistentListOf(
                     CustomAccessibilityAction(removeLabel) {
                         onRemove(chat.chatId)
                         true
@@ -369,7 +371,7 @@ private fun ChatNotificationDialog(
 }
 
 @Composable
-private fun ChatPickerDialog(options: List<ChatOption>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+private fun ChatPickerDialog(options: ImmutableList<ChatOption>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(28.dp),

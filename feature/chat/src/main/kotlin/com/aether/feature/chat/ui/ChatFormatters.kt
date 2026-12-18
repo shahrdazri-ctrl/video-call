@@ -2,6 +2,7 @@ package com.aether.feature.chat.ui
 
 import android.content.res.Resources
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -14,7 +15,11 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
-/** Locale-aware labels for timestamps, day pills, last-seen and durations. */
+/**
+ * Locale-aware labels for timestamps, day pills, last-seen and durations. Immutable after construction (every field
+ * is a thread-safe `java.time` formatter fixed to one locale and zone), so it is a stable composable parameter.
+ */
+@Immutable
 class ChatFormatters(private val resources: Resources, private val locale: Locale, private val zone: ZoneId) {
     private val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
     private val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)

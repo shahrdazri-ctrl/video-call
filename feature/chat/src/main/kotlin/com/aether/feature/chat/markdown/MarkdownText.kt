@@ -58,6 +58,8 @@ import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.feature.chat.R
 import kotlin.math.sin
 import kotlin.random.Random
+import kotlinx.collections.immutable.ImmutableSet
+import kotlinx.collections.immutable.toImmutableSet
 
 /** Colors a markdown block renders with (bubble ink differs for outgoing/incoming). */
 data class MarkdownColors(val ink: Color, val accent: Color, val codeBackground: Color, val quoteBar: Color)
@@ -86,11 +88,13 @@ const val SPOILER_TAG = "spoiler"
  */
 @Composable
 fun MarkdownText(document: MarkdownDocument, colors: MarkdownColors, modifier: Modifier = Modifier) {
-    var revealed by rememberSaveable(document) { mutableStateOf(emptySet<Int>()) }
+    // Saved as a plain (Bundle-storable) set; children get an immutable snapshot, a stable composable parameter.
+    var revealedIndexes by rememberSaveable(document) { mutableStateOf(emptySet<Int>()) }
+    val revealed: ImmutableSet<Int> = remember(revealedIndexes) { revealedIndexes.toImmutableSet() }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         document.blocks.forEach { block ->
             when (block) {
-                is MarkdownBlock.Paragraph -> InlineBlock(block.content, colors, revealed) { revealed = revealed + it }
+                is MarkdownBlock.Paragraph -> InlineBlock(block.content, colors, revealed) { revealedIndexes = revealedIndexes + it }
                 is MarkdownBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
                     Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(colors.quoteBar))
                     InlineBlock(
@@ -99,7 +103,7 @@ fun MarkdownText(document: MarkdownDocument, colors: MarkdownColors, modifier: M
                         revealed,
                         Modifier.padding(start = 8.dp),
                     ) {
-                        revealed = revealed + it
+                        revealedIndexes = revealedIndexes + it
                     }
                 }
                 is MarkdownBlock.CodeBlock -> CodeBlockView(block, colors)
@@ -112,7 +116,7 @@ fun MarkdownText(document: MarkdownDocument, colors: MarkdownColors, modifier: M
 private fun InlineBlock(
     content: InlineText,
     colors: MarkdownColors,
-    revealed: Set<Int>,
+    revealed: ImmutableSet<Int>,
     modifier: Modifier = Modifier,
     onReveal: (Int) -> Unit,
 ) {

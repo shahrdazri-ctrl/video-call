@@ -40,6 +40,8 @@ import com.aether.feature.home.model.ChatPreview
 import com.aether.feature.home.model.ChatRowUi
 import com.aether.feature.home.model.LiveActivity
 import com.aether.feature.home.model.PreviewKind
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 /** One chat row: avatar, title + time (with delivery tick), live activity / draft / preview, and unread badge. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -49,7 +51,7 @@ fun ChatRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
-    customActions: List<CustomAccessibilityAction> = emptyList(),
+    customActions: ImmutableList<CustomAccessibilityAction> = persistentListOf(),
 ) {
     val colors = AetherTheme.colors
     val type = AetherTheme.typography

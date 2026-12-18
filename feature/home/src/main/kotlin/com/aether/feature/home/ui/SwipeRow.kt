@@ -39,6 +39,7 @@ import com.aether.feature.home.model.ChatRowUi
 import com.aether.feature.home.model.ChatSwipeAction
 import com.aether.feature.home.model.SwipeDetents
 import kotlin.math.roundToInt
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 
 /**
@@ -64,11 +65,14 @@ internal fun SwipeableChatRow(
     var level by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val labels = ChatSwipeAction.entries.associateWith { actionLabel(row, it) }
-    val actions = ChatSwipeAction.entries.map { action ->
-        CustomAccessibilityAction(labels.getValue(action)) {
-            onAction(action)
-            true
-        }
+    // Remembered so a recomposition of the list does not hand every ChatRow a fresh (unequal) action list.
+    val actions = remember(labels, onAction) {
+        ChatSwipeAction.entries.map { action ->
+            CustomAccessibilityAction(labels.getValue(action)) {
+                onAction(action)
+                true
+            }
+        }.toImmutableList()
     }
     val dragState = rememberDraggableState { delta ->
         scope.launch {

@@ -21,6 +21,8 @@ import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.feature.home.R
 import com.aether.feature.home.model.FolderEditorUi
 import com.aether.feature.home.model.FolderRule
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 
 /**
  * Create / edit a custom folder: a name, an optional emoji and automatic assignment rules. Chats matching any
@@ -47,12 +49,12 @@ internal fun FolderEditor(editor: FolderEditorUi, events: HomeEvents) {
                     label = stringResource(R.string.home_folder_emoji),
                     tag = HomeTestTags.FOLDER_EMOJI,
                 )
-                RuleSection(stringResource(R.string.home_folder_include), FolderRule.entries, editor.include, "include") {
+                RuleSection(stringResource(R.string.home_folder_include), INCLUDE_RULES, editor.include, "include") {
                     events.onEditorChange(editor.toggleInclude(it))
                 }
                 RuleSection(
                     stringResource(R.string.home_folder_exclude),
-                    FolderRule.entries.filterNot { it.includeOnly },
+                    EXCLUDE_RULES,
                     editor.exclude,
                     "exclude",
                 ) { events.onEditorChange(editor.toggleExclude(it)) }
@@ -77,7 +79,13 @@ internal fun FolderEditor(editor: FolderEditorUi, events: HomeEvents) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RuleSection(title: String, rules: List<FolderRule>, chosen: List<FolderRule>, kind: String, onToggle: (FolderRule) -> Unit) {
+private fun RuleSection(
+    title: String,
+    rules: ImmutableList<FolderRule>,
+    chosen: ImmutableList<FolderRule>,
+    kind: String,
+    onToggle: (FolderRule) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             title,
@@ -113,3 +121,6 @@ private fun ruleLabel(rule: FolderRule): String = stringResource(
 
 private const val MAX_NAME = 24
 private const val MAX_EMOJI = 4
+
+private val INCLUDE_RULES: ImmutableList<FolderRule> = FolderRule.entries.toImmutableList()
+private val EXCLUDE_RULES: ImmutableList<FolderRule> = FolderRule.entries.filterNot { it.includeOnly }.toImmutableList()
