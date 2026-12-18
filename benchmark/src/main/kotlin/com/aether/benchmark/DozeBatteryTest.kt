@@ -31,7 +31,7 @@ class DozeBatteryTest {
     fun setUp() {
         BenchmarkFixture.prepare()
         shell("am force-stop ${BenchmarkFixture.PACKAGE}")
-        val launch = shell("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p ${BenchmarkFixture.PACKAGE}")
+        val launch = shell("am start -W -n ${BenchmarkFixture.PACKAGE}/com.aether.app.MainActivity")
         check("Status: ok" in launch) { "Launcher failed: $launch" }
         check(device.wait(Until.hasObject(By.res("home-list")), LAUNCH_TIMEOUT_MS)) { "Home did not appear" }
         // Let startup work (relay connect attempts, WorkManager scheduling) settle before measuring.
