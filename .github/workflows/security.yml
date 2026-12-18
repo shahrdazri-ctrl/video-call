@@ -34,6 +34,10 @@ jobs:
       - name: Audit script self-test
         run: python3 scripts/test_security_audit.py
       - name: Merge release manifest and lint :app
+        env:
+          # The release build refuses placeholder endpoints; the audit only needs a public HTTPS host to merge against.
+          AETHER_RELEASE_API_URL: ${{ vars.AETHER_RELEASE_API_URL || 'https://chat.example.org' }}
+          AETHER_RELEASE_RP_ID: ${{ vars.AETHER_RELEASE_RP_ID || 'chat.example.org' }}
         run: ./gradlew :app:processReleaseMainManifest :app:lintDebug --continue
       - name: Static security audit
         run: >
