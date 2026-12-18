@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.LayoutDirection
 import com.aether.core.designsystem.placeholder.ThumbHashBytes
 import com.aether.core.designsystem.theme.AetherTheme
@@ -90,6 +91,17 @@ class AlbumViewsTest {
     fun mosaicStartsAtTheLeftInLtr() {
         rule.setContent { AetherTheme { AlbumMosaic(items, thumbnails, onOpen = {}) } }
         assertEquals(0f, rule.onNodeWithContentDescription("Photo 1").fetchSemanticsNode().boundsInRoot.left, 1f)
+    }
+
+    @Test
+    fun lightboxSwipesToTheNextItemWhenNotZoomed() {
+        rule.setContent {
+            AetherTheme { AlbumLightbox(items, initialIndex = 0, thumbnails = thumbnails, onPlayVideo = {}, onDismiss = {}) }
+        }
+        rule.onNodeWithText("1 / 3").assertIsDisplayed()
+        rule.onRoot().performTouchInput { swipeLeft() }
+        rule.waitForIdle()
+        rule.onNodeWithText("2 / 3").assertIsDisplayed()
     }
 
     @Test
