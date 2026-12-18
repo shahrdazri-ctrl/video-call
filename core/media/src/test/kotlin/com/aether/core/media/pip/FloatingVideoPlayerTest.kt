@@ -2,12 +2,15 @@ package com.aether.core.media.pip
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.media3.datasource.FileDataSource
 import androidx.test.core.app.ApplicationProvider
@@ -89,6 +92,24 @@ class FloatingVideoPlayerTest {
             FloatingCorner.BOTTOM_END, w, h, root.width.toFloat(), root.height.toFloat(), margin, 0f, 0f,
         )
         rule.onRoot().performTouchInput { click(Offset(window.left + w / 2, window.top + h / 4)) }
+        rule.onNodeWithContentDescription("Close video").assertExists()
+        rule.runOnIdle { controller.close() }
+    }
+
+    @Test
+    fun inRtlTheEndCornerIsOnTheLeft() {
+        rule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                AetherTheme { FloatingVideoPlayer(controller, onExpand = {}) }
+            }
+        }
+        rule.runOnIdle { controller.popOut(uri, "msg-5", aspect = PORTRAIT) }
+        rule.waitForIdle()
+        val root = rule.onRoot().fetchSemanticsNode().size
+        val (w, h) = FloatingWindowMath.size(PORTRAIT, root.width.toFloat())
+        val margin = with(rule.density) { 12.dp.toPx() }
+        val top = root.height - h - margin
+        rule.onRoot().performTouchInput { click(Offset(margin + w / 2, top + h / 4)) }
         rule.onNodeWithContentDescription("Close video").assertExists()
         rule.runOnIdle { controller.close() }
     }
