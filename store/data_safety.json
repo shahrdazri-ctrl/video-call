@@ -1,0 +1,88 @@
+{
+  "schema": "aether-data-safety/1",
+  "source": "store/DATA_SAFETY.md",
+  "app": {
+    "application_id": "com.aether.messenger",
+    "version_name": "1.0.0-rc1",
+    "version_code": 1
+  },
+  "collects_or_shares_data": true,
+  "encrypted_in_transit": true,
+  "end_to_end_encrypted_content_excluded": true,
+  "deletion": {
+    "user_can_request_deletion": "partial",
+    "deletable_in_app": ["username", "passkeys", "registration_lock", "push_endpoint", "linked_devices"],
+    "account_deletion_endpoint": false,
+    "gap": "G18"
+  },
+  "collected": [
+    {
+      "play_category": "personal_info",
+      "play_type": "phone_number",
+      "collected": true,
+      "shared": false,
+      "optional": true,
+      "ephemeral": false,
+      "purposes": ["account_management", "fraud_prevention_security_and_compliance"],
+      "stored_as": "HMAC-SHA256(server pepper, E.164) in users.phone_hash and verification_sessions.phone_hash",
+      "plaintext_retained": false,
+      "service_providers": ["sms_gateway"],
+      "evidence": [
+        "backend/migrations/0001_core_schema.sql",
+        "backend/migrations/0002_auth_state.sql",
+        "backend/internal/auth/phone.go"
+      ]
+    },
+    {
+      "play_category": "personal_info",
+      "play_type": "user_ids",
+      "collected": true,
+      "shared": false,
+      "optional": true,
+      "ephemeral": false,
+      "purposes": ["app_functionality"],
+      "stored_as": "usernames.username",
+      "plaintext_retained": true,
+      "service_providers": [],
+      "evidence": ["backend/migrations/0005_usernames.sql"]
+    },
+    {
+      "play_category": "device_or_other_ids",
+      "play_type": "device_or_other_ids",
+      "collected": true,
+      "shared": false,
+      "optional": true,
+      "ephemeral": false,
+      "purposes": ["app_functionality"],
+      "stored_as": "devices.push_kind, devices.push_address (FCM token or UnifiedPush URL), devices.auth_key (public key)",
+      "plaintext_retained": true,
+      "service_providers": ["fcm_or_unifiedpush_distributor"],
+      "evidence": [
+        "backend/migrations/0001_core_schema.sql",
+        "backend/migrations/0004_identity_agreement_push.sql",
+        "core/sync/src/main/kotlin/com/aether/core/sync/push/FcmPushProvider.kt"
+      ]
+    }
+  ],
+  "not_collected": [
+    {"data": "messages", "reason": "end_to_end_encrypted", "server_form": "opaque envelope, deleted on ack, max 30 days"},
+    {"data": "photos_videos_files_audio", "reason": "end_to_end_encrypted", "server_form": "opaque blob, 30-day retention"},
+    {"data": "call_media", "reason": "end_to_end_encrypted_sframe", "server_form": "forwarded, not stored", "note": "call signalling metadata is not end-to-end encrypted (G15)"},
+    {"data": "profile_name_avatar_about", "reason": "client_encrypted_profile", "server_form": "users.encrypted_profile"},
+    {"data": "contacts", "reason": "oprf_blinded_discovery", "server_form": "16-bit bucket and blinded point per request; not stored"},
+    {"data": "location", "reason": "end_to_end_encrypted", "server_form": "inside message envelopes"},
+    {"data": "backups", "reason": "client_encrypted", "server_form": "opaque chunks and sealed manifests"},
+    {"data": "crash_logs_diagnostics", "reason": "opt_in_local_only", "server_form": "none; shared only by the user through the system share sheet"},
+    {"data": "app_activity", "reason": "not_recorded", "server_form": "no per-request access log; presence relayed, not stored"},
+    {"data": "advertising_id_analytics", "reason": "no_sdk", "server_form": "none"},
+    {"data": "financial_health_email_calendar", "reason": "not_accessed", "server_form": "none"}
+  ],
+  "transient": [
+    {"data": "ip_address", "where": ["gateway", "turn", "sfu"], "retention": "not logged by the gateway; TURN/SFU depend on deployment"},
+    {"data": "link_preview_url", "where": ["GET /v1/preview"], "retention": "in-memory cache, 1 h, max 4096 entries"},
+    {"data": "gif_search_terms", "where": ["configured GIF proxy"], "retention": "proxy unset by default (feature off)"}
+  ],
+  "third_party_downloads": [
+    {"host": "alphacephei.com", "what": "on-device speech-to-text models", "user_initiated": true}
+  ]
+}

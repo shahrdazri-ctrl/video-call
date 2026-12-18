@@ -1,0 +1,29 @@
+Aether is a private messenger for text, voice notes, photos, video, voice and video calls and stories. Everything you send is end-to-end encrypted on your phone, and the app is built to keep working when the network is slow, crowded or keeps dropping.
+
+PRIVATE BY DESIGN
+• End-to-end encryption for every chat, group, story, file and call. New conversations start with a post-quantum key agreement (X25519 combined with ML-KEM-768), then use the Double Ratchet, so each message has its own key.
+• Groups of up to 1,024 members use Sender Keys. When someone leaves, the keys are replaced, and they cannot read new messages.
+• Messages, media, profiles and backups reach our servers only in encrypted form. Phone numbers are stored only as a keyed hash, and finding friends from your contacts uses a privacy-preserving lookup that sends blinded values, never your contacts' phone numbers.
+• Verify a contact's safety number or scan their QR code to make sure nobody is in the middle.
+• Your messages are stored on your phone in an encrypted database whose key is protected by the phone's secure hardware.
+• App lock with fingerprint, face or PIN; a locked vault for private chats, with a decoy PIN; screenshot blocking for sensitive chats and view-once media.
+• Encrypted backups that only your 64-character recovery key or your passkey can open.
+
+MADE FOR SLOW NETWORKS
+• Aether measures your connection and adapts. On 2G it bundles messages, sends delivery receipts in batches and pauses typing indicators to save data.
+• Messages you write offline are queued on your phone and delivered in order, exactly once, when the network returns.
+• Photos and videos show a tiny blurred preview instantly, and uploads resume where they stopped, in 64 KB steps, instead of starting over.
+• Calls switch to audio-only with a low-bitrate voice codec and loss protection when the signal gets weak, and switch video back on when it recovers.
+• Link previews are fetched by our server, so the website never sees your IP address.
+
+EVERYTHING YOU NEED TO STAY IN TOUCH
+• Replies, reactions, edits, threads, polls, checklists, pinned messages, scheduled and silent messages, disappearing messages.
+• Voice notes with on-device transcription, video circles, a photo editor, a video trimmer, stickers and documents up to 2 GB.
+• Voice and video calls, group calls with up to 64 people, screen sharing, live captions generated on your phone, push-to-talk and watching videos together.
+• Stories for close friends or everyone, which disappear after 24 hours.
+• Communities, broadcast channels, invite links and QR codes.
+• Use Aether on up to five more devices. Link a new device by scanning a QR code and bring your recent history with you, encrypted end to end.
+• Five themes, per-chat wallpapers, home-screen widgets, and support for right-to-left languages, large fonts and screen readers. Available in English, Spanish, French, Arabic and Hindi.
+
+OPEN ABOUT SECURITY
+Our threat model, the metadata our servers can see, and how to report a vulnerability are published in the project's SECURITY.md. Crash reports are off by default; if you turn them on, they stay on your phone, contain no messages or personal details, and are shared only if you choose to send one.
