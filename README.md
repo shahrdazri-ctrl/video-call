@@ -9,14 +9,13 @@
 ![AGP](https://img.shields.io/badge/AGP-8.10.1-3DDC84?logo=android&logoColor=white)
 ![minSdk](https://img.shields.io/badge/minSdk-26-informational)
 ![Go](https://img.shields.io/badge/backend-Go%201.26-00ADD8?logo=go&logoColor=white)
-![Phases](https://img.shields.io/badge/phases-127%20%2F%20200-orange)
+![Phases](https://img.shields.io/badge/phases-196%20%2F%20200-brightgreen)
 
 </div>
 
-> **Project status: in development. 127 of 200 phases are done.**
-> The core platform is built and tested: the encrypted database, cryptography, networking with offline sync, media pipeline, calling engine, design system, settings and the Go backend.
-> The chat, home, groups, calls and stories screens are not built yet, and the app is not wired into one navigable product.
-> Start with **[`docs/HANDOFF.md`](docs/HANDOFF.md)**. It lists exactly what remains and gives ready-to-run instructions for the next engineer or agent.
+> **Project status: release candidate. 196 of 200 phases are done.**
+> Every product surface is built and wired into one navigable app: onboarding and passkey registration, home and search, 1:1 and group chat, groups, communities and channels, voice and video calls, stories, settings, widgets and deep links. The app launches on the CI emulator, where `LaunchSmokeTest` takes a fresh install into onboarding.
+> What remains is the release tail: store assets (197), the full regression run (198), the hygiene sweep (199) and the release tag (200). Open protocol and measurement gaps are listed honestly in **[`docs/HANDOFF.md`](docs/HANDOFF.md#5-known-gaps--risks)** and **[`SECURITY.md`](SECURITY.md#known-limitations)**.
 
 ---
 
@@ -26,13 +25,15 @@
 2. [Screenshots](#screenshots)
 3. [Implementation status](#implementation-status)
 4. [Architecture](#architecture)
-5. [Technology](#technology)
-6. [Getting started](#getting-started)
-7. [Testing & quality gates](#testing--quality-gates)
-8. [Continuous integration](#continuous-integration)
-9. [Repository layout](#repository-layout)
-10. [Security model](#security-model)
-11. [Hand-off & contributing](#hand-off--contributing)
+5. [Low-bandwidth results](#low-bandwidth-results)
+6. [Technology](#technology)
+7. [Getting started](#getting-started)
+8. [Testing & quality gates](#testing--quality-gates)
+9. [Continuous integration](#continuous-integration)
+10. [Repository layout](#repository-layout)
+11. [Security model](#security-model)
+12. [Documentation](#documentation)
+13. [Hand-off & contributing](#hand-off--contributing)
 
 ---
 
@@ -48,9 +49,15 @@ Aether is a 200-phase build of a flagship Android messenger, specified in [`docs
 
 ## Screenshots
 
-> These images come from the automated screenshot tests (Roborazzi with Robolectric, native graphics).
-> They show the shipped design-system components and the finished **Settings** feature, exactly as they render.
-> Screenshots of the chat, home and call screens will be added once those features land ([hand-off](docs/HANDOFF.md)).
+> These images come from the automated screenshot tests (Roborazzi with Robolectric, native graphics), so they show the shipped composables exactly as they render.
+
+**Product screens: home, conversation, group call (right-to-left), story viewer**
+<p>
+<img src="feature/home/src/test/snapshots/Dark/Home_Populated.png" alt="Home chat list with story rings, smart-folder chips, pinned chats, typing and recording indicators" width="24%"/>
+<img src="feature/chat/src/test/snapshots/conversation/Dark/Timeline.png" alt="Conversation with clustered bubbles, a reaction, an unread divider, a poll with thread replies and the frosted composer dock" width="24%"/>
+<img src="feature/calls/src/test/snapshots/Rtl/GroupGrid.png" alt="Group call grid in a right-to-left layout" width="24%"/>
+<img src="feature/stories/src/test/snapshots/stories/Dark/ViewerText.png" alt="Story viewer showing a text story" width="24%"/>
+</p>
 
 **Conversation building blocks: Obsidian Velvet (default dark)**
 <img src="docs/screenshots/hero_obsidian_dark.png" alt="Clustered message bubbles, reaction bloom overlay, delivery ticks, voice recorder, waveform scrubber, 2G telemetry pill and floating navigation pill" width="100%"/>
@@ -68,32 +75,34 @@ Aether is a 200-phase build of a flagship Android messenger, specified in [`docs
 <img src="docs/screenshots/settings_font_scale_200.png" alt="Settings root, backup and accessibility screens at 200 percent font scale" width="80%"/>
 <img src="docs/screenshots/bubbles_rtl_and_200pct.png" alt="Message bubbles in right-to-left and at 200 percent font scale" width="80%"/>
 
-The full set of snapshots is in `core/designsystem/src/test/snapshots/` (85 images: 17 components in 5 variants) and `feature/settings/src/test/snapshots/` (20 images).
+Every module with UI keeps its goldens in `src/test/snapshots/` (326 images across the design system and the seven features, in light, dark, right-to-left and 200 % font variants). `./gradlew verifyRoborazziDebug` fails on any pixel change.
 
 ## Implementation status
 
 The authoritative record is [`PHASE_LEDGER.md`](PHASE_LEDGER.md): one row per verified phase, with the files involved, the verification command and its result, and the commit hash.
 
-| Epoch | Phases | Status | Notes |
+| Epoch | Phases | Status | Highlights |
 |---|---|---|---|
-| 1 · Foundation & backend | 001–020 | 🟡 18/20 | Done: toolchain, convention plugins, 18 modules, wire schema, Zstd dictionary, Go backend, SQLCipher database. **Open: 019** (app DI wiring, WIP branch) and **020** (gate). |
-| 2 · Design system | 021–040 | ✅ 20/20 | 267 tests, including 85 screenshot goldens; Compose stability gate reports 0 unstable parameters on hot paths. |
-| 3 · Cryptography | 041–060 | ✅ 20/20 | 157 tests, including RFC known-answer vectors and adversarial suites. |
-| 4 · Networking & offline sync | 061–080 | ✅ 20/20 | 141 tests, including chaos delivery on simulated 2G with 25% packet loss. |
-| 5 · Onboarding, home, 1:1 chat | 081–100 | ⬜ 0/20 | Chat **WIP branch** exists (unverified). |
-| 6 · Power messaging, groups | 101–120 | ⬜ 0/20 | Chat and groups **WIP branches** exist (unverified). |
-| 7 · Media pipeline | 121–140 | 🟡 19/20 | 118 tests. **Open: 140** (gate). |
-| 8 · Calling | 141–160 | 🟡 19/20 | Engine done (167 tests). **Open:** the call UI in `:feature:calls` (WIP) and gate **160**. |
-| 9 · Stories, multi-device, privacy | 161–180 | 🟡 11/20 | Settings phases 167–177 done (65 tests, 5 languages). **Open:** 161–166, 178–180. |
-| 10 · Performance & release | 181–200 | ⬜ 0/20 | Not started. |
+| 1 · Foundation & backend | 001–020 | ✅ 20/20 | Toolchain, convention plugins, 18 modules, wire schema, Zstd dictionary, Go backend, SQLCipher database, full Hilt graph and navigation host. |
+| 2 · Design system | 021–040 | ✅ 20/20 | Tokens, glass, motion, haptics, bubbles, ThumbHash, adaptive panes; Roborazzi goldens. |
+| 3 · Cryptography | 041–060 | ✅ 20/20 | PQXDH, Double Ratchet, Sender Keys, safety numbers, vault, backups; RFC known-answer and adversarial suites. |
+| 4 · Networking & offline sync | 061–080 | ✅ 20/20 | Network quality estimator, QUIC with WebSocket fallback, outbox, delta sync, chaos delivery on simulated 2G. |
+| 5 · Onboarding, home, 1:1 chat | 081–100 | ✅ 20/20 | Onboarding, phone + passkey auth, OPRF contact discovery, home hub, search, conversation screen. |
+| 6 · Power messaging, groups | 101–120 | ✅ 20/20 | Edits, disappearing and view-once, threads, polls, checklists, pins; 1,024-member Sender-Key groups, communities, channels. |
+| 7 · Media pipeline | 121–140 | ✅ 20/20 | Transcoders, resumable 64 KB encrypted chunks, voice notes, video circles, editors, gallery. |
+| 8 · Calling | 141–160 | ✅ 20/20 | 6 kbps Opus, degradation FSM, SFrame, Telecom, group calls, captions, push-to-talk, call UI. |
+| 9 · Stories, multi-device, privacy | 161–180 | ✅ 20/20 | Stories, device linking, history transfer, multi-device sync, settings, widgets, deep links. |
+| 10 · Performance & release | 181–200 | 🟡 16/20 | Baseline profiles, macrobenchmarks, chaos E2E, fuzzing, security audit, R8, ABI splits, crash reporter, reproducible builds, docs. **Open:** 197–200. |
 
-About **1,060 JVM unit, Robolectric and screenshot tests**, plus about 75 Go test functions, all pass on `main`.
+Declared test counts (from the sources): about **1,480** JVM, Robolectric and screenshot test methods, **28** instrumentation tests, **7** macrobenchmark and Doze tests, about **130** Go test and fuzz functions, and **23** Python self-tests for the CI scripts.
 
 ## Architecture
 
+The full description, with generated module graph, protocol sequence diagrams and the 2G state machines, is in **[`ARCHITECTURE.md`](ARCHITECTURE.md)**.
+
 ```mermaid
 graph TD
-  app[":app — Hilt root, NavHost, services"] --> F
+  app[":app — Hilt root, NavHost, platform surfaces"] --> F
   subgraph F[Feature modules — never depend on each other]
     auth[":feature:auth"]; home[":feature:home"]; chat[":feature:chat"]; groups[":feature:groups"]
     calls[":feature:calls"]; stories[":feature:stories"]; settings[":feature:settings"]
@@ -115,20 +124,35 @@ graph TD
 - **Module boundaries** are enforced by `./gradlew verifyModuleBoundaries`. Cross-feature navigation goes through the type-safe contract in `core/common/.../navigation/AetherDestination.kt`.
 - **Build logic** lives in convention plugins in `build-logic/` (`aether.android.library`, `.compose`, `.hilt`, `.feature`, `.application`, `aether.jvm.library`, `aether.quality`).
 
-| Module | Responsibility (implemented) |
+| Module | Responsibility |
 |---|---|
-| `:core:common` | Dispatchers, `AppResult`, monotonic ULID, UUIDv7, `Clock`, `SafeLogger` with PII redaction, constant-time helpers, navigation contract |
+| `:app` | Hilt root, `AetherNavHost` over every destination, core bindings, startup, notifications, widgets, share targets, shortcuts and deep links |
+| `:core:common` | Dispatchers, `AppResult`, monotonic ULID, UUIDv7, `Clock`, `SafeLogger` with PII redaction, constant-time helpers, navigation contract, zero-PII crash reporter |
 | `:core:proto` | `proto/aether_wire.proto` compiled to Kotlin lite (client) and Go (server) |
 | `:core:designsystem` | Tokens, typography with bundled fonts, glass, motion, haptics, icons, mesh wallpaper, bubbles, ThumbHash decoder, waveform, sheets, avatars, adaptive panes, lightbox, theme store |
-| `:core:database` | Room + SQLCipher 4 (35 entities), FTS5 and FTS4 search, paging DAOs, DataStore preferences |
-| `:core:crypto` | Keystore/StrongBox, primitives, PQXDH, Double Ratchet, Sender Keys, safety numbers, chunked media cipher, multi-device linking, sealed sender, app lock, vault and decoy PIN, backup and restore, key transparency |
-| `:core:network` | Network quality estimator and policy, Cronet/OkHttp with pinning, transport socket with fallback, wire codec, heartbeat, backoff and circuit breaker, priority scheduler, bandwidth meter, link previews, chaos simulator |
-| `:core:sync` | Outbox, delta sync, HLC/CRDT reconciliation, connection migration, WorkManager chains, push wake-up, Nearby mesh, HTTP prekey and backup adapters |
-| `:core:media` | ThumbHash encoder, image and video transcoders, resumable encrypted upload, encrypted Media3 DataSource, auto-download, Opus voice notes, Vosk transcription, video circles, camera, photo editor, trimmer, stickers, documents, albums, PiP player, gallery picker |
+| `:core:database` | Room + SQLCipher 4, FTS5 search, paging DAOs, exported schema migrations, DataStore preferences |
+| `:core:crypto` | Keystore/StrongBox, primitives, PQXDH, Double Ratchet, Sender Keys, safety numbers, chunked media cipher, multi-device linking, sealed sender, app lock, vault and decoy PIN, backup and restore, key transparency, discovery OPRF |
+| `:core:network` | Network quality estimator and policy, Cronet/OkHttp, transport socket with fallback, wire codec, heartbeat, backoff and circuit breaker, priority scheduler, bandwidth meter, link previews, chaos simulator |
+| `:core:sync` | Outbox, delta sync, HLC/CRDT reconciliation, Sender-Key fan-out, repositories, multi-device self-sync, history transfer, WorkManager chains, push wake-up, Nearby mesh |
+| `:core:media` | ThumbHash encoder, image and video transcoders, resumable encrypted upload, encrypted Media3 DataSource, auto-download, Opus voice notes, Vosk transcription, video circles, camera, editors, stickers, documents, albums, gallery picker |
 | `:core:webrtc` | PeerConnection factory, Opus SDP munging with RED, SVC and simulcast, audio-first degradation FSM, ICE/TURN, SFrame E2EE, Telecom, CallStyle, call controller, noise suppression, LiveKit group calls, screen share, spatial audio, captions, push-to-talk, Watch-Together, call history |
-| `:feature:settings` | Privacy, security, theme studio, per-chat appearance, notifications, storage, backup, language (en/es/ar/hi/fr), accessibility |
-| `:feature:auth`, `:home`, `:chat`, `:groups`, `:calls`, `:stories` | **Not built yet**. See the hand-off. |
-| `:benchmark` | Module scaffolded; the benchmarks themselves are Epoch 10 work |
+| `:feature:auth` | Onboarding, phone and passkey registration, profile and avatar studio, contact discovery, device linking |
+| `:feature:home` | Chat list, smart folders, swipe gestures and quick peek, global search, archive |
+| `:feature:chat` | Conversation, composer, reactions, replies, threads, polls, checklists, pins, edits, view-once, scheduled messages |
+| `:feature:groups` | Groups, permissions and audit log, invites and join requests, communities, channels, live location, contact cards, events, export |
+| `:feature:calls` | 1:1 and group call screens, escalation consent, PiP, captions, push-to-talk, Watch-Together, call history |
+| `:feature:stories` | Story hub, viewer with progressive prefetch, creator studio |
+| `:feature:settings` | Privacy, security, theme studio, per-chat appearance, notifications, storage, backup, language (en/es/ar/hi/fr), accessibility, linked devices, diagnostics |
+| `:benchmark` | Baseline-profile generator, startup, scroll and idle-memory macrobenchmarks, Doze test |
+
+## Low-bandwidth results
+
+Measured results, each linked to the test that produces it, are in **[`LOW_BANDWIDTH_BENCHMARKS.md`](LOW_BANDWIDTH_BENCHMARKS.md)**. In short:
+
+- ThumbHash placeholders of 19–24 bytes; media in exactly 65,536-byte encrypted chunks that resume at chunk granularity, including through a 2G link emulator.
+- 2G calls negotiate 8 kbps Opus with FEC, DTX and RED, dropping to a 6 kbps floor when the degradation FSM protects audio.
+- An offline backlog of 100-character messages costs 86.8 bytes per message on the wire. A single isolated 100-character message costs 186–217 bytes, above the 140-byte target (gap G8).
+- The phase-195 smoke flow passes 10/10 steps through a real-time 32 kbps / 800 ms RTT / 25 % loss link with blackouts.
 
 ## Technology
 
@@ -151,7 +175,13 @@ The debug APK is written to `app/build/outputs/apk/debug/`. Install it with:
 ```bash
 ./gradlew :app:installDebug
 ```
-> The current `:app` is the shell from Phase 003: it launches to a branded screen. The full navigation host and Hilt graph are on the `handoff/wip-integration` branch (Phase 019) and are not merged yet. See the hand-off.
+> The gateway URL is compiled into `BuildConfig` from the `aether.apiUrl` Gradle property (`gradle.properties`; override with `-Paether.apiUrl=https://…`). The debug build trusts user-installed CAs so it can reach the docker-compose stack's self-signed certificate; release builds trust system CAs only.
+
+A release build (R8 full mode, three ABIs) and the store bundle:
+```bash
+./gradlew :app:assembleRelease :app:bundleRelease
+```
+Without the signing variables the release falls back to the debug key; `-Paether.requireReleaseSigning=true` makes missing signing secrets an error (see `.github/workflows/release.yml`).
 
 ### Run the backend locally
 ```bash
@@ -164,6 +194,11 @@ cd backend && make build && ./bin/gateway
 Configuration comes from `AETHER_*` environment variables; see `backend/docker-compose.yml` and `backend/internal/config/config.go`. Set `AETHER_DEV_OTP` to enable the fixed development OTP code. Run the integration tests against the live stack with:
 ```bash
 cd backend && make it
+```
+
+To bring up the whole stack, run the migrations and the end-to-end smoke test (multi-client E2EE messaging, chunked media, call signalling) in one step:
+```bash
+scripts/run_e2e_stack.sh
 ```
 
 ### Regenerate artefacts
@@ -187,48 +222,69 @@ The first regenerates the Go protobuf bindings. The second retrains the reproduc
 | Instrumentation (device or emulator) | `./gradlew connectedDebugAndroidTest` |
 | Compose stability gate | `./gradlew assembleRelease -Paether.composeReports=true && scripts/compose_stability_gate.py` |
 | No secrets in logs | `scripts/verify_no_secrets_in_logs.sh` |
+| Security audit | `python3 scripts/security_audit.py` |
+| Battery audit | `python3 scripts/battery_audit.py` |
+| Macrobenchmarks (device or emulator) | `./gradlew :benchmark:connectedBenchmarkReleaseAndroidTest` then `scripts/check_benchmark_budgets.py` |
+| Release shrinking, size, reproducibility | `scripts/verify_release_shrinking.py`, `scripts/check_apk_size.py`, `scripts/verify_reproducible_build.sh` |
+| 2G chaos suite | `scripts/run_chaos_suite.sh` |
 | Backend | `cd backend && go vet ./... && go test -race ./...` |
+| Backend stack + smoke | `scripts/run_e2e_stack.sh` |
 | Ledger hash backfill | `scripts/ledger_backfill.sh` |
 
 ## Continuous integration
 
-`.github/workflows/android.yml` runs on every push:
-1. **Build, unit tests and static analysis**: module boundaries, ktlint, detekt, unit tests and `assembleDebug`. The debug APK and test reports are uploaded as artifacts.
-2. **Emulator instrumentation**: Android API 34 emulator on x86_64 with KVM, through `reactivecircus/android-emulator-runner`, running `connectedDebugAndroidTest`. This is where the SQLCipher encryption, Keystore and real-codec media tests run.
-3. **Go backend**: `go vet`, `go test -race`, and `docker compose config` validation.
+| Workflow | What it runs |
+|---|---|
+| `android.yml` (every push) | Module boundaries, ktlint, detekt, Android Lint, unit and screenshot tests, `assembleDebug`; an API 34 x86_64 emulator running `connectedDebugAndroidTest` for every module (SQLCipher encryption and crash recovery, Keystore, real-codec media, `LaunchSmokeTest`, StrictMode compliance, LeakCanary memory stress); Go `vet`, `test -race` and `docker compose config`. |
+| `benchmark.yml` | Baseline and startup profile generation, startup / scroll / idle-memory macrobenchmarks with budget checks, Doze and battery audit (API 34 emulator). |
+| `chaos.yml` | The 2G chaos suite against an in-process gateway and against the docker stack. |
+| `e2e-stack.yml` | `docker compose up`, migrations and the end-to-end smoke test. |
+| `compose-stability.yml` | Compose compiler reports for all features and the stability gate (0 unstable parameters). |
+| `security.yml` | Static security audit, secrets-in-logs scan, `govulncheck`, dependency graph and dependency review. |
+| `release.yml` | R8 full-mode release with keep-rule verification, APK size budget, reproducible build check, signed release artifacts from repository secrets. |
 
 ## Repository layout
 
 ```
-app/                 Application module (Hilt root, startup, manifest)
-benchmark/           Macrobenchmark / Baseline Profile module (Epoch 10)
+app/                 Application module (Hilt root, navigation host, startup, platform surfaces)
+benchmark/           Baseline profiles, macrobenchmarks, Doze test
 build-logic/         Gradle convention plugins
 core/<module>/       Core layers (see Architecture)
 feature/<module>/    Feature screens
 proto/               aether_wire.proto (shared client/server schema)
-backend/             Go gateway, migrations, docker-compose, Coturn & LiveKit config
+backend/             Go gateway, migrations, docker-compose, Coturn & LiveKit config, chaos and smoke clients
 tools/zdict/         Deterministic Zstd dictionary trainer
-scripts/             Ledger backfill, Compose stability gate, secrets-in-logs scanner
-config/detekt/       Detekt rules (raw Log/println and TODO/FIXME are build failures)
+scripts/             CI gates: ledger, stability, security, battery, benchmarks, release, chaos, e2e stack
+config/detekt/       Detekt rules (raw Log/println and placeholder comments are build failures)
 docs/                Master spec, hand-off guide, screenshots
+ARCHITECTURE.md      Module graph, protocols, 2G state machines, data flow, backend
+SECURITY.md          Threat model and vulnerability disclosure policy
+LOW_BANDWIDTH_BENCHMARKS.md  Measured wire sizes, media and 2G results
 PHASE_LEDGER.md      Per-phase record of what was built and how it was verified
 CLAUDE.md            Conventions every contributor/agent must follow
 ```
 
 ## Security model
 
-- Messages are encrypted on the device with PQXDH and the Double Ratchet. Groups use Sender Keys, rotated whenever a member is removed. The relay stores only ciphertext; the backend schema has no plaintext message columns, and a test enforces that.
+- Messages are encrypted on the device with PQXDH (X25519 + ML-KEM-768) and the Double Ratchet with header encryption. Groups and stories use Sender Keys, rotated whenever a member is removed or an audience shrinks. The relay stores only ciphertext; the backend schema has no plaintext message columns, and `TestSchemaHasNoPlaintextMessageColumns` enforces that.
 - Local data lives in SQLCipher. Its 256-bit passphrase is wrapped by an AES-GCM key held in the Android Keystore (StrongBox when the device has it).
 - Logging goes only through `SafeLogger`, which redacts phone numbers, emails, tokens and long key-like strings. Detekt fails the build on raw `android.util.Log` or `println`.
 - Backups are encrypted on the device with a key derived by Argon2id from a 64-character recovery key or a passkey PRF.
-- **Known protocol gaps** are tracked in [`docs/HANDOFF.md`](docs/HANDOFF.md#known-gaps--risks). One example: the backend does not yet serve the separate X25519 identity key.
+- The threat model, what the server can and can not see, the known limitations (for example, sealed sender is implemented but not yet used by the default outbox) and the vulnerability disclosure policy are in **[`SECURITY.md`](SECURITY.md)**.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Generated module graph, E2EE protocol flows, 2G adaptation state machines, sync/outbox/relay data flow, backend services |
+| [`SECURITY.md`](SECURITY.md) | Threat model, server-visible metadata, known limitations, coordinated disclosure |
+| [`LOW_BANDWIDTH_BENCHMARKS.md`](LOW_BANDWIDTH_BENCHMARKS.md) | Wire sizes, compression, ThumbHash, 64 KB resume, Opus, 2G chaos results, CI-only device budgets |
+| [`docs/HANDOFF.md`](docs/HANDOFF.md) | Current state, remaining phases, known gaps, environment notes |
+| [`docs/MASTER_PROMPT.md`](docs/MASTER_PROMPT.md) | The 200-phase specification |
+| [`PHASE_LEDGER.md`](PHASE_LEDGER.md) | Per-phase verification record |
 
 ## Hand-off & contributing
 
-**[`docs/HANDOFF.md`](docs/HANDOFF.md)** is the operational guide for continuing the project. It covers:
-- the exact repository state and what the work-in-progress branches contain;
-- the remaining phases, grouped into ordered work packages with dependencies;
-- a ready-to-paste prompt for each work package, for an autonomous coding agent;
-- the bindings `:app` must provide, known gaps, and environment gotchas.
+**[`docs/HANDOFF.md`](docs/HANDOFF.md)** is the operational guide for continuing the project: the exact state, the remaining release phases, the known gaps with their status, and environment gotchas.
 
-Contributors and agents must follow [`CLAUDE.md`](CLAUDE.md): one commit per phase (`phase-NNN: …`), a ledger row in the same commit, a green verification gate before moving on, no placeholders, and no raw logging.
+Contributors and agents must follow [`CLAUDE.md`](CLAUDE.md): one commit per phase (`phase-NNN: …`), a ledger row in the same commit, a green verification gate before moving on, no placeholders, and no raw logging. Security issues go through the private process in [`SECURITY.md`](SECURITY.md), never public issues.

@@ -1,0 +1,177 @@
+# Low-bandwidth benchmarks
+
+Aether is designed to stay usable on a congested 2G link: about 32 kbps, 800 ms round-trip time and 25 % packet
+loss. This page lists the measured results that back that claim. Every number links to the test or script that
+produces it, and states where it was measured. A number that is enforced on CI but has not been measured in a local
+run says so, and names the workflow that measures it.
+
+Targets come from the definition-of-done matrix in [`docs/MASTER_PROMPT.md`](docs/MASTER_PROMPT.md) §7.
+
+| Area | Target | Result | Status |
+|---|---|---|---|
+| 100-character encrypted text frame | < 140 B | **186–217 B** as an isolated frame; **86.8 B per message** inside an offline burst of 5 | Target missed for isolated frames (gap G8). Met for bursts |
+| Zstd dictionary savings | ≥ 55 % | **56.9 %** on 400 held-out chat bursts; **85.2 %** for a 50-message offline backlog over chaotic 2G | Met for bursts. Not met for a single message (gap G8) |
+| Media placeholder | ~25 B ThumbHash | **19, 23 and 24 B** for the three reference images; ≤ 25 B asserted | Met |
+| Resume granularity | exact 64 KB byte ranges | **65,536 B** ciphertext per chunk; a 2G chaos run resumed at **65,536 B** | Met |
+| 2G voice calling | Opus 6–8 kbps with FEC, RED and DTX | SDP: **8 kbps** on 2G, **6 kbps** degraded floor, 60 ms ptime, FEC, DTX, RED first | Configuration verified. On-air bitrate not measured (see §4) |
+| 2G end-to-end suite | everything works through the link | **10/10** smoke steps through a real-time 2G link emulator; **51** lost segments retransmitted | Met (in-process run) |
+
+---
+
+## 1. Text messages
+
+### 1.1 A 100-character message on the wire
+
+**Test:** [`TextFrameWireSizeTest`](core/sync/src/test/kotlin/com/aether/core/sync/integration/TextFrameWireSizeTest.kt)
+(`:core:sync`, Robolectric). Run it with:
+
+```bash
+./gradlew :core:sync:testDebugUnitTest --tests '*TextFrameWireSizeTest*' -i | grep wire-size
+```
+
+It seals five realistic 100-character chat lines exactly the way `SessionEnvelopeSealer` does on an established 1:1
+session: `Content{text}` → chat_v1 dictionary codec → Double Ratchet with header encryption → `EncryptedMessage` →
+`ClientFrame` → `WireFrameCodec`. Results from the run recorded in this phase:
+
+| Message | `Content` | After dictionary codec | Ratchet ciphertext | `ClientFrame` on the wire |
+|---|---|---|---|---|
+| 1 | 102 B | 66 B | 153 B | 202 B |
+| 2 | 102 B | 52 B | 139 B | 186 B |
+| 3 | 102 B | 66 B | 153 B | 202 B |
+| 4 | 102 B | 66 B | 153 B | 202 B |
+| 5 | 102 B | 81 B | 168 B | 217 B |
+
+**Minimum 186 B, median 202 B, maximum 217 B.** Stream transports add a 4-byte length prefix. Where the bytes go:
+
+| Layer | Bytes | Source |
+|---|---|---|
+| Dictionary-compressed `Content` | 52–81 | `ZstdDictionaryCompressor` (1-byte codec header included) |
+| Ratchet overhead | **87** | 1 B message type, 2 B version/mode, 68 B encrypted header (12 B nonce + 40 B header + 16 B tag), 16 B body tag (`DoubleRatchet.kt`) |
+| `EncryptedMessage` fields | 43 | 16 B envelope ULID, 16 B recipient ULID, device, type, length prefixes |
+| `ClientFrame` + codec header | 6 | `seq`, oneof tag and length, 1-byte codec header (ciphertext does not compress, so the frame goes raw) |
+
+**Verdict: an isolated 100-character message does not meet the < 140 B target.** The ratchet overhead from header
+encryption and the two 16-byte identifiers already use 119 bytes before any text is counted. The test pins the
+measured upper bound (217 B), so any growth fails the build. This is gap **G8** in
+[`docs/HANDOFF.md`](docs/HANDOFF.md#5-known-gaps--risks).
+
+### 1.2 The same messages in an offline burst
+
+When several messages to the same recipients are queued, for example while the phone is offline, the outbox seals
+them as one `EnvelopeBurst`. The test's second case measures the five messages above as one burst:
+
+| Burst plaintext | After dictionary codec | Ratchet ciphertext | `ClientFrame` | Per message |
+|---|---|---|---|---|
+| 614 B | 298 B (51.5 % saved) | 385 B | 434 B | **86.8 B** |
+
+The test asserts the per-message cost stays below 140 B.
+
+### 1.3 Dictionary compression
+
+| Measurement | Result | Produced by |
+|---|---|---|
+| 400 held-out chat bursts, raw Protobuf vs dictionary frames | **56.9 %** saved (≥ 55 % asserted) | [`ZstdDictionaryCompressorTest`](core/network/src/test/kotlin/com/aether/core/network/codec/ZstdDictionaryCompressorTest.kt) `short chat bursts save at least 55 percent versus raw protobuf`; figure recorded in phase 006 |
+| 50 realistic messages typed offline, then sent over chaotic 2G, vs naive per-message frames | **85.2 %** saved (≥ 55 % asserted) | [`ChaosDeliveryTest`](core/sync/src/test/kotlin/com/aether/core/sync/integration/ChaosDeliveryTest.kt) `fiftyOfflineMessagesArriveOnceInOrderOverLossy2g`; figure recorded in phase 079 |
+| A single 100-character `Content` | 102 B → 52–81 B (20–49 % saved) | [`TextFrameWireSizeTest`](core/sync/src/test/kotlin/com/aether/core/sync/integration/TextFrameWireSizeTest.kt) |
+| Payloads of 48 B or less | sent raw with a 1-byte header | `ZstdDictionaryCompressorTest` `payloads of 48 bytes or less are sent raw with a one byte header` |
+
+The dictionary (`chat_v1.zdict`) is trained reproducibly by [`tools/zdict`](tools/zdict); `make check` verifies that
+the bundled copies (Android assets and the Go relay) are current. The Kotlin and Go codecs decode each other's frames
+([`WireFrameCodecTest`](core/network/src/test/kotlin/com/aether/core/network/codec/WireFrameCodecTest.kt),
+`backend/internal/codec/golden_test.go`).
+
+**Gap G8.** The ≥ 55 % compression target holds for bursts, but not for one isolated message. The measured fixed
+cost is the encryption envelope, not the text. Options are a larger dictionary trained in `tools/zdict` (helps only
+the 52–81 B text part) or a shorter envelope (for example, dropping the redundant envelope ULID for 1:1 messages).
+Neither is implemented.
+
+## 2. Media
+
+### 2.1 ThumbHash placeholders
+
+| Measurement | Result | Produced by |
+|---|---|---|
+| Reference images 100×60, 50×90 (alpha), 64×64 | **19 B, 23 B, 24 B**, byte-identical to the reference JavaScript encoder | [`ThumbHashEncoderTest`](core/media/src/test/kotlin/com/aether/core/media/thumbhash/ThumbHashEncoderTest.kt) `matches reference JS hashes byte for byte` |
+| Size bound | ≤ 25 B asserted | `ThumbHashEncoderTest` `round trips through the designsystem decoder` |
+| Encode / decode time, 100×75 image | < 5 ms / < 2 ms asserted (JVM) | [`MediaPipelineBoundsTest`](core/media/src/test/kotlin/com/aether/core/media/suite/MediaPipelineBoundsTest.kt) `thumbHashEncodeAndDecodeAreFastEnoughForScrolling` |
+| Link-preview image reduced to a ThumbHash, whole response | 15–30 B hash asserted; response < 15 KB | [`linkpreview_test.go`](backend/internal/linkpreview/linkpreview_test.go) |
+
+### 2.2 64 KB resumable chunks
+
+| Measurement | Result | Produced by |
+|---|---|---|
+| Chunk geometry | 65,520 B plaintext + 16 B GCM tag = exactly **65,536 B** per tus PATCH; checked for 8 sizes from 0 B up to the 2 GiB limit, including the chunk boundaries | `MediaPipelineBoundsTest` `chunkGeometryMapsEveryPlaintextSizeToWholeWireChunks` |
+| Abort mid-upload, then resume | resumes from the exact last acknowledged chunk; a stored chunk whose acknowledgement was lost is not resent | [`ResumableMediaUploaderTest`](core/media/src/test/kotlin/com/aether/core/media/transfer/ResumableMediaUploaderTest.kt) |
+| Server side | `chunk_size = 65536` is a schema constraint; resumable upload and ranged download | `backend/migrations/0001_core_schema.sql`, [`media_test.go`](backend/internal/media/media_test.go) `TestResumableUploadAndRangedDownload` |
+| Through the 2G link emulator | upload **resumed at 65,536 B**, completed in 112 s | [`suite_test.go`](backend/internal/chaos/suite_test.go) `TestSmokeSurvivesTheTwoGProfile` (phase 187, see §5) |
+| Against the docker stack | 2.5-chunk upload resumed from the server's `HEAD` offset, ranged download across a chunk boundary | [`smoke.go`](backend/internal/smoke/smoke.go) via `scripts/run_e2e_stack.sh` (phase 195) |
+
+### 2.3 Voice notes
+
+On 2G, voice notes are recorded with Opus at 8 kbps (`VoiceBitratePolicy`, 6–24 kbps range), so 60 seconds stay
+under 60 KB. Asserted in `MediaPipelineBoundsTest` (the voice-bitrate test checks `8,000 bps × 60 s / 8 ≤ 60,000 B`).
+
+## 3. Network adaptation
+
+| Behaviour | Produced by |
+|---|---|
+| Five-profile classification with 3 s downgrade and 10 s upgrade hysteresis | [`NetworkQualityEstimatorTest`](core/network/src/test/kotlin/com/aether/core/network/nqe/NetworkQualityEstimatorTest.kt) |
+| 250 ms send coalescing, receipts merged per chat and flushed every 5 s, typing suppressed on 2G; bulk work yields during calls | [`PriorityFrameSchedulerTest`](core/network/src/test/kotlin/com/aether/core/network/scheduler/PriorityFrameSchedulerTest.kt) |
+| 50 offline messages delivered exactly once, in order, over 32 kbps / 800 ms / 25 % loss with resets and an airplane-mode flap | `ChaosDeliveryTest` (phase 079) |
+
+## 4. Voice calls on 2G
+
+| Measurement | Result | Produced by |
+|---|---|---|
+| 2G offer | `maxaveragebitrate=8000`, `useinbandfec=1`, `usedtx=1`, VBR, 8 kHz max playback, `a=ptime:60` | [`SdpMungerTest`](core/webrtc/src/test/kotlin/com/aether/core/webrtc/sdp/SdpMungerTest.kt) `2G offer gets 8 kbps FEC DTX VBR narrowband and 60 ms ptime` |
+| Degraded floor | 6 kbps | `SdpMungerTest` `degraded floor is 6 kbps` |
+| RFC 2198 RED | moved in front of Opus, added to offers that lack it | `SdpMungerTest` RED cases |
+| 2G / 25 % loss trace end to end | the FSM ends in `AUDIO_FIRST` and the munged libwebrtc offer carries 6 kbps, FEC, DTX, VBR, 60 ms ptime and RED first; recovery restores 32 kbps; munging is idempotent | [`Epoch8GateTest`](core/webrtc/src/test/kotlin/com/aether/core/webrtc/gate/Epoch8GateTest.kt) (phase 160) |
+| Degradation thresholds and hold times | 80 kbps / 3 s down, 150 kbps / 5 s up | [`AudioFirstDegradationFsmTest`](core/webrtc/src/test/kotlin/com/aether/core/webrtc/degradation/AudioFirstDegradationFsmTest.kt) with the [`LinkTrace`](core/webrtc/src/test/kotlin/com/aether/core/webrtc/degradation/LinkTrace.kt) loss simulator |
+
+**Not measured:** the actual on-air Opus bitrate and "zero call drop" during a real call under 32 kbps / 25 % loss /
+800 ms RTT. The results above verify the negotiated configuration and the state machine on the JVM. The phase-187
+chaos suite carries call *signalling* through the 2G link, but its smoke client has no media plane. Measuring the
+audio itself needs two devices (or emulators) and a network shaper.
+
+## 5. 2G chaos end-to-end suite (phase 187)
+
+The Go link emulator in [`backend/internal/chaos/proxy.go`](backend/internal/chaos/proxy.go) sits between the smoke
+client and the gateway. Per direction it applies 32 kbps serialization, 400 ms one-way delay (800 ms RTT), 25 %
+per-segment loss modelled as RTO-doubling retransmission with head-of-line blocking, and a 15 s blackout every 60 s.
+The suite ([`suite.go`](backend/internal/chaos/suite.go)) runs the phase-195 smoke flow through it and fails unless
+losses and blackouts actually hit the run.
+
+| Run | Result | Where |
+|---|---|---|
+| Compressed profile, race detector (`go test -race ./internal/chaos/`) | **10/10** smoke steps, 51 lost segments, 14 blackout waits | local run, phase 187 |
+| Real-time 2G profile, in-process gateway (`AETHER_CHAOS_FULL=1 go test -run TwoGProfile ./internal/chaos/`) | **10/10** steps (registration, device auth, prekeys, relay WebSocket, E2EE message delivery, resumable media upload, TURN, call signalling, SFU grant); 51 lost segments retransmitted; 3 blackout waits; 3 min 10 s total; media upload resumed at 65,536 B after 112 s | local run, phase 187 |
+| Real-time 2G profile against the docker stack | not run locally (no docker daemon in the build sandbox) | CI: [`.github/workflows/chaos.yml`](.github/workflows/chaos.yml) job "2G profile (docker stack)" |
+
+The suite found one real defect: the gateway's 10 s `ReadHeaderTimeout` dropped requests after a 15 s blackout; it
+is now 30 s (`backend/internal/server/timeouts.go`). Run it with `scripts/run_chaos_suite.sh`.
+
+## 6. Device budgets enforced on CI, not measured locally
+
+These budgets need a device or emulator, which the build sandbox does not have. They are measured only by the
+workflows named below. On the CI emulator (software rendering, 60 Hz, synthetic power profile) startup, frame and
+battery numbers are reported but not enforced (`--enforce auto`); a physical-device run with `--enforce always` gives
+the real verdict. No number from those runs is quoted here.
+
+| Budget | Measured by | Workflow / job |
+|---|---|---|
+| Cold-start TTID median < 350 ms, TTFD < 550 ms | [`StartupBenchmark`](benchmark/src/main/kotlin/com/aether/benchmark/StartupBenchmark.kt) + `scripts/check_benchmark_budgets.py` | `benchmark.yml` → "Macrobenchmarks (API 34)" (reported on the emulator) |
+| Scroll P95 frame CPU time < 8.33 ms, 0 frozen frames (chat list and a 10,000-message chat) | [`ScrollBenchmark`](benchmark/src/main/kotlin/com/aether/benchmark/ScrollBenchmark.kt) | `benchmark.yml` → "Macrobenchmarks (API 34)" (reported on the emulator) |
+| Idle PSS median < 120 MB on the benchmark (release-like) build | [`IdleMemoryBenchmark`](benchmark/src/main/kotlin/com/aether/benchmark/IdleMemoryBenchmark.kt) | `benchmark.yml` → "Macrobenchmarks (API 34)" (asserted: the job fails over budget) |
+| No wake lock held after 10 min of forced deep Doze; drain < 1.5 % per 12 h | [`DozeBatteryTest`](benchmark/src/main/kotlin/com/aether/benchmark/DozeBatteryTest.kt) + `scripts/battery_report.py` | `benchmark.yml` → "Battery & Doze audit (API 34)" (stuck wake lock enforced, drain reported) |
+
+The static battery audit does run locally: `python3 scripts/battery_audit.py` reports 0 findings (phase 186).
+
+## 7. Binary size (measured locally, phase 192)
+
+| Artifact | Size | Produced by |
+|---|---|---|
+| Release APK, `arm64-v8a` (R8 full mode, compressed native libraries) | **17.9 MB** (budget < 25 MB) | `./gradlew :app:assembleRelease` + [`scripts/check_apk_size.py`](scripts/check_apk_size.py) |
+| Per-ABI split APKs (`-Paether.abiSplits=true`) | arm64-v8a 18.8 MB, armeabi-v7a 16.9 MB, x86_64 19.4 MB | same |
+
+CI re-checks the budget in [`.github/workflows/release.yml`](.github/workflows/release.yml).
