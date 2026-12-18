@@ -17,6 +17,7 @@ plugins {
     alias(libs.plugins.roborazzi) apply false
     alias(libs.plugins.dependency.guard) apply false
     alias(libs.plugins.android.junit5) apply false
+    alias(libs.plugins.kover)
 }
 
 /**
@@ -72,5 +73,51 @@ subprojects {
     tasks.withType<AbstractArchiveTask>().configureEach {
         isPreserveFileTimestamps = false
         isReproducibleFileOrder = true
+    }
+}
+
+/*
+ * Phase 198 — line coverage of :core:* (definition of done: >= 85 %). Every core module contributes its host unit
+ * tests (Android modules: the debug variant; JVM modules: jvm) to the merged `core` variant at the root:
+ *   ./gradlew koverLogCore koverXmlReportCore koverHtmlReportCore koverVerifyCore
+ * Generated code (Hilt/Dagger factories, Room *_Impl, protobuf messages, R/BuildConfig) is excluded.
+ */
+val coverageModules = listOf(
+    ":core:common", ":core:proto", ":core:crypto", ":core:database", ":core:designsystem",
+    ":core:network", ":core:sync", ":core:media", ":core:webrtc",
+)
+val coverageMinimumPercent = providers.gradleProperty("aether.coverageMinimum").map(String::toInt).getOrElse(85)
+
+subprojects {
+    if (path !in coverageModules) return@subprojects
+    apply(plugin = "org.jetbrains.kotlinx.kover")
+    val android = path !in setOf(":core:common", ":core:proto")
+    extensions.configure<kotlinx.kover.gradle.plugin.dsl.KoverProjectExtension> {
+        currentProject {
+            createVariant("core") { add(if (android) "debug" else "jvm") }
+        }
+    }
+}
+
+dependencies { coverageModules.forEach { kover(project(it)) } }
+
+kover {
+    currentProject { createVariant("core") {} }
+    reports {
+        filters {
+            excludes {
+                classes(
+                    "*.BuildConfig", "*.R", "*.R$*", "*_Factory", "*_Factory$*", "*_MembersInjector", "*_HiltModules*",
+                    "Hilt_*", "Dagger*", "*_Impl", "*_Impl$*", "*.di.*", "com.aether.core.proto.wire.*",
+                    "*ComposableSingletons*",
+                )
+                annotatedBy("dagger.Module", "androidx.compose.ui.tooling.preview.Preview")
+            }
+        }
+        verify {
+            rule("core line coverage") {
+                bound { minValue = coverageMinimumPercent }
+            }
+        }
     }
 }
