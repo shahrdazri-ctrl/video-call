@@ -28,7 +28,7 @@ internal fun SecureSurface() {
     val activity = LocalContext.current.findActivity()
     DisposableEffect(activity) {
         val host = activity as? SecureWindowHost
-        if (host != null && activity != null) {
+        if (host != null) {
             val release = host.secureWindow.holdSecure()
             host.secureWindow.apply(activity)
             onDispose {

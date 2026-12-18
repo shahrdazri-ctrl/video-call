@@ -9,7 +9,6 @@
     <string name="groups_role_owner">Owner</string>
     <string name="groups_role_admin">Admin</string>
     <string name="groups_role_moderator">Moderator</string>
-    <string name="groups_role_member">Member</string>
 
     <!-- Errors -->
     <string name="groups_error_permission">You don\'t have permission to do that in this group.</string>

@@ -78,6 +78,5 @@
     <string name="studio_error_post">The story could not be saved. Try again.</string>
     <string name="studio_error_video">Videos can\'t be shared as stories. Choose a photo instead.</string>
     <string name="studio_error_camera">Camera permission is needed to take a photo.</string>
-    <string name="studio_error_empty_list">Choose at least one person for this audience.</string>
     <string name="studio_preparing">Preparing photo…</string>
 </resources>

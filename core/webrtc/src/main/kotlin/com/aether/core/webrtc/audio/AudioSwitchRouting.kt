@@ -59,6 +59,5 @@ class AudioSwitchRouting @Inject constructor(@ApplicationContext private val con
         is AudioDevice.WiredHeadset -> AudioRoute.WIRED_HEADSET
         is AudioDevice.Speakerphone -> AudioRoute.SPEAKER
         is AudioDevice.Earpiece -> AudioRoute.EARPIECE
-        else -> AudioRoute.EARPIECE
     }
 }

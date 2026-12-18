@@ -22,7 +22,7 @@ object CrashWorkload {
 
     /** Creates the schema once; returns the database file. */
     fun create(file: File): File {
-        file.parentFile.mkdirs()
+        file.absoluteFile.parentFile?.mkdirs()
         open(file).use { c ->
             JdbcFts5Database.exportedDdl(listOf("users", "chats", "messages", "outbox")).forEach { sql ->
                 c.createStatement().use { it.execute(sql) }

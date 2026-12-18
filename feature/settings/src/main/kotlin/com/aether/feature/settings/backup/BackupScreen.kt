@@ -106,7 +106,7 @@ private fun SecureWindow(enabled: Boolean) {
         val host = activity as? SecureWindowHost
         when {
             !enabled -> onDispose { }
-            host != null && activity != null -> {
+            host != null -> {
                 // The activity owns FLAG_SECURE: hold it through the controller so leaving never clears another reason.
                 val release = host.secureWindow.holdSecure()
                 host.secureWindow.apply(activity)

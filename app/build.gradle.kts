@@ -1,4 +1,6 @@
+import com.android.build.api.variant.BuildConfigField
 import com.android.build.api.variant.FilterConfiguration
+import java.net.URI
 
 plugins {
     alias(libs.plugins.aether.android.application)
@@ -36,8 +38,59 @@ if (abiSplits && gradle.startParameter.taskNames.any { it.contains("bundle", ign
     throw GradleException("-Paether.abiSplits=true is for per-ABI APKs only; build the App Bundle without it")
 }
 
+/*
+ * Phase 199 — release endpoints. Debug and the two benchmark build types talk to the local docker-compose stack
+ * (gradle.properties: aether.apiUrl / aether.rpId, 10.0.2.2 being the emulator's host loopback). The `release`
+ * variant never inherits those: it takes the deployment's public endpoint from -Paether.releaseApiUrl /
+ * -Paether.releaseRpId (or AETHER_RELEASE_API_URL / AETHER_RELEASE_RP_ID), and checkReleaseEndpoints fails any
+ * release build whose endpoint is missing, not HTTPS, or a loopback, private or .local address.
+ */
+fun releaseSetting(property: String, env: String): String =
+    providers.gradleProperty(property).orElse(providers.environmentVariable(env)).getOrElse("").trim()
+val releaseApiUrl = releaseSetting("aether.releaseApiUrl", "AETHER_RELEASE_API_URL")
+val releaseRpId = releaseSetting("aether.releaseRpId", "AETHER_RELEASE_RP_ID")
+
+fun isPublicHost(host: String): Boolean {
+    val h = host.lowercase().trim('[', ']')
+    if (h.isEmpty() || h == "localhost" || h.endsWith(".local") || h.endsWith(".localhost") || h == "::1") return false
+    val octets = h.split('.').mapNotNull(String::toIntOrNull)
+    if (octets.size == 4) {
+        val (a, b) = octets
+        val private = a == 10 || a == 127 || a == 0 || (a == 169 && b == 254) || (a == 172 && b in 16..31) ||
+            (a == 192 && b == 168) || (a == 100 && b in 64..127)
+        if (private) return false
+    }
+    return !(h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80:"))
+}
+
+fun releaseEndpointProblems(): List<String> = buildList {
+    val uri = runCatching { URI(releaseApiUrl) }.getOrNull()
+    when {
+        releaseApiUrl.isEmpty() -> add("aether.releaseApiUrl / AETHER_RELEASE_API_URL is not set")
+        uri?.scheme != "https" || uri.host.isNullOrEmpty() -> add("release API URL '$releaseApiUrl' is not an https URL")
+        !isPublicHost(uri.host) -> add("release API URL '$releaseApiUrl' points at a loopback, private or .local host")
+    }
+    when {
+        releaseRpId.isEmpty() -> add("aether.releaseRpId / AETHER_RELEASE_RP_ID is not set")
+        releaseRpId.contains('/') || releaseRpId.contains(':') || !isPublicHost(releaseRpId) ->
+            add("release relying-party id '$releaseRpId' must be a public host name")
+    }
+}
+
+val checkReleaseEndpoints by tasks.registering {
+    group = "verification"
+    description = "Fails release builds that would ship a development or missing backend endpoint."
+    val problems = releaseEndpointProblems()
+    doLast {
+        if (problems.isNotEmpty()) throw GradleException("Release endpoints invalid:\n - " + problems.joinToString("\n - "))
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseEndpoints) }
+
 android {
     namespace = "com.aether.app"
+    // Phase 199: lint the app together with every module it ships, so resources no module references are reported.
+    lint { checkDependencies = true }
     signingConfigs {
         if (hasReleaseKeystore) {
             create("release") {
@@ -56,8 +109,8 @@ android {
         versionCode = 1
         versionName = "1.0.0-rc1"
 
-        // Deployment endpoints. Defaults target the backend docker-compose stack from the emulator (10.0.2.2 is the
-        // host loopback); release pipelines pass -Paether.apiUrl=... / -Paether.rpId=... (see docs/HANDOFF.md).
+        // Development endpoints (the docker-compose stack via the emulator's host loopback 10.0.2.2). The release
+        // variant replaces all three below with the checked public endpoint (see checkReleaseEndpoints).
         buildConfigField("String", "AETHER_API_URL", "\"${providers.gradleProperty("aether.apiUrl").get()}\"")
         buildConfigField("String", "AETHER_RP_ID", "\"${providers.gradleProperty("aether.rpId").get()}\"")
         // Verified App Links (Phase 179) live on the WebAuthn relying-party domain, which already serves assetlinks.json.
@@ -133,6 +186,17 @@ baselineProfile {
 
 // The fixture's receiver is declared in an extra manifest that only the two benchmark build types merge.
 androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.buildConfigFields?.put(
+            "AETHER_API_URL",
+            BuildConfigField("String", "\"$releaseApiUrl\"", "release gateway (Phase 199)"),
+        )
+        variant.buildConfigFields?.put(
+            "AETHER_RP_ID",
+            BuildConfigField("String", "\"$releaseRpId\"", "release relying party (Phase 199)"),
+        )
+        variant.manifestPlaceholders.put("appLinkHost", releaseRpId)
+    }
     onVariants { variant ->
         if (variant.buildType in setOf("nonMinifiedRelease", "benchmarkRelease")) {
             variant.sources.manifests.addStaticManifestFile("src/benchmarkFixture/AndroidManifest.xml")

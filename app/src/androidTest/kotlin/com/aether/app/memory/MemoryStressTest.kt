@@ -58,7 +58,8 @@ class MemoryStressTest {
             val breakdown = BREAKDOWN.associate { key -> key.removePrefix("summary.") to info.getMemoryStat(key) }
             val report = "idle PSS ${info.totalPss / KB_PER_MB} MB (debug build), breakdown in KB: $breakdown"
             InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply { putString("idle-pss", report) })
-            assertTrue("$report exceeds the debug sanity ceiling of $DEBUG_PSS_CEILING_MB MB", info.totalPss / KB_PER_MB < DEBUG_PSS_CEILING_MB)
+            val withinCeiling = info.totalPss / KB_PER_MB < DEBUG_PSS_CEILING_MB
+            assertTrue("$report exceeds the debug sanity ceiling of $DEBUG_PSS_CEILING_MB MB", withinCeiling)
         }
     }
 

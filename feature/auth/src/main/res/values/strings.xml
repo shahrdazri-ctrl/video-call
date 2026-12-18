@@ -79,7 +79,6 @@
     <string name="studio_viewport">Photo crop area. Drag to move, pinch to zoom.</string>
     <string name="studio_cancel">Cancel</string>
     <string name="studio_use">Use photo</string>
-    <string name="studio_camera_permission">Camera access is needed to take a photo.</string>
     <string name="contacts_title">Add people</string>
     <string name="contacts_body">Aether checks your address book privately: numbers are blinded on this device and never uploaded.</string>
     <string name="contacts_find">Find friends from contacts</string>

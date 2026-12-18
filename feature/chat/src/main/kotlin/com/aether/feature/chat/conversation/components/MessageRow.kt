@@ -229,7 +229,6 @@ private fun replySnippetFallback(reply: ReplyPreviewUi): String = stringResource
         MessageKind.LOCATION -> R.string.chat_location
         MessageKind.CONTACT -> R.string.chat_contact
         MessageKind.EVENT -> R.string.chat_event
-        MessageKind.EVENT -> R.string.chat_event
         MessageKind.POLL -> R.string.chat_poll
         MessageKind.CHECKLIST -> R.string.chat_checklist
         else -> R.string.chat_revoked_other

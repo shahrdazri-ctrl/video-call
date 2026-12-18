@@ -30,7 +30,6 @@
     <string name="call_action_answer_video">Video</string>
     <string name="call_action_decline">Decline</string>
     <string name="call_saver_description">Audio-Only Saver: pause all video to save data</string>
-    <string name="call_swipe_to_answer">Swipe right to answer · left to decline</string>
 
     <!-- Audio routes -->
     <string name="call_route_title">Audio output</string>
@@ -58,7 +57,6 @@
     <string name="call_telemetry_kbps">%1$d kbps</string>
 
     <!-- Self view -->
-    <string name="call_self_view">Your camera</string>
     <string name="call_self_view_move_top_left">Move to top left</string>
     <string name="call_self_view_move_top_right">Move to top right</string>
     <string name="call_self_view_move_bottom_left">Move to bottom left</string>

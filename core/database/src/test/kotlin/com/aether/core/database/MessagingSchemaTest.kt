@@ -39,7 +39,7 @@ class MessagingSchemaTest {
         "INSERT INTO messages (id, chat_id, is_outgoing, type, body, status, timestamp, thread_reply_count, forward_count, " +
             "edit_version, is_revoked, is_view_once, is_silent, mentions_everyone, view_count, hlc) " +
             "VALUES (?, ?, 0, 1, 'hello', 9, ?, 0, 0, 0, 0, 0, 0, 0, 0, 0)",
-        arrayOf(id, chatId, timestamp),
+        arrayOf<Any>(id, chatId, timestamp),
     )
 
     @Test
