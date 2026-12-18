@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aether.core.crypto.secure.SecureWindowHost
 import com.aether.core.database.prefs.BackupFrequency
 import com.aether.core.database.prefs.BackupMethod
 import com.aether.core.database.prefs.BackupRunStatus
@@ -102,9 +103,24 @@ fun BackupRoute(onBack: () -> Unit, viewModel: BackupViewModel = hiltViewModel()
 private fun SecureWindow(enabled: Boolean) {
     val activity = LocalContext.current.findActivity()
     DisposableEffect(enabled, activity) {
-        val window = activity?.window
-        if (enabled) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { if (enabled) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        val host = activity as? SecureWindowHost
+        when {
+            !enabled -> onDispose { }
+            host != null && activity != null -> {
+                // The activity owns FLAG_SECURE: hold it through the controller so leaving never clears another reason.
+                val release = host.secureWindow.holdSecure()
+                host.secureWindow.apply(activity)
+                onDispose {
+                    release()
+                    host.secureWindow.apply(activity)
+                }
+            }
+            else -> {
+                val window = activity?.window
+                window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+            }
+        }
     }
 }
 

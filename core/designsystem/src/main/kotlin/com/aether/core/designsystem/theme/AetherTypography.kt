@@ -109,7 +109,7 @@ data class AetherTypography(
             size: Float,
             ratio: Float,
             fontScale: Float,
-            letterSpacing: TextUnit = 0.sp,
+            letterSpacing: TextUnit = 0.em,
             features: String? = null,
         ) = TextStyle(
             fontFamily = family,

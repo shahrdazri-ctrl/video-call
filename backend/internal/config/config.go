@@ -57,6 +57,11 @@ type Config struct {
 	WebAuthnRPID    string
 	WebAuthnOrigins []string
 
+	// AndroidPackages / AndroidCertSHA256 publish /.well-known/assetlinks.json (verified App Links and passkeys) for
+	// every listed applicationId signed by any listed certificate. Empty disables the document.
+	AndroidPackages   []string
+	AndroidCertSHA256 []string
+
 	// TURN (Coturn use-auth-secret REST credentials).
 	TURNSecret string
 	TURNURIs   []string
@@ -109,6 +114,11 @@ func load(get func(string) string) (*Config, error) {
 		return nil, fmt.Errorf("AETHER_TURN_TTL: %w", err)
 	}
 	c.TURNURIs = list(get("AETHER_TURN_URIS"))
+	c.AndroidPackages = list(get("AETHER_ANDROID_PACKAGES"))
+	c.AndroidCertSHA256 = list(get("AETHER_ANDROID_CERT_SHA256"))
+	if (len(c.AndroidPackages) == 0) != (len(c.AndroidCertSHA256) == 0) {
+		return nil, errors.New("AETHER_ANDROID_PACKAGES and AETHER_ANDROID_CERT_SHA256 must be set together")
+	}
 	c.WebAuthnOrigins = list(or(get("AETHER_WEBAUTHN_ORIGINS"), "https://"+c.WebAuthnRPID))
 	if c.PhonePepper, err = secretBytes(get("AETHER_PHONE_PEPPER")); err != nil {
 		return nil, fmt.Errorf("AETHER_PHONE_PEPPER: %w", err)

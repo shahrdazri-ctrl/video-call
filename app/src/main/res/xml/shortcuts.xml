@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Phase 178: Direct Share. Dynamic conversation shortcuts in the share-target category become share-sheet targets.
+  Phase 179: long-press launcher shortcuts. Static shortcut intents must name the installed package, so the debug
+  build (applicationId suffix ".debug") has its own copy in src/debug/res/xml/shortcuts.xml; ShortcutsXmlTest keeps
+  the two in step.
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_new_chat"
+        android:shortcutId="new_chat"
+        android:shortcutLongLabel="@string/shortcut_new_chat_long"
+        android:shortcutShortLabel="@string/shortcut_new_chat_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="aether://new-chat"
+            android:targetClass="com.aether.app.MainActivity"
+            android:targetPackage="com.aether.messenger" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_camera"
+        android:shortcutId="camera"
+        android:shortcutLongLabel="@string/shortcut_camera_long"
+        android:shortcutShortLabel="@string/shortcut_camera_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="aether://camera"
+            android:targetClass="com.aether.app.MainActivity"
+            android:targetPackage="com.aether.messenger" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_saved"
+        android:shortcutId="saved_messages"
+        android:shortcutLongLabel="@string/shortcut_saved_long"
+        android:shortcutShortLabel="@string/shortcut_saved_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="aether://saved"
+            android:targetClass="com.aether.app.MainActivity"
+            android:targetPackage="com.aether.messenger" />
+    </shortcut>
+    <share-target android:targetClass="com.aether.app.MainActivity">
+        <data android:mimeType="text/*" />
+        <data android:mimeType="image/*" />
+        <data android:mimeType="video/*" />
+        <data android:mimeType="audio/*" />
+        <data android:mimeType="application/*" />
+        <category android:name="com.aether.messenger.category.SHARE_TARGET" />
+    </share-target>
+</shortcuts>

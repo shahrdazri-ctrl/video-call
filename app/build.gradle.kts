@@ -59,6 +59,8 @@ android {
         // host loopback); release pipelines pass -Paether.apiUrl=... / -Paether.rpId=... (see docs/HANDOFF.md).
         buildConfigField("String", "AETHER_API_URL", "\"${providers.gradleProperty("aether.apiUrl").get()}\"")
         buildConfigField("String", "AETHER_RP_ID", "\"${providers.gradleProperty("aether.rpId").get()}\"")
+        // Verified App Links (Phase 179) live on the WebAuthn relying-party domain, which already serves assetlinks.json.
+        manifestPlaceholders["appLinkHost"] = providers.gradleProperty("aether.rpId").get()
         buildConfigField("String", "AETHER_GIF_PROXY_URL", "\"${providers.gradleProperty("aether.gifProxyUrl").getOrElse("")}\"")
         if (!abiSplits) ndk { abiFilters += shippedAbis }
     }
@@ -148,6 +150,9 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.hilt.navigation.compose)
+    implementation(libs.androidx.compose.material.iconsCore)
+    implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.startup)
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.hilt.work)
@@ -155,6 +160,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.playServices.cronet)
     implementation(libs.kotlinx.coroutines.android)
+    testImplementation(libs.androidx.compose.ui.test.junit4.accessibility)
 
     // Phase 185: leak detection in debug builds only; the release runtime classpath never sees LeakCanary.
     debugImplementation(libs.leakcanary)

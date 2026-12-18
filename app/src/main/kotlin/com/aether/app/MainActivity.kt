@@ -20,11 +20,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.aether.app.navigation.AetherNavHost
 import com.aether.app.navigation.DeepLinkRequest
+import com.aether.app.platform.SavedMessages
+import com.aether.app.platform.share.PendingShareStore
+import com.aether.app.platform.share.SharedContent
+import com.aether.core.common.id.Ulid
 import com.aether.core.common.navigation.AetherDestination
+import com.aether.core.common.navigation.AetherLinks
+import com.aether.core.crypto.secure.SecureWindowController
+import com.aether.core.crypto.secure.SecureWindowHost
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.core.designsystem.theme.prefs.ThemePreferencesRepository
 import com.aether.core.webrtc.notification.CallIntents
@@ -32,11 +43,24 @@ import com.aether.core.webrtc.notification.LockScreenCallWindow
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity :
+    ComponentActivity(),
+    SecureWindowHost {
+    /** Sole owner of this window's FLAG_SECURE (per-chat, view-once, recovery key, Recents privacy). */
+    @Inject
+    override lateinit var secureWindow: SecureWindowController
+
     @Inject
     lateinit var themePreferences: ThemePreferencesRepository
+
+    @Inject
+    lateinit var pendingShare: PendingShareStore
+
+    @Inject
+    lateinit var savedMessages: SavedMessages
 
     private val startup: StartupViewModel by viewModels()
     private val deepLink = MutableStateFlow<DeepLinkRequest?>(null)
@@ -47,6 +71,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         splash.setKeepOnScreenCondition { startup.route.value == StartRoute.Pending }
         if (savedInstanceState == null) handle(intent)
+        // Recents-thumbnail privacy belongs to the app lock (Phase 053), which no settings screen enables yet; without
+        // it, the legacy FLAG_SECURE fallback would block every screenshot on API < 33.
+        secureWindow.setHideInRecents(false)
+        secureWindow.apply(this)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.CREATED) {
+                secureWindow.policy.collect { secureWindow.apply(this@MainActivity) }
+            }
+        }
         setContent {
             AetherTheme(repository = themePreferences) {
                 val route by startup.route.collectAsStateWithLifecycle()
@@ -67,6 +100,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent?) {
+        if (intent?.action in SHARE_ACTIONS) {
+            val content = intent?.let { SharedContent.fromIntent(it, contentResolver::getType) } ?: return
+            pendingShare.put(content)
+        }
+        if (isSavedMessagesLink(intent)) {
+            lifecycleScope.launch {
+                savedMessages.chatId()?.let { deepLink.value = DeepLinkRequest(AetherDestination.Chat(it.toString()), System.nanoTime()) }
+            }
+            return
+        }
         val destination = destinationOf(intent) ?: return
         if (destination is AetherDestination.ActiveCall) LockScreenCallWindow.apply(this)
         deepLink.value = DeepLinkRequest(destination, System.nanoTime())
@@ -75,14 +118,38 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_OPEN_CHAT = "com.aether.action.OPEN_CHAT"
         const val EXTRA_CHAT_ID = "com.aether.extra.CHAT_ID"
-        private val CALL_ACTIONS = setOf(CallIntents.ACTION_SHOW_INCOMING, CallIntents.ACTION_ANSWER, CallIntents.ACTION_SHOW_ONGOING)
 
-        /** Maps launcher, notification and call intents onto typed destinations. */
+        /** Quick Voice Note widget: records into [EXTRA_CHAT_ID], or asks for the chat first. */
+        const val ACTION_QUICK_VOICE_NOTE = "com.aether.action.QUICK_VOICE_NOTE"
+
+        private val CALL_ACTIONS = setOf(CallIntents.ACTION_SHOW_INCOMING, CallIntents.ACTION_ANSWER, CallIntents.ACTION_SHOW_ONGOING)
+        private val SHARE_ACTIONS = setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)
+
+        /**
+         * Maps launcher, widget, share-sheet, notification, call and link intents onto typed destinations. Ids from
+         * intents are validated as ULIDs; links go through [AetherLinks] (Saved Messages needs the database and is
+         * resolved by the caller).
+         */
         fun destinationOf(intent: Intent?): AetherDestination? = when (intent?.action) {
             in CALL_ACTIONS -> intent?.getStringExtra(CallIntents.EXTRA_CALL_ID)?.let(AetherDestination::ActiveCall)
-            ACTION_OPEN_CHAT -> intent?.getStringExtra(EXTRA_CHAT_ID)?.let { AetherDestination.Chat(it) }
+            ACTION_OPEN_CHAT -> intent?.chatIdExtra()?.let { AetherDestination.Chat(it) }
+            ACTION_QUICK_VOICE_NOTE -> intent?.chatIdExtra()?.let { AetherDestination.Chat(it, startVoiceNote = true) }
+                ?: AetherDestination.ChatPicker(voiceNote = true)
+            in SHARE_ACTIONS -> AetherDestination.ChatPicker(chatId = intent?.directShareChatId())
+            Intent.ACTION_VIEW -> intent?.dataString?.let { AetherLinks.parse(it, BuildConfig.AETHER_RP_ID) }
+                ?.let { (it as? AetherLinks.Target.Destination)?.destination }
             else -> null
         }
+
+        /** `aether://saved` needs the database (Note to Self is created on first use), so it is resolved separately. */
+        fun isSavedMessagesLink(intent: Intent?): Boolean = intent?.action == Intent.ACTION_VIEW &&
+            intent.dataString?.let { AetherLinks.parse(it, BuildConfig.AETHER_RP_ID) } == AetherLinks.Target.SavedMessages
+
+        private fun Intent.directShareChatId(): String? = getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)?.ulidOrNull()
+
+        private fun Intent.chatIdExtra(): String? = getStringExtra(EXTRA_CHAT_ID)?.ulidOrNull()
+
+        private fun String.ulidOrNull(): String? = Ulid.parseOrNull(this)?.toString()
     }
 }
 

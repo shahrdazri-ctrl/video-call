@@ -52,6 +52,39 @@ class AntiExfiltrationTest {
     }
 
     @Test
+    fun openChatScreensFollowTheDatabaseSecureSetAcrossTransitions() {
+        val controller = SecureWindowController()
+        controller.setHideInRecents(false)
+        controller.setSecureChats(setOf("chat-a"))
+        val closeB = controller.openChat("chat-b")
+        controller.apply(activity)
+        assertFalse(isSecure())
+        val closeA = controller.openChat("chat-a")
+        val closeThreadA = controller.openChat("chat-a")
+        controller.apply(activity)
+        assertTrue(isSecure())
+        closeA()
+        closeA()
+        controller.apply(activity)
+        assertTrue("the thread of chat-a is still open", isSecure())
+        closeThreadA()
+        controller.apply(activity)
+        assertFalse(isSecure())
+        controller.setSecureChats(setOf("chat-b"))
+        controller.apply(activity)
+        assertTrue("a remote device turned on screen security for the open chat", isSecure())
+        closeB()
+        val release = controller.holdSecure()
+        controller.apply(activity)
+        assertTrue(isSecure())
+        release()
+        release()
+        controller.apply(activity)
+        assertFalse(isSecure())
+        assertEquals(0, controller.policy.value.viewOnceViewers)
+    }
+
+    @Test
     fun legacyRecentsPrivacyFallsBackToFlagSecure() {
         assertTrue(SecureWindowPolicy(hideInRecents = true).requiresFlagSecure(sdkInt = 30))
         assertFalse(SecureWindowPolicy(hideInRecents = true).requiresFlagSecure(sdkInt = 34))

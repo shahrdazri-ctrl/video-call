@@ -9,7 +9,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
-import androidx.navigation.navDeepLink
 import androidx.navigation.toRoute
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherNavigator
@@ -53,9 +52,7 @@ fun NavGraphBuilder.groupsGraph(navigator: AetherNavigator) {
     }
     composable<AetherDestination.GroupPermissions> { GroupPermissionsRoute(onBack = navigator::back) }
     composable<AetherDestination.GroupInvite> { GroupInviteRoute(onBack = navigator::back) }
-    composable<AetherDestination.Channel>(
-        deepLinks = listOf(navDeepLink<AetherDestination.Channel>(basePath = CHANNEL_DEEP_LINK)),
-    ) {
+    composable<AetherDestination.Channel> {
         ChannelRoute(
             onBack = navigator::back,
             onOpenThread = { chatId, rootId -> navigator.navigate(AetherDestination.Thread(chatId, rootId)) },
@@ -93,21 +90,13 @@ fun NavGraphBuilder.groupsGraph(navigator: AetherNavigator) {
             onCreated = { id -> navigator.navigate(AetherDestination.Community(id), popUpToHome = true) },
         )
     }
-    composable<AetherDestination.JoinGroup>(
-        deepLinks = listOf(navDeepLink<AetherDestination.JoinGroup>(basePath = JOIN_DEEP_LINK)),
-    ) {
+    composable<AetherDestination.JoinGroup> {
         JoinGroupRoute(
             onBack = navigator::back,
             onOpenGroup = { groupId -> navigator.navigate(AetherDestination.Chat(groupId), popUpToHome = true) },
         )
     }
 }
-
-/** `aether://join/<code>` (see `GroupInvite.uri`); the manifest's VIEW filter delivers it to the nav host. */
-private const val JOIN_DEEP_LINK = "aether://join"
-
-/** `aether://channel/<code>` (see `ChannelInvite.uri`): opens the channel with a Subscribe button. */
-private const val CHANNEL_DEEP_LINK = "aether://channel"
 
 private fun groupInfoNavigation(navigator: AetherNavigator, groupId: String) = GroupInfoNavigation(
     onBack = navigator::back,

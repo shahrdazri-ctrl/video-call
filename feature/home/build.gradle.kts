@@ -19,6 +19,7 @@ dependencies {
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.roborazzi.junit)
+    testImplementation(libs.androidx.compose.ui.test.junit4.accessibility)
 }
 
 roborazzi {

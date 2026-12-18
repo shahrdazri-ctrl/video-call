@@ -41,6 +41,38 @@ class ChatDaoTest {
     }
 
     @Test
+    fun unreadIdsFollowIncomingMessagesAndReads() = runTest {
+        val a = direct("a")
+        val b = direct("b")
+        chats.observeUnreadIds().test {
+            assertEquals(emptyList<Any>(), awaitItem())
+            touch(a)
+            assertEquals(listOf(a.id), awaitItem())
+            touch(b)
+            assertEquals(setOf(a.id, b.id), awaitItem().toSet())
+            chats.markRead(a.id, null, data.now(), hlc = 1)
+            assertEquals(listOf(b.id), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun screenSecureIdsFollowThePerChatToggle() = runTest {
+        val a = direct("a")
+        val b = direct("b")
+        chats.observeScreenSecureIds().test {
+            assertEquals(emptyList<Any>(), awaitItem())
+            chats.setScreenSecure(b.id, true, data.now())
+            assertEquals(listOf(b.id), awaitItem())
+            chats.setScreenSecure(a.id, true, data.now())
+            assertEquals(setOf(a.id, b.id), awaitItem().toSet())
+            chats.setScreenSecure(b.id, false, data.now())
+            assertEquals(listOf(a.id), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun chatListPutsPinnedFirstThenMostRecentActivity() = runTest {
         val a = direct("a")
         val b = direct("b")

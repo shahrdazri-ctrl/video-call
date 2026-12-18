@@ -49,6 +49,9 @@ interface HomeRepository {
     /** Rows of [tab]; the Vault tab lists [vaultFolder]'s chats (empty while the vault is locked). */
     fun observeHome(tab: HomeTab = HomeTab.All, vaultFolder: String? = null): Flow<HomeData>
 
+    /** Rows of the Archive (archived, non-vault chats), mapped exactly like Home rows. */
+    fun observeArchived(): Flow<List<ChatRowUi>>
+
     /** The user's custom folder tabs, in their saved order. */
     fun observeFolders(): Flow<List<FolderUi>>
 
@@ -141,21 +144,27 @@ class RoomHomeRepository @Inject constructor(
         id.toString()
     }
 
+    override fun observeArchived(): Flow<List<ChatRowUi>> = minutes().flatMapLatest { now ->
+        rowsOf(chats.observeChatList(archived = true, includeLocked = false), now)
+    }.distinctUntilChanged().flowOn(dispatchers.default)
+
+    private fun rowsOf(source: Flow<List<ChatListItem>>, now: Instant): Flow<List<ChatRowUi>> = combine(
+        source,
+        activity.observe(),
+        users.observeSelf(),
+    ) { items, live, self ->
+        val mapper = ChatRowMapper(ZoneId.systemDefault(), Locale.getDefault())
+        val perChat = items.mapNotNull { item ->
+            ChatRowMapper.activityOf(item, live, self?.id)?.let { item.chat.id.toString() to it }
+        }.toMap()
+        val names = ChatRowMapper.nameIds(items, perChat).takeIf { it.isNotEmpty() }?.let { ids ->
+            users.getAll(ids.toList()).associateBy { it.id }
+        }.orEmpty()
+        items.map { mapper.map(it, now, perChat[it.chat.id.toString()], names, self?.id) }
+    }
+
     override fun observeHome(tab: HomeTab, vaultFolder: String?): Flow<HomeData> = minutes().flatMapLatest { now ->
-        val rows = combine(
-            source(tab, vaultFolder, now),
-            activity.observe(),
-            users.observeSelf(),
-        ) { items, live, self ->
-            val mapper = ChatRowMapper(ZoneId.systemDefault(), Locale.getDefault())
-            val perChat = items.mapNotNull { item ->
-                ChatRowMapper.activityOf(item, live, self?.id)?.let { item.chat.id.toString() to it }
-            }.toMap()
-            val names = ChatRowMapper.nameIds(items, perChat).takeIf { it.isNotEmpty() }?.let { ids ->
-                users.getAll(ids.toList()).associateBy { it.id }
-            }.orEmpty()
-            items.map { mapper.map(it, now, perChat[it.chat.id.toString()], names, self?.id) }
-        }
+        val rows = rowsOf(source(tab, vaultFolder, now), now)
         val storyChips = combine(stories.observeAuthors(now), users.observeSelf()) { authors, self ->
             val people = users.getAll(authors.map { it.authorUserId }).associateBy { it.id }
             authors.map { author ->

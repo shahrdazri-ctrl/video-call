@@ -14,6 +14,9 @@ internal object NotificationPolicy {
     fun shouldNotify(mutedUntil: Instant?, now: Instant, mentionOverride: Boolean, addressesMe: Boolean): Boolean =
         ChatMuteRepository.shouldNotify(mutedUntil, now, mentionOverride, addressesMe)
 
+    /** Posted notification tags (chat ids) whose chats are no longer unread, each once (Phase 179). */
+    fun dismissCandidates(posted: List<String>, unread: Set<String>): List<String> = posted.filterNot { it in unread }.distinct()
+
     /** What the notification may show (in-app and on the lock screen, per Notification Studio's privacy level). */
     enum class Detail { NAME_AND_MESSAGE, NAME_ONLY, NOTHING }
 

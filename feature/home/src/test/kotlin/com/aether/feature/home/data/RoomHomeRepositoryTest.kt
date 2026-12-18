@@ -113,6 +113,20 @@ class RoomHomeRepositoryTest {
     }
 
     @Test
+    fun theArchiveListsOnlyArchivedNonVaultChats() = runBlocking {
+        seed()
+        assertEquals(emptyList<Any>(), repository.observeArchived().first())
+        db.chatDao().setArchived(adaChat, archived = true, at = now, hlc = 1)
+        val archived = repository.observeArchived().first()
+        assertEquals(listOf(adaChat.toString()), archived.map { it.id })
+        assertEquals("Ada", archived.single().title)
+        assertTrue(archived.single().archived)
+        assertEquals(1, repository.observeHome().first().archivedCount)
+        db.chatDao().setLocked(adaChat, locked = true, at = now, hlc = 2)
+        assertEquals(emptyList<Any>(), repository.observeArchived().first())
+    }
+
+    @Test
     fun homeReflectsTheDatabaseAndLiveActivity() = runBlocking {
         seed()
         live.value = mapOf("ada" to mapOf("ada" to ChatActivity.TYPING))

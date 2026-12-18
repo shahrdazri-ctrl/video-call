@@ -30,6 +30,7 @@ fun AetherNavHost(start: AetherDestination, deepLink: DeepLinkRequest?, modifier
         callsGraph(navigator)
         groupsGraph(navigator)
         settingsGraph(navigator)
+        platformGraph(navigator)
     }
     LaunchedEffect(deepLink) {
         if (deepLink != null && start != AetherDestination.Onboarding) navigator.navigate(deepLink.destination)

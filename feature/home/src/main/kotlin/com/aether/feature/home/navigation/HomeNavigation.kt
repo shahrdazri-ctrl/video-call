@@ -5,6 +5,7 @@ import androidx.navigation.compose.composable
 import com.aether.core.common.navigation.AetherDestination
 import com.aether.core.common.navigation.AetherNavigator
 import com.aether.feature.home.HomeRoute
+import com.aether.feature.home.archived.ArchivedRoute
 import com.aether.feature.home.search.SearchRoute
 import com.aether.feature.home.ui.HomeActions
 
@@ -31,5 +32,8 @@ fun NavGraphBuilder.homeGraph(navigator: AetherNavigator) {
                 navigator.navigate(chat?.let { AetherDestination.Chat(it) } ?: AetherDestination.ContactInfo(user))
             },
         )
+    }
+    composable<AetherDestination.Archived> {
+        ArchivedRoute(onOpenChat = { navigator.navigate(AetherDestination.Chat(it)) }, onBack = navigator::back)
     }
 }
