@@ -9,13 +9,13 @@
 ![AGP](https://img.shields.io/badge/AGP-8.10.1-3DDC84?logo=android&logoColor=white)
 ![minSdk](https://img.shields.io/badge/minSdk-26-informational)
 ![Go](https://img.shields.io/badge/backend-Go%201.26-00ADD8?logo=go&logoColor=white)
-![Phases](https://img.shields.io/badge/phases-197%20%2F%20200-brightgreen)
+![Phases](https://img.shields.io/badge/phases-200%20%2F%20200-brightgreen)
 
 </div>
 
-> **Project status: release candidate. 197 of 200 phases are done.**
+> **Project status: `v1.0.0-rc1`. All 200 phases are done.** Release report: **[`docs/RELEASE_v1.0.0-rc1.md`](docs/RELEASE_v1.0.0-rc1.md)**.
 > Every product surface is built and wired into one navigable app: onboarding and passkey registration, home and search, 1:1 and group chat, groups, communities and channels, voice and video calls, stories, settings, widgets and deep links. The app launches on the CI emulator, where `LaunchSmokeTest` takes a fresh install into onboarding.
-> What remains is the release tail: the full regression run (198), the hygiene sweep (199) and the release tag (200). Open protocol and measurement gaps are listed honestly in **[`docs/HANDOFF.md`](docs/HANDOFF.md#5-known-gaps--risks)** and **[`SECURITY.md`](SECURITY.md#known-limitations)**.
+> The full release regression passes (2,124 release unit tests, `:core:*` line coverage 86.9 %, security audit 0 findings). Open protocol and measurement gaps are listed honestly in **[`docs/HANDOFF.md`](docs/HANDOFF.md#5-known-gaps--risks)** and **[`SECURITY.md`](SECURITY.md#known-limitations)**.
 
 ---
 
@@ -92,9 +92,9 @@ The authoritative record is [`PHASE_LEDGER.md`](PHASE_LEDGER.md): one row per ve
 | 7 · Media pipeline | 121–140 | ✅ 20/20 | Transcoders, resumable 64 KB encrypted chunks, voice notes, video circles, editors, gallery. |
 | 8 · Calling | 141–160 | ✅ 20/20 | 6 kbps Opus, degradation FSM, SFrame, Telecom, group calls, captions, push-to-talk, call UI. |
 | 9 · Stories, multi-device, privacy | 161–180 | ✅ 20/20 | Stories, device linking, history transfer, multi-device sync, settings, widgets, deep links. |
-| 10 · Performance & release | 181–200 | 🟡 17/20 | Baseline profiles, macrobenchmarks, chaos E2E, fuzzing, security audit, R8, ABI splits, crash reporter, reproducible builds, docs, store listing and Data safety. **Open:** 198–200. |
+| 10 · Performance & release | 181–200 | ✅ 20/20 | Baseline profiles, macrobenchmarks, chaos E2E, storage fuzzing, security audit, R8, ABI splits, crash reporter, reproducible builds, docs, store listing and Data safety, account deletion, full release regression, `v1.0.0-rc1`. |
 
-Declared test counts (from the sources): about **1,480** JVM, Robolectric and screenshot test methods, **28** instrumentation tests, **7** macrobenchmark and Doze tests, about **130** Go test and fuzz functions, and **23** Python self-tests for the CI scripts.
+Declared test counts (from the sources): about **1,760** JVM, Robolectric and screenshot test methods (2,124 test cases run in the release regression), **34** instrumentation tests, **7** macrobenchmark and Doze tests, **146** Go test functions, and **23** Python self-tests for the CI scripts.
 
 ## Architecture
 
@@ -283,12 +283,13 @@ CLAUDE.md            Conventions every contributor/agent must follow
 | [`LOW_BANDWIDTH_BENCHMARKS.md`](LOW_BANDWIDTH_BENCHMARKS.md) | Wire sizes, compression, ThumbHash, 64 KB resume, Opus, 2G chaos results, CI-only device budgets |
 | [`store/DATA_SAFETY.md`](store/DATA_SAFETY.md) | Play Data safety declaration mapped to migrations and handlers ([`data_safety.json`](store/data_safety.json)) |
 | [`fastlane/metadata/android/en-US/`](fastlane/metadata/android/en-US) | Store title, descriptions, release notes; screenshots come from `scripts/capture_store_screenshots.sh` |
-| [`docs/HANDOFF.md`](docs/HANDOFF.md) | Current state, remaining phases, known gaps, environment notes |
+| [`docs/RELEASE_v1.0.0-rc1.md`](docs/RELEASE_v1.0.0-rc1.md) | Release report: build outputs, verification results, metrics, security audit, run commands |
+| [`docs/HANDOFF.md`](docs/HANDOFF.md) | Current state, follow-up work, known gaps, environment notes |
 | [`docs/MASTER_PROMPT.md`](docs/MASTER_PROMPT.md) | The 200-phase specification |
 | [`PHASE_LEDGER.md`](PHASE_LEDGER.md) | Per-phase verification record |
 
 ## Hand-off & contributing
 
-**[`docs/HANDOFF.md`](docs/HANDOFF.md)** is the operational guide for continuing the project: the exact state, the remaining release phases, the known gaps with their status, and environment gotchas.
+**[`docs/HANDOFF.md`](docs/HANDOFF.md)** is the operational guide for continuing the project: the exact state, the follow-up work after the release candidate, the known gaps with their status, and environment gotchas.
 
 Contributors and agents must follow [`CLAUDE.md`](CLAUDE.md): one commit per phase (`phase-NNN: …`), a ledger row in the same commit, a green verification gate before moving on, no placeholders, and no raw logging. Security issues go through the private process in [`SECURITY.md`](SECURITY.md), never public issues.

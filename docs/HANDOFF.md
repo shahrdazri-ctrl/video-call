@@ -10,8 +10,8 @@
 
 | Item | Value |
 |---|---|
-| Phases complete & verified | **197 / 200**. Epochs 1–9 (001–180) are complete, and Epoch 10 is done through 197. Each phase has a ledger row; `scripts/ledger_backfill.sh` resolves the `pending` hashes. |
-| Phases remaining | **3**: 198 (full regression run), 199 (hygiene sweep), 200 (tag `v1.0.0-rc1` and final report). |
+| Phases complete & verified | **200 / 200**, tagged `v1.0.0-rc1`. Every phase has a ledger row with its commit hash (`scripts/ledger_backfill.sh`). Release report: [`docs/RELEASE_v1.0.0-rc1.md`](RELEASE_v1.0.0-rc1.md). |
+| Phases remaining | **0**. Follow-up work is the open gaps in §5 (see §6). |
 | Installable app | Yes. `:app` has the full Hilt graph and one `AetherNavHost` over every `AetherDestination`. `LaunchSmokeTest` (fresh install → onboarding) passes on the CI API 34 emulator. |
 | CI | Seven workflows (see the README). `android.yml` builds, lints and unit-tests every module including `:app`, and runs `connectedDebugAndroidTest` for every module on an API 34 emulator. |
 | Branches | Verified work lands on the integration branch through `wave/*` branches, one per work package. The old `handoff/wip-*` snapshots are superseded: everything they contained has been rebuilt, tested and committed as `phase-NNN` work. Do not merge them. |
@@ -28,7 +28,7 @@
 | 7 Media pipeline | 121–140 | ✅ |
 | 8 Calling | 141–160 | ✅ |
 | 9 Stories, multi-device, privacy & settings | 161–180 | ✅ |
-| 10 Performance, security & release | 181–200 | 181–197 ✅; 198–200 open |
+| 10 Performance, security & release | 181–200 | ✅ |
 
 ---
 
@@ -128,17 +128,25 @@ Status of every gap raised during the build. Closed gaps name the phase and the 
 | G16 | Device budgets (cold-start TTID < 350 ms, scroll P95 < 8.33 ms, Doze drain < 1.5 %/12 h) are measured only on the CI emulator, where they are reported but not enforced. Idle PSS < 120 MB is asserted in `benchmark.yml`. | **Open**: needs a physical mid-range device run with `--enforce always`. |
 | G17 | The on-air Opus bitrate and "zero call drop" under 32 kbps / 25 % loss / 800 ms RTT are not measured; only the negotiated SDP and the FSM are (`Epoch8GateTest`). | **Open**: needs a two-device call through a network shaper. |
 | G18 | No account-deletion path: the backend has no route that deletes a `users` row (or backup objects), so only devices, username, passkeys, registration lock and push endpoint can be removed. Google Play requires in-app and web account deletion. | **Closed.** `DELETE /v1/account` (device-signed single-use challenge plus the registration-lock token when set), web page `/account/delete` (OTP bound to the deletion purpose), media and backup purge, relay session revoke, `account_deletions` tombstone (migration 0009); app: Settings › Security › Delete account with local wipe (`AndroidLocalDataWiper`). See `backend/internal/auth/deletion.go` and `store/DATA_SAFETY.md`. |
-| G19 | Store screenshots (phase 197) are produced by `scripts/capture_store_screenshots.sh` on a device or emulator; none are committed yet. The conversation screen is not in the set because `:app`'s androidTest classpath lacks `paging-compose`. | **Open**: run the script on an API 34 emulator; add `androidTestImplementation(libs.androidx.paging.compose)` to capture the conversation. |
+| G19 | Store screenshots (phase 197). | **Mostly closed.** `store-screenshots.yml` runs `scripts/capture_store_screenshots.sh` on the CI API 34 emulator; captures 02–06 (home, voice call, group call, story, settings) are committed under `fastlane/metadata/android/en-US/images/phoneScreenshots/`. **Open:** `01_onboarding` comes out black (the app content is not drawn when the capture is taken, most likely the splash/first-frame timing under the test clock), and the conversation screen needs `androidTestImplementation(libs.androidx.paging.compose)`. |
 
 ---
 
-## 6. Remaining work
+## 6. Follow-up work
 
-| Phase | What | Notes |
+All 200 phases are done. Work after `v1.0.0-rc1`, in priority order:
+
+| Item | What | Notes |
 |---|---|---|
-| 198 | Full regression run | `./gradlew clean ktlintCheck detekt lintRelease testReleaseUnitTest assembleRelease bundleRelease`, then `cd backend && go vet ./... && go test -race ./...` and `scripts/run_chaos_suite.sh`. Run Gradle with `--max-workers` sized to the machine. |
-| 199 | Hygiene sweep | Placeholder comments, hardcoded localhost URLs in release flavours (`gradle.properties` defaults `aether.apiUrl` to the emulator host loopback, so release pipelines must pass `-Paether.apiUrl`), unused resources (`lintRelease` UnusedResources), dead code. |
-| 200 | Tag `v1.0.0-rc1` and final report | Set `PHASE_LEDGER.md` to `200/200 COMPLETE` after `scripts/ledger_backfill.sh`; list the `.aab`/`.apk` outputs, benchmark results and security audit results, and the exact commands to run the app and the docker backend. |
+| G11 | Sealed sender in the default outbox | Wire `SealedSender` into `SessionEnvelopeSealer` with gateway-issued sender certificates. |
+| G12 | Wake-up push sender | FCM / UnifiedPush sender in the relay for devices without a live connection. |
+| G14 | Certificate pins | Needs the operator's live and backup gateway keys in `IntegrationModule.provideNetworkConfig`. |
+| G13 | Key-transparency log | Backend log heads and inclusion proofs for the existing client verifier. |
+| G16 / G17 | Physical-device measurements | `benchmark.yml` budgets with `--enforce always` on a mid-range phone; a two-device call through a shaper for on-air Opus bitrate. |
+| G15 | E2EE call signalling | Encrypt `CallSignal` SDP/ICE with the session ratchet. |
+| G8 | Isolated-message wire size | Shorter 1:1 envelope or a larger dictionary to get an isolated 100-character frame under 140 B. |
+
+Verification before any change: the phase-198 command in §3 (`clean ktlintCheck detekt lintRelease testReleaseUnitTest assembleRelease bundleRelease` with `-Paether.releaseApiUrl`/`-Paether.releaseRpId`), `./gradlew koverVerifyCore` and `cd backend && go test -race ./...`. The Gradle daemon needs the 5 GB heap set in `gradle.properties`.
 
 ---
 
