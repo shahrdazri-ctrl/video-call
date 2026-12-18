@@ -129,7 +129,7 @@ class SqlCipherStressTest {
             db.chatDao().insert(ChatEntity(id = chatId, type = ChatType.GROUP, createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH))
             val start = System.nanoTime()
             var ts = 1_700_000_000_000L
-            repeat(MESSAGES / BATCH) {
+            repeat(MESSAGES / BATCH) { _ ->
                 val batch = List(BATCH) {
                     MessageEntity(
                         id = ulids.next(),

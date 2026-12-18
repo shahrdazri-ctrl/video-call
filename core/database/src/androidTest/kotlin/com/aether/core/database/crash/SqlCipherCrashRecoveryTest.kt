@@ -114,15 +114,25 @@ class SqlCipherCrashRecoveryTest {
         var attempts = 0
         while (failure == null) {
             val batch = List(BURST) { ids.next().toString() }
+            // The first error inside the block is the real one: once SQLITE_FULL made SQLite roll back by itself, the
+            // rollback Room then issues fails with "no transaction is active" and hides it.
+            var inner: android.database.sqlite.SQLiteException? = null
             try {
-                db.withTransaction { batch.forEach { send(db, it) } }
+                db.withTransaction {
+                    try {
+                        batch.forEach { send(db, it) }
+                    } catch (e: android.database.sqlite.SQLiteException) {
+                        inner = e
+                        throw e
+                    }
+                }
                 committed += batch
             } catch (e: android.database.sqlite.SQLiteException) {
-                failure = e
+                failure = inner ?: e
             }
             check(++attempts < MAX_ATTEMPTS) { "the page cap never produced SQLITE_FULL" }
         }
-        assertTrue("expected SQLITE_FULL, got $failure", isDiskFull(failure!!))
+        assertTrue("expected SQLITE_FULL, got $failure", isDiskFull(failure))
         db.close()
 
         db = SqlCipherTestDatabases.open(NAME, deleteFirst = false)

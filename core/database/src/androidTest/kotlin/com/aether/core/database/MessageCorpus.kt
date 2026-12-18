@@ -20,7 +20,7 @@ class MessageCorpus(seed: Int = 42) {
 
     fun queries(count: Int): List<String> = List(count) {
         val words = (0 until random.nextInt(1, 3)).map { vocabulary[zipfIndex()] }
-        words.joinToString(" ") { it.take(random.nextInt(3, 6).coerceAtMost(it.length)) }
+        words.joinToString(" ") { word -> word.take(random.nextInt(3, 6).coerceAtMost(word.length)) }
     }
 
     private fun zipfIndex(): Int {
