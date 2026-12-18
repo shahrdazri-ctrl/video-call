@@ -33,7 +33,26 @@ const (
 	mailboxRetention = 30 * 24 * time.Hour
 )
 
-var errSessionClosed = errors.New("relay: session closed")
+var (
+	errSessionClosed  = errors.New("relay: session closed")
+	errSessionRevoked = errors.New("relay: session revoked")
+)
+
+// revokeMarker tags the empty bus delivery that ends a device's session (account deletion). Routed messages always
+// carry a frame, so an empty delivery with this id can only come from RevokeSessions.
+var revokeMarker = ulid.ID{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
+
+// RevokeSessions ends the live sessions of user's devices on every replica: each session gets an UNAUTHORIZED
+// error frame and is closed. Used after account deletion, when no new token or session can be opened any more.
+func (r *Relay) RevokeSessions(ctx context.Context, user ulid.ID, devices []uint8) error {
+	var first error
+	for _, d := range devices {
+		if err := r.cfg.Bus.Publish(ctx, user, d, Delivery{MessageID: revokeMarker}); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
 
 // CallHandler processes CallSignal frames (Phase 012). It returns frames to send back to the caller.
 type CallHandler func(ctx context.Context, from auth.Principal, sig *wire.CallSignal) ([]*wire.ServerFrame, error)
@@ -136,7 +155,7 @@ func (r *Relay) Serve(ctx context.Context, p auth.Principal, conn Conn) error {
 	s.closed = true
 	s.wmu.Unlock()
 	_ = conn.Close("session closed")
-	if errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, errSessionRevoked) {
 		return nil
 	}
 	return err
@@ -184,6 +203,10 @@ func (s *session) send(ctx context.Context, f *wire.ServerFrame) error {
 }
 
 func (s *session) deliver(ctx context.Context, d Delivery) error {
+	if d.MessageID == revokeMarker && len(d.Frame) == 0 {
+		_ = s.send(ctx, errorFrame(wire.ServerError_UNAUTHORIZED, "account deleted", 0))
+		return errSessionRevoked
+	}
 	if !s.markSeen(d.MessageID) {
 		return nil
 	}
@@ -604,3 +627,5 @@ func (r *Relay) handlePreKeys(ctx context.Context, req *wire.PreKeyBundleRequest
 	}
 	return out, nil
 }
+
+var _ auth.SessionRevoker = (*Relay)(nil)

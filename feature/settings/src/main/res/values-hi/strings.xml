@@ -448,4 +448,22 @@
     <string name="settings_diagnostics_delete">रिपोर्ट मिटाएं</string>
     <string name="settings_diagnostics_share_chooser">क्रैश रिपोर्ट साझा करें</string>
     <string name="settings_diagnostics_share_subject">Aether क्रैश रिपोर्ट</string>
+    <!-- Account deletion (G18) -->
+    <string name="settings_delete_account_section">खाता हटाएं</string>
+    <string name="settings_delete_account_footer">आपका खाता Aether के सर्वर से हमेशा के लिए हटाता है और इस फ़ोन का डेटा मिटा देता है।</string>
+    <string name="settings_delete_account_row_summary">अपना खाता, बैकअप और डेटा हमेशा के लिए हटाएं</string>
+    <string name="settings_delete_account_explain_title">अपना खाता हटाएं?</string>
+    <string name="settings_delete_account_explain_body">ये हमेशा के लिए हट जाएंगे:\n• आपका खाता, फ़ोन नंबर का पंजीकरण, पिन लॉक और पासकी\n• सभी लिंक किए गए डिवाइस और न पहुंचे संदेश\n• आपका यूज़रनेम, एन्क्रिप्टेड बैकअप और अपलोड किया गया मीडिया\n• इस फ़ोन की सभी चैट, कुंजियां और फ़ाइलें\n\nआपके भेजे जा चुके संदेश आपके संपर्कों के डिवाइस पर बने रहते हैं। इसे पहले जैसा नहीं किया जा सकता।</string>
+    <string name="settings_delete_account_continue">जारी रखें</string>
+    <string name="settings_delete_account_confirm_title">खाता हमेशा के लिए हटाएं</string>
+    <string name="settings_delete_account_confirm_body">आपका खाता और उसका डेटा अभी मिटा दिया जाएगा। आप बाद में फिर से पंजीकरण कर सकते हैं, लेकिन कुछ भी वापस नहीं लाया जा सकता।</string>
+    <string name="settings_delete_account_confirm_pin">पुष्टि के लिए अपना दो-चरणीय सत्यापन पिन डालें।</string>
+    <string name="settings_delete_account_pin_label">दो-चरणीय पिन</string>
+    <string name="settings_delete_account_confirm_button">मेरा खाता हटाएं</string>
+    <string name="settings_delete_account_deleting">आपका खाता हटाया जा रहा है…</string>
+    <string name="settings_delete_account_error_network">सर्वर तक नहीं पहुंच पा रहे। अपना कनेक्शन जांचें और फिर से कोशिश करें।</string>
+    <string name="settings_delete_account_error_pin_required">यह खाता दो-चरणीय पिन से सुरक्षित है। जारी रखने के लिए इसे डालें।</string>
+    <string name="settings_delete_account_error_pin_rejected">गलत पिन। इसे जांचें और फिर से कोशिश करें।</string>
+    <string name="settings_delete_account_error_rate_limited">बहुत ज़्यादा कोशिशें। एक मिनट रुककर फिर से कोशिश करें।</string>
+    <string name="settings_delete_account_error_not_primary">केवल आपका मुख्य फ़ोन ही खाता हटा सकता है। इस डिवाइस को आप लिंक किए गए डिवाइस में जाकर अनलिंक कर सकते हैं।</string>
 </resources>

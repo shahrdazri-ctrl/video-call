@@ -77,3 +77,30 @@ class AccountPasskey(val credentialId: ByteArray, val createdAtIso: String, val 
 }
 
 class NotRegisteredException : IOException("this device is not registered")
+
+/**
+ * Outcome of [AccountManager.deleteAccount]. Network failures are thrown as `IOException` instead, so callers can tell
+ * "try again" from a definitive answer.
+ */
+sealed interface AccountDeletionOutcome {
+    /** The account is gone at the server and every local trace has been wiped. */
+    data object Deleted : AccountDeletionOutcome
+
+    /** The account has a registration lock: the Two-Step Verification PIN is needed (or the one given was wrong). */
+    data object RegistrationLockRequired : AccountDeletionOutcome
+
+    /** A PIN attempt was made too recently; wait before retrying. */
+    data object RateLimited : AccountDeletionOutcome
+
+    /** Only the primary device may delete the account; this is a linked companion. */
+    data object NotPrimary : AccountDeletionOutcome
+}
+
+/** What the primary device signs to delete its account (`AccountDeletionMessage` in `backend/internal/auth/deletion.go`). */
+object AccountDeletionProof {
+    private val DOMAIN = "AETHER-DELETE-V1".toByteArray(Charsets.US_ASCII)
+
+    /** `"AETHER-DELETE-V1" || nonce || user id (16 bytes) || device id (1 byte)`. */
+    fun message(nonce: ByteArray, userId: Ulid, deviceId: Int): ByteArray =
+        DOMAIN + nonce + userId.toBytes() + byteArrayOf(deviceId.toByte())
+}

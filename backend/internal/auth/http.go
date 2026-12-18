@@ -116,6 +116,7 @@ func b64url(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 func (s *Service) Routes(mux *http.ServeMux) {
 	authed := func(h http.HandlerFunc) http.Handler { return s.Middleware(h) }
 	s.accountRoutes(mux, authed)
+	s.deletionRoutes(mux, authed)
 
 	mux.HandleFunc("POST /v1/auth/phone/start", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {

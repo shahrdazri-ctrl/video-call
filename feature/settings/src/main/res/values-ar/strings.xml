@@ -492,4 +492,22 @@
     <string name="settings_diagnostics_delete">حذف التقرير</string>
     <string name="settings_diagnostics_share_chooser">مشاركة تقرير العطل</string>
     <string name="settings_diagnostics_share_subject">تقرير عطل Aether</string>
+    <!-- Account deletion (G18) -->
+    <string name="settings_delete_account_section">حذف الحساب</string>
+    <string name="settings_delete_account_footer">يحذف حسابك نهائيًا من خوادم Aether ويمسح بيانات هذا الهاتف.</string>
+    <string name="settings_delete_account_row_summary">إزالة حسابك ونسخك الاحتياطية وبياناتك نهائيًا</string>
+    <string name="settings_delete_account_explain_title">هل تريد حذف حسابك؟</string>
+    <string name="settings_delete_account_explain_body">سيتم الحذف نهائيًا لكل من:\n• حسابك وتسجيل رقم هاتفك وقفل رمز PIN ومفاتيح المرور\n• جميع الأجهزة المرتبطة والرسائل التي لم تُسلَّم\n• اسم المستخدم والنسخ الاحتياطية المشفرة والوسائط التي رفعتها\n• جميع الدردشات والمفاتيح والملفات على هذا الهاتف\n\nتبقى الرسائل التي أرسلتها على أجهزة جهات اتصالك. لا يمكن التراجع عن هذا الإجراء.</string>
+    <string name="settings_delete_account_continue">متابعة</string>
+    <string name="settings_delete_account_confirm_title">حذف الحساب نهائيًا</string>
+    <string name="settings_delete_account_confirm_body">سيتم مسح حسابك وبياناته الآن. يمكنك التسجيل مجددًا لاحقًا، لكن لا يمكن استعادة أي شيء.</string>
+    <string name="settings_delete_account_confirm_pin">أدخل رمز PIN للتحقق بخطوتين للتأكيد.</string>
+    <string name="settings_delete_account_pin_label">رمز PIN للتحقق بخطوتين</string>
+    <string name="settings_delete_account_confirm_button">حذف حسابي</string>
+    <string name="settings_delete_account_deleting">جارٍ حذف حسابك…</string>
+    <string name="settings_delete_account_error_network">تعذّر الوصول إلى الخادم. تحقق من اتصالك وحاول مرة أخرى.</string>
+    <string name="settings_delete_account_error_pin_required">هذا الحساب محمي برمز PIN للتحقق بخطوتين. أدخله للمتابعة.</string>
+    <string name="settings_delete_account_error_pin_rejected">رمز PIN غير صحيح. تحقق منه وحاول مرة أخرى.</string>
+    <string name="settings_delete_account_error_rate_limited">محاولات كثيرة جدًا. انتظر دقيقة ثم حاول مرة أخرى.</string>
+    <string name="settings_delete_account_error_not_primary">لا يمكن حذف الحساب إلا من هاتفك الأساسي. يمكنك بدلاً من ذلك إلغاء ربط هذا الجهاز من الأجهزة المرتبطة.</string>
 </resources>

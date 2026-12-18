@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -663,5 +664,177 @@ func Directory(t *testing.T, accounts store.AccountStore, s store.DirectoryStore
 	}
 	if err := s.SetDiscovery(ctx, ulid.New(), 1, randBytes(32)); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown user: %v", err)
+	}
+}
+
+// Full is every store interface a deletion touches.
+type Full interface {
+	store.AccountStore
+	store.KeyStore
+	store.MailboxStore
+	store.MediaStore
+	store.DirectoryStore
+}
+
+// AccountDeletion checks that DeleteAccount removes everything an account owns, leaves other accounts alone,
+// records the audit entry and lets the same phone register a fresh account afterwards.
+func AccountDeletion(t *testing.T, s Full) {
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Millisecond)
+	victim, other := register(t, s), register(t, s)
+
+	populate := func(u store.User, name string, tag []byte) (companion store.Device, media ulid.ID, nonce, cred []byte) {
+		t.Helper()
+		var err error
+		if companion, err = s.AddDevice(ctx, store.Device{UserID: u.ID, AuthKey: randBytes(32), RegistrationID: 7}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetPushEndpoint(ctx, u.ID, store.PrimaryDevice, &store.PushEndpoint{Kind: store.PushFCM, Address: "fcm-" + name}); err != nil {
+			t.Fatal(err)
+		}
+		up := store.PreKeyUpload{
+			SignedPreKey:  &store.SignedPreKey{KeyID: 1, PublicKey: randBytes(32), Signature: randBytes(64)},
+			OneTimePreKey: []store.OneTimePreKey{{KeyID: 2, PublicKey: randBytes(32)}},
+		}
+		if err := s.PutPreKeys(ctx, u.ID, store.PrimaryDevice, up); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Enqueue(ctx, []store.Envelope{{UserID: u.ID, DeviceID: store.PrimaryDevice, MessageID: ulid.New(), Payload: randBytes(40), ServerTS: now}}); err != nil {
+			t.Fatal(err)
+		}
+		cred = randBytes(16)
+		if err := s.AddPasskey(ctx, store.AccountPasskey{UserID: u.ID, CredentialID: cred, PublicKey: randBytes(65), CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetUsername(ctx, u.ID, name); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetDiscovery(ctx, u.ID, 42, tag); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.PutHistoryChunk(ctx, u.ID, randBytes(16)[:16], 0, randBytes(10), now.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		media = ulid.New()
+		if err := s.CreateMedia(ctx, store.MediaObject{ID: media, OwnerID: u.ID, TotalSize: 10, ChunkSize: 65536, ChunkCount: 1, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.PutChunk(ctx, store.MediaChunk{MediaID: media, Index: 0, Size: 10, SHA256: randBytes(32), ObjectKey: "media/" + media.String() + "/0"}, now); err != nil {
+			t.Fatal(err)
+		}
+		nonce = randBytes(32)
+		if err := s.PutChallenge(ctx, store.Challenge{Nonce: nonce, Purpose: store.PurposeAccountDelete, UserID: u.ID, DeviceID: store.PrimaryDevice, ExpiresAt: now.Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		return companion, media, nonce, cred
+	}
+	victimTag, otherTag := randBytes(32), randBytes(32)
+	companion, media, nonce, cred := populate(victim, "victim_"+strings.ToLower(ulid.New().String()[18:]), victimTag)
+	_, otherMedia, otherNonce, otherCred := populate(other, "other_"+strings.ToLower(ulid.New().String()[18:]), otherTag)
+
+	if owned, err := s.MediaOwnedBy(ctx, victim.ID); err != nil || len(owned) != 1 || owned[0] != media {
+		t.Fatalf("media owned before deletion: %v %v", owned, err)
+	}
+	if _, err := s.AccountDeletion(ctx, victim.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("deletion record before deletion: %v", err)
+	}
+	record := store.AccountDeletion{UserID: victim.ID, Channel: store.DeletedInApp, DeletedAt: now}
+	if err := s.DeleteAccount(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+
+	// Everything the victim owned is gone.
+	if _, err := s.GetUser(ctx, victim.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("user survived: %v", err)
+	}
+	if _, err := s.UserByPhoneHash(ctx, victim.PhoneHash); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("phone hash survived: %v", err)
+	}
+	for _, dev := range []uint8{store.PrimaryDevice, companion.DeviceID} {
+		if _, err := s.GetDevice(ctx, victim.ID, dev); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("device %d survived: %v", dev, err)
+		}
+		if c, err := s.PreKeyCounts(ctx, victim.ID, dev); err != nil || c.OneTime != 0 || c.PQ != 0 {
+			t.Errorf("prekeys of device %d survived: %+v %v", dev, c, err)
+		}
+		if envs, err := s.Pending(ctx, victim.ID, dev, 0, now, 10); err != nil || len(envs) != 0 {
+			t.Errorf("mailbox of device %d survived: %d %v", dev, len(envs), err)
+		}
+	}
+	if devs, err := s.ListDevices(ctx, victim.ID); err != nil || len(devs) != 0 {
+		t.Errorf("device list survived: %d %v", len(devs), err)
+	}
+	if _, err := s.IdentityKey(ctx, victim.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("identity key survived: %v", err)
+	}
+	if _, err := s.PasskeyByCredential(ctx, cred); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("passkey survived: %v", err)
+	}
+	if _, err := s.Username(ctx, victim.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("username survived: %v", err)
+	}
+	if entries, err := s.DiscoveryEntries(ctx, []int{42}); err != nil {
+		t.Fatal(err)
+	} else {
+		for _, e := range entries {
+			if e.UserID == victim.ID || bytes.Equal(e.Tag, victimTag) {
+				t.Error("discovery entry survived")
+			}
+		}
+	}
+	if _, err := s.GetMedia(ctx, media); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("media row survived: %v", err)
+	}
+	if owned, err := s.MediaOwnedBy(ctx, victim.ID); err != nil || len(owned) != 0 {
+		t.Errorf("owned media survived: %v %v", owned, err)
+	}
+	if _, err := s.TakeChallenge(ctx, nonce, now); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("challenge survived: %v", err)
+	}
+	got, err := s.AccountDeletion(ctx, victim.ID)
+	if err != nil || got.Channel != store.DeletedInApp || !got.DeletedAt.Equal(now) {
+		t.Errorf("deletion record: %+v %v", got, err)
+	}
+	if err := s.DeleteAccount(ctx, record); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("second delete: %v", err)
+	}
+
+	// The other account is untouched.
+	if _, err := s.GetUser(ctx, other.ID); err != nil {
+		t.Errorf("other user: %v", err)
+	}
+	if devs, err := s.ListDevices(ctx, other.ID); err != nil || len(devs) != 2 || devs[0].Push == nil {
+		t.Errorf("other devices: %+v %v", devs, err)
+	}
+	if c, err := s.PreKeyCounts(ctx, other.ID, store.PrimaryDevice); err != nil || c.OneTime != 1 {
+		t.Errorf("other prekeys: %+v %v", c, err)
+	}
+	if envs, err := s.Pending(ctx, other.ID, store.PrimaryDevice, 0, now, 10); err != nil || len(envs) != 1 {
+		t.Errorf("other mailbox: %d %v", len(envs), err)
+	}
+	if _, err := s.PasskeyByCredential(ctx, otherCred); err != nil {
+		t.Errorf("other passkey: %v", err)
+	}
+	if name, err := s.Username(ctx, other.ID); err != nil || name == "" {
+		t.Errorf("other username: %q %v", name, err)
+	}
+	if _, err := s.GetMedia(ctx, otherMedia); err != nil {
+		t.Errorf("other media: %v", err)
+	}
+	if c, err := s.TakeChallenge(ctx, otherNonce, now); err != nil || c.UserID != other.ID {
+		t.Errorf("other challenge: %+v %v", c, err)
+	}
+	if _, err := s.AccountDeletion(ctx, other.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("other has a deletion record: %v", err)
+	}
+
+	// The phone can register a fresh account.
+	fresh, err := s.Register(ctx, store.Registration{
+		User:        store.User{ID: ulid.New(), PhoneHash: victim.PhoneHash},
+		IdentityKey: randBytes(32),
+		Primary:     store.Device{AuthKey: randBytes(32), RegistrationID: 99},
+	})
+	if err != nil || fresh.ID == victim.ID {
+		t.Fatalf("re-registration: %+v %v", fresh, err)
 	}
 }

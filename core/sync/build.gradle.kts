@@ -34,4 +34,6 @@ dependencies {
     testImplementation(libs.androidx.work.testing)
     testImplementation(libs.zstd.jni)
     testImplementation(libs.bouncycastle.prov)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
 }

@@ -2,6 +2,7 @@ package media
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -363,3 +364,33 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "private, max-age=0, no-transform")
 	http.ServeContent(w, r, "", m.CompletedAt, rd)
 }
+
+// PurgeAccount deletes every media object user uploaded, chunk bytes first (account deletion). It returns the
+// number of chunk objects removed.
+func (s *Service) PurgeAccount(ctx context.Context, user ulid.ID) (int, error) {
+	ids, err := s.Store.MediaOwnedBy(ctx, user)
+	if err != nil {
+		return 0, err
+	}
+	total := 0
+	for _, id := range ids {
+		chunks, err := s.Store.Chunks(ctx, id)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return total, err
+		}
+		keys := make([]string, 0, len(chunks))
+		for _, c := range chunks {
+			keys = append(keys, c.ObjectKey)
+		}
+		if err := s.Blobs.Delete(ctx, keys); err != nil {
+			return total, err
+		}
+		total += len(keys)
+		if err := s.Store.DeleteMedia(ctx, id); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return total, err
+		}
+	}
+	return total, nil
+}
+
+var _ auth.AccountPurger = (*Service)(nil)

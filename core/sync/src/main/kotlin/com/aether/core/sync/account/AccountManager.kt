@@ -18,6 +18,7 @@ import com.aether.core.crypto.primitives.Ed25519
 import com.aether.core.database.dao.UserDao
 import com.aether.core.database.entity.UserEntity
 import com.aether.core.database.model.toImmutableBytes
+import com.aether.core.network.http.ApiException
 import java.io.IOException
 import java.security.SecureRandom
 import java.time.Instant
@@ -37,6 +38,7 @@ import kotlinx.coroutines.withContext
  * 1. **Phone**: [requestOtp] → SMS (or the dev OTP) → [verifyOtp].
  * 2. **Passkey account**: [beginPasskeyRegistration] → Credential Manager create → [completePasskeyRegistration].
  * 3. **Passkey recovery onto a new phone**: [beginPasskeyRecovery] → Credential Manager get → [completePasskeyRecovery].
+ * 4. **Account deletion**: [deleteAccount] (primary only), which also wipes this installation.
  *
  * Every registration presents the crypto identity (Ed25519 signing key + the X25519 agreement key with its binding
  * signature), a fresh per-device Ed25519 auth key and the registration id; the server answers with the account id
@@ -56,6 +58,7 @@ class AccountManager(
     private val clock: Clock,
     private val dispatchers: AetherDispatchers,
     private val random: SecureRandom,
+    private val wiper: LocalDataWiper,
 ) {
     private val mutex = Mutex()
 
@@ -178,6 +181,40 @@ class AccountManager(
         }
     }
 
+    /**
+     * Deletes the account (gap G18). The primary device fetches a single-use deletion challenge, signs it with its
+     * device auth key (a bearer token alone never deletes an account) and sends it with [registrationLock], the
+     * Two-Step Verification token, which the server requires when the account has a registration lock. Once the
+     * server confirms, the local registration is forgotten (the UI falls back to onboarding) and [LocalDataWiper]
+     * erases the Keystore keys, the encrypted database, preferences, caches and media, then relaunches the app.
+     *
+     * Throws `IOException` for network failures; the server answers a retry of a completed deletion with success.
+     */
+    suspend fun deleteAccount(registrationLock: ByteArray? = null): AccountDeletionOutcome = withContext(dispatchers.io) {
+        val outcome = mutex.withLock {
+            val record = store.current() ?: throw NotRegisteredException()
+            if (!record.isPrimary) return@withLock AccountDeletionOutcome.NotPrimary
+            try {
+                val nonce = api.startAccountDeletion()
+                val proof = AccountDeletionProof.message(nonce, record.userId, record.deviceId)
+                val signature = withContext(dispatchers.default) { Ed25519.sign(record.authPrivateKey, proof) }
+                api.deleteAccount(nonce, signature, registrationLock)
+            } catch (e: ApiException) {
+                return@withLock when (e.status) {
+                    HTTP_FORBIDDEN -> AccountDeletionOutcome.NotPrimary
+                    HTTP_LOCKED -> AccountDeletionOutcome.RegistrationLockRequired
+                    HTTP_TOO_MANY_REQUESTS -> AccountDeletionOutcome.RateLimited
+                    else -> throw e
+                }
+            }
+            SafeLogger.i(TAG) { "account deleted at the server" }
+            store.clear()
+            AccountDeletionOutcome.Deleted
+        }
+        if (outcome == AccountDeletionOutcome.Deleted) wiper.wipe()
+        outcome
+    }
+
     private suspend fun register(
         displayName: String?,
         phoneE164: String? = null,
@@ -282,5 +319,8 @@ class AccountManager(
         const val TAG = "AccountManager"
         const val PRIMARY_DEVICE = 1
         const val MAX_NAME = 64
+        const val HTTP_FORBIDDEN = 403
+        const val HTTP_LOCKED = 423
+        const val HTTP_TOO_MANY_REQUESTS = 429
     }
 }

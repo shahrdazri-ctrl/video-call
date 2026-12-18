@@ -6,6 +6,8 @@
 //	GET  /v1/backup/objects/{name...}   fetch
 //	HEAD /v1/backup/objects/{name...}   existence (chunk de-duplication)
 //	GET  /v1/backup/list?prefix=...     names under a prefix, sorted
+//
+// The whole namespace is erased when the account is deleted (PurgeAccount).
 package backup
 
 import (
@@ -19,6 +21,7 @@ import (
 	"github.com/aether/backend/internal/auth"
 	"github.com/aether/backend/internal/httpx"
 	"github.com/aether/backend/internal/media"
+	"github.com/aether/backend/internal/ulid"
 )
 
 const (
@@ -34,6 +37,7 @@ type Objects interface {
 	GetUpTo(ctx context.Context, key string, max int64) ([]byte, error)
 	Exists(ctx context.Context, key string) (bool, error)
 	List(ctx context.Context, prefix string, limit int) ([]string, error)
+	Delete(ctx context.Context, keys []string) error
 }
 
 // Compile-time proof that both production blob stores can back the service.
@@ -57,13 +61,36 @@ func (s *Service) Routes(mux *http.ServeMux, authn func(http.Handler) http.Handl
 	mux.Handle("GET /v1/backup/list", authn(http.HandlerFunc(s.list)))
 }
 
+// Namespace is the object-key prefix holding every backup object of user.
+func Namespace(user ulid.ID) string { return "backup/" + user.String() + "/" }
+
 func namespace(r *http.Request) (string, bool) {
 	p, ok := auth.PrincipalFrom(r.Context())
 	if !ok {
 		return "", false
 	}
-	return "backup/" + p.UserID.String() + "/", true
+	return Namespace(p.UserID), true
 }
+
+// purgeBatch bounds one list/delete round of PurgeAccount.
+const purgeBatch = 1000
+
+// PurgeAccount deletes every backup object of user (account deletion) and returns how many it removed.
+func (s *Service) PurgeAccount(ctx context.Context, user ulid.ID) (int, error) {
+	prefix, total := Namespace(user), 0
+	for {
+		keys, err := s.Objects.List(ctx, prefix, purgeBatch)
+		if err != nil || len(keys) == 0 {
+			return total, err
+		}
+		if err := s.Objects.Delete(ctx, keys); err != nil {
+			return total, err
+		}
+		total += len(keys)
+	}
+}
+
+var _ auth.AccountPurger = (*Service)(nil)
 
 func objectKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 	ns, ok := namespace(r)

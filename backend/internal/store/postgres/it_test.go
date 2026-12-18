@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/aether/backend/internal/store"
 	"github.com/aether/backend/internal/store/storetest"
 	"github.com/aether/backend/migrations"
 )
@@ -112,4 +113,38 @@ func TestIntegrationMedia(t *testing.T) {
 func TestIntegrationDirectory(t *testing.T) {
 	s := New(itPool(t))
 	storetest.Directory(t, s, s)
+}
+
+func TestIntegrationAccountDeletion(t *testing.T) { storetest.AccountDeletion(t, New(itPool(t))) }
+
+// A group outlives its creator: deleting the creator's account clears groups.created_by instead of failing.
+func TestIntegrationAccountDeletionKeepsGroupsOfTheCreator(t *testing.T) {
+	pool := itPool(t)
+	ctx := context.Background()
+	s := New(pool)
+	user, group := make([]byte, 16), make([]byte, 16)
+	_, _ = rand.Read(user)
+	_, _ = rand.Read(group)
+	phone := make([]byte, 32)
+	_, _ = rand.Read(phone)
+	if _, err := pool.Exec(ctx, `INSERT INTO users (id, phone_hash) VALUES ($1, $2)`, user, phone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO groups (id, created_by) VALUES ($1, $2)`, group, user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO group_members (group_id, user_id, role) VALUES ($1, $2, 3)`, group, user); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteAccount(ctx, store.AccountDeletion{UserID: idOf(user), Channel: store.DeletedOnWeb, DeletedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	var creator []byte
+	if err := pool.QueryRow(ctx, `SELECT created_by FROM groups WHERE id = $1`, group).Scan(&creator); err != nil || creator != nil {
+		t.Fatalf("group creator %x, %v", creator, err)
+	}
+	var members int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM group_members WHERE group_id = $1`, group).Scan(&members); err != nil || members != 0 {
+		t.Fatalf("memberships %d, %v", members, err)
+	}
 }

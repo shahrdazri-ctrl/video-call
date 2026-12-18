@@ -22,9 +22,11 @@ import com.aether.core.network.relay.DeviceCredentials
 import com.aether.core.sync.account.AccountManager
 import com.aether.core.sync.account.AccountPushEndpointRegistry
 import com.aether.core.sync.account.AccountStore
+import com.aether.core.sync.account.AndroidLocalDataWiper
 import com.aether.core.sync.account.DeviceLinkManager
 import com.aether.core.sync.account.DeviceLinkNotifications
 import com.aether.core.sync.account.HttpAccountApi
+import com.aether.core.sync.account.LocalDataWiper
 import com.aether.core.sync.backup.BackupKeySource
 import com.aether.core.sync.backup.StoredBackupKeySource
 import com.aether.core.sync.calls.CallKeySender
@@ -92,7 +94,13 @@ abstract class AccountModule {
             clock: Clock,
             dispatchers: AetherDispatchers,
             random: SecureRandom,
-        ): AccountManager = AccountManager(store, api, identityStore, preKeyStore, preKeyApi, users, clock, dispatchers, random)
+            wiper: LocalDataWiper,
+        ): AccountManager = AccountManager(store, api, identityStore, preKeyStore, preKeyApi, users, clock, dispatchers, random, wiper)
+
+        @Provides
+        @Singleton
+        fun provideLocalDataWiper(@ApplicationContext context: Context, dispatchers: AetherDispatchers): LocalDataWiper =
+            AndroidLocalDataWiper(context, dispatchers)
 
         @Provides
         @Singleton

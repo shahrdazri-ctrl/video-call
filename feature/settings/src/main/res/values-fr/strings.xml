@@ -459,4 +459,22 @@
     <string name="settings_diagnostics_delete">Supprimer le rapport</string>
     <string name="settings_diagnostics_share_chooser">Partager le rapport de plantage</string>
     <string name="settings_diagnostics_share_subject">Rapport de plantage Aether</string>
+    <!-- Account deletion (G18) -->
+    <string name="settings_delete_account_section">Supprimer le compte</string>
+    <string name="settings_delete_account_footer">Supprime définitivement votre compte des serveurs d’Aether et efface les données de ce téléphone.</string>
+    <string name="settings_delete_account_row_summary">Supprimer pour de bon votre compte, vos sauvegardes et vos données</string>
+    <string name="settings_delete_account_explain_title">Supprimer votre compte ?</string>
+    <string name="settings_delete_account_explain_body">Seront supprimés définitivement :\n• votre compte, l’inscription de votre numéro, le verrouillage par code PIN et vos clés d’accès\n• tous les appareils associés et les messages non distribués\n• votre nom d’utilisateur, vos sauvegardes chiffrées et les médias envoyés\n• toutes les discussions, clés et fichiers de ce téléphone\n\nLes messages déjà envoyés restent sur les appareils de vos contacts. Cette action est irréversible.</string>
+    <string name="settings_delete_account_continue">Continuer</string>
+    <string name="settings_delete_account_confirm_title">Supprimer définitivement le compte</string>
+    <string name="settings_delete_account_confirm_body">Votre compte et ses données vont être effacés maintenant. Vous pourrez vous réinscrire plus tard, mais rien ne pourra être restauré.</string>
+    <string name="settings_delete_account_confirm_pin">Saisissez votre code PIN de validation en deux étapes pour confirmer.</string>
+    <string name="settings_delete_account_pin_label">Code PIN en deux étapes</string>
+    <string name="settings_delete_account_confirm_button">Supprimer mon compte</string>
+    <string name="settings_delete_account_deleting">Suppression de votre compte…</string>
+    <string name="settings_delete_account_error_network">Impossible de joindre le serveur. Vérifiez votre connexion et réessayez.</string>
+    <string name="settings_delete_account_error_pin_required">Ce compte est protégé par un code PIN en deux étapes. Saisissez-le pour continuer.</string>
+    <string name="settings_delete_account_error_pin_rejected">Code PIN incorrect. Vérifiez-le et réessayez.</string>
+    <string name="settings_delete_account_error_rate_limited">Trop de tentatives. Patientez une minute, puis réessayez.</string>
+    <string name="settings_delete_account_error_not_primary">Seul votre téléphone principal peut supprimer le compte. Sur cet appareil, vous pouvez plutôt le dissocier dans Appareils associés.</string>
 </resources>

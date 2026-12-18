@@ -441,3 +441,34 @@ func (s *Store) DeleteHistory(ctx context.Context, user ulid.ID, transfer []byte
 	_, err := s.pool.Exec(ctx, `DELETE FROM history_chunks WHERE user_id = $1 AND transfer_id = $2`, user[:], transfer)
 	return mapErr(err)
 }
+
+// DeleteAccount deletes the users row; every per-user table cascades from it (migrations 0001-0009). Challenges
+// carry no foreign key, so the account's pending ones are removed explicitly.
+func (s *Store) DeleteAccount(ctx context.Context, d store.AccountDeletion) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, d.UserID[:])
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return store.ErrNotFound
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM auth_challenges WHERE user_id = $1`, d.UserID[:]); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO account_deletions (user_id, channel, deleted_at) VALUES ($1, $2, $3)
+			ON CONFLICT (user_id) DO NOTHING`, d.UserID[:], int16(d.Channel), d.DeletedAt)
+		return err
+	})
+}
+
+func (s *Store) AccountDeletion(ctx context.Context, id ulid.ID) (store.AccountDeletion, error) {
+	d := store.AccountDeletion{UserID: id}
+	var channel int16
+	err := s.pool.QueryRow(ctx, `SELECT channel, deleted_at FROM account_deletions WHERE user_id = $1`, id[:]).Scan(&channel, &d.DeletedAt)
+	if err != nil {
+		return store.AccountDeletion{}, mapErr(err)
+	}
+	d.Channel = store.DeletionChannel(channel)
+	return d, nil
+}

@@ -95,7 +95,27 @@ const (
 	PurposePasskeyAdd ChallengePurpose = "passkey-add"
 	// PurposeLink is a one-time device-link code minted by the primary (UserID) for one companion (Phase 164).
 	PurposeLink ChallengePurpose = "link"
+	// PurposeAccountDelete is a single-use challenge the primary device (UserID/DeviceID) signs to delete the account.
+	PurposeAccountDelete ChallengePurpose = "account-delete"
 )
+
+// DeletionChannel records where an account deletion was requested.
+type DeletionChannel uint8
+
+const (
+	// DeletedInApp: the primary device signed a fresh deletion challenge.
+	DeletedInApp DeletionChannel = 1
+	// DeletedOnWeb: the phone number was re-verified with a one-time code on the web deletion page.
+	DeletedOnWeb DeletionChannel = 2
+)
+
+// AccountDeletion is the audit record kept after an account is deleted: the random account id, the channel and
+// the time. Nothing else about the account survives.
+type AccountDeletion struct {
+	UserID    ulid.ID
+	Channel   DeletionChannel
+	DeletedAt time.Time
+}
 
 type Challenge struct {
 	Nonce     []byte // 32 bytes
@@ -180,6 +200,13 @@ type AccountStore interface {
 	GetHistoryChunk(ctx context.Context, userID ulid.ID, transfer []byte, index int, now time.Time) ([]byte, error)
 	// DeleteHistory removes every chunk of a transfer.
 	DeleteHistory(ctx context.Context, userID ulid.ID, transfer []byte) error
+
+	// DeleteAccount removes the user and everything owned by it in one transaction (devices with their keys,
+	// mailboxes and push endpoints, identity, passkeys, username, discovery entry, history chunks, media rows,
+	// pending challenges) and records d as the deletion audit entry. ErrNotFound when the user does not exist.
+	DeleteAccount(ctx context.Context, d AccountDeletion) error
+	// AccountDeletion returns the audit entry of a deleted account; ErrNotFound when it was never deleted.
+	AccountDeletion(ctx context.Context, userID ulid.ID) (AccountDeletion, error)
 }
 
 type SignedPreKey struct {
@@ -287,6 +314,8 @@ type MediaStore interface {
 	PutChunk(ctx context.Context, c MediaChunk, now time.Time) (MediaObject, error)
 	Chunks(ctx context.Context, id ulid.ID) ([]MediaChunk, error)
 	DeleteMedia(ctx context.Context, id ulid.ID) error
+	// MediaOwnedBy lists the ids of every media object uploaded by owner.
+	MediaOwnedBy(ctx context.Context, owner ulid.ID) ([]ulid.ID, error)
 }
 
 // DirectoryStore is the public account directory: optional @usernames, so people can connect without sharing phone
