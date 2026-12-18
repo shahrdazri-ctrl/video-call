@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.media3.datasource.FileDataSource
 import androidx.test.core.app.ApplicationProvider
 import com.aether.core.designsystem.theme.AetherTheme
@@ -72,6 +73,23 @@ class FloatingVideoPlayerTest {
         }
         rule.waitForIdle()
         assertNotEquals(FloatingCorner.BOTTOM_END, controller.state.value.corner)
+        rule.runOnIdle { controller.close() }
+    }
+
+    @Test
+    fun tappingTheWindowTogglesItsControls() {
+        rule.setContent { AetherTheme { FloatingVideoPlayer(controller, onExpand = {}) } }
+        rule.runOnIdle { controller.popOut(uri, "msg-4", aspect = PORTRAIT) }
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Close video").assertDoesNotExist()
+        val root = rule.onRoot().fetchSemanticsNode().size
+        val (w, h) = FloatingWindowMath.size(PORTRAIT, root.width.toFloat())
+        val margin = with(rule.density) { 12.dp.toPx() }
+        val window = FloatingWindowMath.anchor(
+            FloatingCorner.BOTTOM_END, w, h, root.width.toFloat(), root.height.toFloat(), margin, 0f, 0f,
+        )
+        rule.onRoot().performTouchInput { click(Offset(window.left + w / 2, window.top + h / 4)) }
+        rule.onNodeWithContentDescription("Close video").assertExists()
         rule.runOnIdle { controller.close() }
     }
 

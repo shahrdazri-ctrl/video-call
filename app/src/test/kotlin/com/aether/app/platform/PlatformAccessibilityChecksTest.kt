@@ -19,6 +19,7 @@ import kotlinx.collections.immutable.persistentListOf
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -27,8 +28,10 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class PlatformAccessibilityChecksTest {
-    @get:Rule
     val compose = createComposeRule()
+
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(ComposeHostActivityRule()).around(compose)
 
     private val chats = persistentListOf(PickerChat("c1", "Ada", isGroup = false), PickerChat("c2", "Climbers", isGroup = true))
 

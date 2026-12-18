@@ -111,7 +111,6 @@ fun FloatingVideoPlayer(controller: FloatingPlayerController, onExpand: (String)
                 .shadow(12.dp, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color.Black)
-                .pointerInput(uri) { detectTapGestures { showControls = !showControls } }
                 .pointerInput(uri, w, h) {
                     val tracker = VelocityTracker()
                     detectDragGestures(
@@ -146,6 +145,8 @@ fun FloatingVideoPlayer(controller: FloatingPlayerController, onExpand: (String)
                 },
         ) {
             VideoSurface(controller, Modifier.fillMaxSize())
+            // Taps are caught above the embedded View, which would otherwise receive them first.
+            Box(Modifier.fillMaxSize().pointerInput(uri) { detectTapGestures { showControls = !showControls } })
             if (showControls) Controls(state, controller, onExpand = { state.sourceKey?.let(onExpand) })
         }
     }

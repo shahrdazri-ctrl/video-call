@@ -32,6 +32,7 @@ class AndroidComposeConventionPlugin : Plugin<Project> {
             add("debugImplementation", libs.findLibrary("androidx-compose-ui-tooling").get())
             add("debugImplementation", libs.findLibrary("androidx-compose-ui-test-manifest").get())
             add("testImplementation", libs.findLibrary("androidx-compose-ui-test-junit4").get())
+            add("testImplementation", libs.findLibrary("androidx-compose-ui-test-manifest").get())
             add("androidTestImplementation", libs.findLibrary("androidx-compose-ui-test-junit4").get())
         }
         extensions.configure<ComposeCompilerGradlePluginExtension> {
