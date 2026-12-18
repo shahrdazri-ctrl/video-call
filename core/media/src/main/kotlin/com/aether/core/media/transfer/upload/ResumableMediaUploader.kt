@@ -193,7 +193,11 @@ class ResumableMediaUploader @Inject constructor(
     }
 
     private suspend fun openSession(id: Ulid, totalCipher: Long): String {
-        val existing = sessions.get(id)
+        val existing = sessions.get(id)?.takeIf { url ->
+            tus.isUploadUrl(url).also { valid ->
+                if (!valid) SafeLogger.w(TAG) { "discarding an unreadable upload session; restarting the upload" }
+            }
+        }
         if (existing != null) {
             try {
                 val info = tus.head(existing)

@@ -6,6 +6,7 @@ import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -38,6 +39,18 @@ data class SignedMediaUrl(val url: String, val expiresAtEpochSeconds: Long)
 @Singleton
 class TusClient @Inject constructor(private val api: MediaTransferApi) {
     private val uploadsUrl: String get() = api.baseUrl.trimEnd('/') + "/v1/media/uploads"
+
+    /**
+     * Whether [url] can be an upload created by [create]: an absolute URL on the uploads endpoint's origin, below its
+     * path. A persisted session that fails this (a torn or corrupted file) must be discarded, not sent to.
+     */
+    fun isUploadUrl(url: String): Boolean {
+        val candidate = url.toHttpUrlOrNull() ?: return false
+        val uploads = uploadsUrl.toHttpUrl()
+        val prefix = uploads.encodedPath.trimEnd('/') + "/"
+        return candidate.scheme == uploads.scheme && candidate.host == uploads.host && candidate.port == uploads.port &&
+            candidate.encodedPath.startsWith(prefix) && candidate.encodedPath.length > prefix.length
+    }
 
     /** Creates an upload of [length] ciphertext bytes and returns its absolute URL. */
     fun create(length: Long): String {
