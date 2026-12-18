@@ -112,8 +112,7 @@ class CaptionsTest {
         root.deleteRecursively()
     }
 
-    private class FakeEngine : CaptionEngine {
-        override val kind = CaptionEngineKind.VOSK
+    private class FakeEngine(override val kind: CaptionEngineKind = CaptionEngineKind.VOSK) : CaptionEngine {
         override val segments = MutableSharedFlow<CaptionSegment>(extraBufferCapacity = 8)
         var fed = 0
         var stopped = false
@@ -154,6 +153,30 @@ class CaptionsTest {
         runCurrent()
         assertFalse(taps.hasListeners)
         assertTrue(engine.stopped)
+        assertEquals(CaptionStatus.OFF, controller.state.value.status)
+    }
+
+    @Test
+    fun `an unsupported system language stops the audio tap and offers the offline model`() = runTest {
+        val taps = CallAudioTaps()
+        val engine = FakeEngine(CaptionEngineKind.PLATFORM_ON_DEVICE)
+        val controller = LiveCaptionController(
+            taps,
+            FakeClock(),
+            StandardTestDispatcher(testScheduler),
+            VoskModelStore(Files.createTempDirectory("vosk").toFile()),
+        ) { CaptionEngineSelector { engine } }
+        controller.voskModel = VoskModelSpec("fa", "model", "https://example.org/model", "00", 1)
+        controller.enable()
+        runCurrent()
+        controller.platformUnavailable()
+        runCurrent()
+        assertFalse(taps.hasListeners)
+        assertTrue(engine.stopped)
+        assertEquals(CaptionStatus.NEEDS_MODEL, controller.state.value.status)
+        controller.disable()
+        controller.platformUnavailable()
+        runCurrent()
         assertEquals(CaptionStatus.OFF, controller.state.value.status)
     }
 

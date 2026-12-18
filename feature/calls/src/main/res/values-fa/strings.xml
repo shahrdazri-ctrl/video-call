@@ -76,7 +76,7 @@
     <string name="call_cancel">انصراف</string>
     <string name="call_captions_listening">در حال شنیدن…</string>
     <string name="call_captions_starting">آماده‌سازی زیرنویس…</string>
-    <string name="call_captions_needs_model">برای زیرنویس، یک بار مدل تشخیص گفتار را دریافت کنید. صدا روی دستگاه می‌ماند.</string>
+    <string name="call_captions_needs_model">برای زیرنویس فارسی، یک بار ۵۳ مگابایت دریافت کنید. صدا روی گوشی می‌ماند.</string>
     <string name="call_captions_download">دریافت مدل</string>
     <string name="call_captions_downloading">در حال دریافت مدل گفتار…</string>
     <string name="call_captions_unavailable">زیرنویس زنده روی این دستگاه در دسترس نیست</string>

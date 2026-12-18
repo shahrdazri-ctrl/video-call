@@ -120,6 +120,9 @@ class TranscriptionTest {
             assertEquals(32, TranscriptionModelManager.hexToBytes(it.sha256Hex).size)
             assertTrue(it.url.startsWith("https://"))
         }
+        val persian = requireNotNull(VoskModelCatalog.forLanguage("fa"))
+        assertEquals("https://alphacephei.com/vosk/models/vosk-model-small-fa-0.42.zip", persian.url)
+        assertEquals(53_431_220L, persian.archiveBytes)
         assertEquals("es", VoskModelCatalog.forLanguage("es")?.language)
     }
 

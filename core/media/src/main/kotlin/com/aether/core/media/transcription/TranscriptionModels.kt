@@ -1,6 +1,7 @@
 package com.aether.core.media.transcription
 
 import androidx.compose.runtime.Immutable
+import com.aether.core.common.PersianSpeech
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
@@ -19,6 +20,7 @@ object VoskModelCatalog {
     private const val BASE = "https://alphacephei.com/vosk/models/"
 
     val models: ImmutableList<TranscriptionModel> = persistentListOf(
+        model(PersianSpeech.ID, PersianSpeech.LANGUAGE, PersianSpeech.SHA256, PersianSpeech.BYTES),
         model("vosk-model-small-en-us-0.15", "en", "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498", 41_205_931),
         model("vosk-model-small-es-0.42", "es", "09b239888f633ef2f0b4e09736e3d9936acfd810bc65d53fad45261762c6511f", 39_817_833),
         model("vosk-model-small-fr-0.22", "fr", "cabf6180e177eb9b3a9a9d43a437bd5e549f3a7d09525e5d69a3fed787be12ad", 42_233_323),

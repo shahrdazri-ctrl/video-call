@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,22 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.transformLatest
 
+/** Keep changing chunk counters, thumbnails and private media keys out of the pager's UI state. */
+@Immutable
+internal data class ViewerAttachment(
+    val id: Ulid,
+    val localPath: String?,
+    val mimeType: String,
+    val fileName: String?,
+    val sizeBytes: Long,
+    val transferState: TransferState,
+    val downloadable: Boolean,
+)
+
+private fun AttachmentEntity.forViewer() = ViewerAttachment(
+    id, localPath, mimeType, fileName, sizeBytes, transferState, remoteId != null && transferState != TransferState.EXPIRED,
+)
+
 @HiltViewModel
 class MediaViewerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
@@ -75,18 +92,18 @@ class MediaViewerViewModel @Inject constructor(
 
     // Re-check visibility on every database update and close expired media even before the cleanup job runs.
     @OptIn(ExperimentalCoroutinesApi::class)
-    val media = messages.observeMessage(Ulid.parse(args.messageId)).transformLatest { row ->
+    internal val media = messages.observeMessage(Ulid.parse(args.messageId)).transformLatest { row ->
         if (row == null) {
-            emit(emptyList<AttachmentEntity>())
+            emit(emptyList<ViewerAttachment>())
             return@transformLatest
         }
         val m = row.message
         val lifetime = m.expiresAt?.toEpochMilli()?.minus(clock.nowMillis())
         val expired = lifetime != null && lifetime <= 0
         if (m.chatId.toString() != args.chatId || m.isViewOnce || m.isRevoked || expired) {
-            emit(emptyList<AttachmentEntity>())
+            emit(emptyList<ViewerAttachment>())
         } else {
-            emit(row.attachments.sortedBy { it.position })
+            emit(row.attachments.sortedBy { it.position }.map { it.forViewer() })
             if (lifetime != null) {
                 delay(lifetime)
                 emit(emptyList())
@@ -127,11 +144,11 @@ internal fun MediaViewerRoute(onBack: () -> Unit) {
 }
 
 @Composable
-private fun MediaPage(item: AttachmentEntity, model: MediaViewerViewModel, active: Boolean) {
+private fun MediaPage(item: ViewerAttachment, model: MediaViewerViewModel, active: Boolean) {
     val path = item.localPath
     when {
         path == null && item.transferState == TransferState.DOWNLOADING -> CircularProgressIndicator()
-        path == null && item.remoteId != null && item.transferState != TransferState.EXPIRED -> {
+        path == null && item.downloadable -> {
             Button(onClick = { model.downloads.enqueue(item.id) }) { Text(stringResource(R.string.chat_media_receive)) }
         }
         path == null -> Unavailable()

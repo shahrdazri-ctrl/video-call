@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
  * lightweight control runs there, the audio is written from the caller's worker thread.
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-class OnDeviceSpeechCaptionEngine(private val context: Context) : CaptionEngine {
+class OnDeviceSpeechCaptionEngine(private val context: Context, private val unavailable: () -> Unit = {}) : CaptionEngine {
     override val kind = CaptionEngineKind.PLATFORM_ON_DEVICE
     private val _segments = MutableSharedFlow<CaptionSegment>(extraBufferCapacity = BUFFER)
     override val segments: Flow<CaptionSegment> = _segments.asSharedFlow()
@@ -60,6 +60,7 @@ class OnDeviceSpeechCaptionEngine(private val context: Context) : CaptionEngine 
         sink = ParcelFileDescriptor.AutoCloseOutputStream(write)
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read)
@@ -121,7 +122,14 @@ class OnDeviceSpeechCaptionEngine(private val context: Context) : CaptionEngine 
 
         override fun onError(error: Int) {
             SafeLogger.d(TAG) { "recognizer error $error" }
-            if (running && error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) listen()
+            if (!running) return
+            if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                listen()
+            } else {
+                running = false
+                closePipe()
+                unavailable()
+            }
         }
 
         private fun text(bundle: Bundle?): String? =

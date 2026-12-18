@@ -51,6 +51,12 @@ python3 scripts/security_audit.py
 
 Check the fingerprint with the Android SDK’s `apksigner verify --print-certs`. Compare it with the intended signing identity before distributing the package. The APK and bundle are under `app/build/outputs/`.
 
+The release check inspects all packaged 64-bit native libraries for 16 KiB page compatibility. On a device using 16 KiB pages, confirm a clean launch and exercise the encrypted database, video and offline captions. Check the device setting with `adb shell getconf PAGE_SIZE`.
+
+## Persian captions
+
+The app requests Persian from Android’s on-device speech recognizer. On a phone without Persian recognition, enable captions and check that it offers a one-time download. The [small Persian Vosk model](https://alphacephei.com/vosk/models) is 53,431,220 bytes and published under Apache 2.0. The [model descriptor](../core/common/src/main/kotlin/com/aether/core/common/PersianSpeech.kt) pins the downloaded archive by SHA-256. Model files stay outside the application package. Verify that rejecting the download keeps the call active. After installation, confirm captions work with the model host blocked and that stopping captions releases the recognizer.
+
 ## Verify weak links and memory
 
 Run the gateway tests from the repository root. The second command takes several minutes.

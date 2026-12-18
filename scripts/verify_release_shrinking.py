@@ -8,7 +8,7 @@ Reads the R8 mapping (every class in the output appears there as `original -> ob
     protobuf-lite messages with their `*_` fields.
   * Manifest entry points keep their names.
   * Debug-only code (LeakCanary, StrictMode/ANR diagnostics) is absent.
-  * The native libraries those Java peers bind to are packaged for every shipped ABI.
+  * Native libraries are present in each ABI. Every 64-bit ELF supports 16 KiB pages.
 
 Usage: scripts/verify_release_shrinking.py [--mapping PATH] [--apk-dir DIR]
 """
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import struct
 import sys
 import zipfile
 from pathlib import Path
@@ -91,6 +92,25 @@ def parse_mapping(path: Path) -> tuple[dict[str, str], dict[str, dict[str, str]]
     return classes, members
 
 
+def supports_16k_pages(data: bytes) -> bool:
+    """Check ELF64 load segments, including the file and virtual address relationship."""
+    if len(data) < 64 or data[:6] != b"\x7fELF\x02\x01":
+        return False
+    table, = struct.unpack_from("<Q", data, 32)
+    stride, count = struct.unpack_from("<HH", data, 54)
+    if stride < 56 or table + stride * count > len(data):
+        return False
+    found = False
+    for pos in range(table, table + stride * count, stride):
+        kind, _, offset, address, _, _, _, alignment = struct.unpack_from("<II6Q", data, pos)
+        if kind != 1:  # PT_LOAD
+            continue
+        found = True
+        if alignment < 16384 or alignment & (alignment - 1) or (address - offset) % alignment:
+            return False
+    return found
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mapping", default="app/build/outputs/mapping/release/mapping.txt")
@@ -139,6 +159,9 @@ def main() -> int:
                 parts = entry.split("/")
                 if len(parts) == 3 and parts[0] == "lib":
                     abis.setdefault(parts[1], set()).add(parts[2])
+                    if parts[1] in {"arm64-v8a", "x86_64"} and entry.endswith(".so"):
+                        if not supports_16k_pages(archive.read(entry)):
+                            failures.append(f"{entry} does not support 16 KiB pages")
     for abi in SHIPPED_ABIS:
         libs = abis.get(abi, set())
         if not libs:
