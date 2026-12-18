@@ -176,4 +176,38 @@ class RelayClientTest {
         assertTrue(second!!.isOpen)
         assertEquals(2, gateway.pipes.size)
     }
+    @Test
+    fun `a dispatched frame lost with its connection is resent when its handle is awaited`() = runTest {
+        val gateway = ScriptedGateway(backgroundScope)
+        val relay = client(gateway, FakeConnectivity())
+        relay.start(backgroundScope)
+        relay.session.first { it != null }
+        gateway.swallow = true
+        val handle = relay.dispatch(sendFrame(5))
+        runCurrent()
+        assertEquals(1, gateway.received.count { it.hasSend() })
+        gateway.swallow = false
+        gateway.pipes.last().sever()
+        val reply = async { handle.await() }
+        advanceTimeBy(2_000)
+        assertEquals(5, reply.await().receipt.messageId.byteAt(0).toInt())
+        assertEquals(2, gateway.received.count { it.hasSend() })
+    }
+
+    @Test
+    fun `post is fire and forget and reconnect re-attaches with a new connection`() = runTest {
+        val gateway = ScriptedGateway(backgroundScope)
+        val relay = client(gateway, FakeConnectivity())
+        relay.start(backgroundScope)
+        val first = relay.session.first { it != null }
+        relay.post(sendFrame(7))
+        runCurrent()
+        assertEquals(7, gateway.received.single { it.hasSend() }.send.id.byteAt(0).toInt())
+
+        relay.reconnect("token revoked")
+        advanceTimeBy(5_000)
+        val second = relay.session.first { it != null && it !== first }
+        assertTrue(second!!.isOpen)
+        assertEquals(2, gateway.pipes.size)
+    }
 }
