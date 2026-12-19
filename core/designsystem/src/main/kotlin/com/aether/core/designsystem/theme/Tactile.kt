@@ -13,13 +13,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -81,7 +81,7 @@ fun Modifier.touchLight(shape: Shape = CircleShape, depth: Float = 0.095f): Modi
 
 /** A fine warm metal rim around a translucent ceramic or teal surface. */
 @Composable
-fun Modifier.cabochon(shape: Shape, accent: Boolean = false, raised: Boolean = true): Modifier {
+fun Modifier.cabochon(shape: Shape, accent: Boolean = false, raised: Boolean = true, retain: Boolean = false): Modifier {
     val colors = AetherTheme.colors
     val dark = colors.isDark
     val rim = if (dark) Color(0xFFFAD7A1) else Color(0xFFBB7B35)
@@ -91,7 +91,13 @@ fun Modifier.cabochon(shape: Shape, accent: Boolean = false, raised: Boolean = t
         dark -> listOf(Color(0xF3365160), Color(0xF0193343), Color(0xF0102433))
         else -> listOf(Color(0xFFFFFEFA), Color(0xF5FFF9F0), Color(0xF5F0E9DE))
     }
-    return then(if (raised) Modifier.shadow(7.dp, shape, clip = false) else Modifier).clip(shape).drawWithCache {
+    return then(if (raised) Modifier.shadow(7.dp, shape, clip = false) else Modifier).graphicsLayer {
+        this.shape = shape
+        clip = true
+        // The header and input stay fixed above a moving timeline. Retain their interior,
+        // including icons and text, without clipping the outer shadow or press highlight.
+        if (retain && size.width * size.height <= 400_000f) compositingStrategy = CompositingStrategy.Offscreen
+    }.drawWithCache {
         val glaze = Brush.verticalGradient(surface)
         val outline = shape.createOutline(size, layoutDirection, this)
         val edge = Brush.linearGradient(

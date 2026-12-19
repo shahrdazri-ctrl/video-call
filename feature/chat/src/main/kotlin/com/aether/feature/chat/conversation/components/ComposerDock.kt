@@ -122,7 +122,7 @@ fun ComposerDock(
                 if (focused || state.text.isNotEmpty()) colors.accent else Color.Transparent,
                 label = "composerEdge",
             )
-            Column(Modifier.weight(1f).cabochon(shape).border(1.2.dp, edge, shape)) {
+            Column(Modifier.weight(1f).cabochon(shape, retain = !focused).border(1.2.dp, edge, shape)) {
                 ContextBar(state, replyAuthor, callbacks)
                 InputRow(state, drawer, callbacks, showAttach, onFocus = { focused = it })
             }
@@ -305,7 +305,7 @@ private fun TrailingButton(state: ComposerUi, recordMode: RecordMode, callbacks:
         Modifier
             .size(56.dp)
             .touchLight(depth = 0.14f)
-            .cabochon(CircleShape, accent = true)
+            .cabochon(CircleShape, accent = true, retain = true)
             .clip(CircleShape)
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLong)
             .semantics {

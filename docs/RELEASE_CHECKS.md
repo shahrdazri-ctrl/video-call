@@ -85,6 +85,10 @@ done
 
 Run the [performance workflow](../.github/workflows/benchmark.yml) for the emulator comparison. On a midrange phone run the same `StartupBenchmark`, `ScrollBenchmark` and `IdleMemoryBenchmark` classes with the benchmark release variant. Use `python3 scripts/check_benchmark_budgets.py --enforce always` with the output directory. Check the report itself even when the workflow passes. Software-rendered emulator results include host graphics transfer time and cannot establish hardware smoothness. Keep the test corpus, gestures and iteration counts constant.
 
+To isolate graphics translation overhead, select `compare_renderers` when starting the performance workflow, or include `[compare-renderers]` in the push commit message. This adds a second disposable Android 14 emulator requesting Vulkan for HWUI. Both jobs use the same generated profiles, workload and thresholds. Keep the default job for comparisons with past runs. Check the renderer in the Perfetto trace before attributing differences to the graphics backend. Both results are software-rendered. Neither replaces device measurements.
+
+A frozen frame counts at 700 ms or longer. The checker rejects missing or empty scroll iterations. Record zero freezes only when every iteration has samples in both lists.
+
 ## Verify weak links and memory
 
 Run the gateway tests from the repository root. The second command takes several minutes.

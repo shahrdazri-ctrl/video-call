@@ -40,11 +40,13 @@ import com.aether.core.common.navigation.AetherLinks
 import com.aether.core.crypto.secure.SecureWindowController
 import com.aether.core.crypto.secure.SecureWindowHost
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.GardenPreview
 import com.aether.core.designsystem.theme.prefs.ThemePreferencesRepository
 import com.aether.core.webrtc.notification.CallIntents
 import com.aether.core.webrtc.notification.LockScreenCallWindow
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -81,7 +83,12 @@ class MainActivity :
         super.onCreate(savedInstanceState)
         fullyDrawnReporter.addOnReportDrawnListener(initializer::onFirstScreenDrawn)
         splash.setKeepOnScreenCondition { startup.route.value == StartRoute.Pending }
-        if (savedInstanceState == null) handle(intent)
+        if (savedInstanceState == null) {
+            if (intent.action == Intent.ACTION_MAIN) {
+                lifecycleScope.launch(Dispatchers.Default) { GardenPreview.prepare(applicationContext.resources) }
+            }
+            handle(intent)
+        }
         // Recents-thumbnail privacy belongs to the app lock (Phase 053), which no settings screen enables yet; without
         // it, the legacy FLAG_SECURE fallback would block every screenshot on API < 33.
         secureWindow.setHideInRecents(false)

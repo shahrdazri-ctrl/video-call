@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -91,9 +92,12 @@ def statistic(benchmark: dict, metric: str, name: str) -> float | None:
     sampled = benchmark.get("sampledMetrics", {}).get(metric)
     if name == "frozen":
         runs = (sampled or single or {}).get("runs")
-        if runs is None:
+        # An empty or incomplete fling is missing data, never evidence of zero freezes.
+        if not runs or any(isinstance(run, list) and not run for run in runs):
             return None
         values = [v for run in runs for v in (run if isinstance(run, list) else [run])]
+        if any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in values):
+            return None
         return float(sum(1 for v in values if v >= FROZEN_FRAME_MS))
     source = single if single is not None and name in single else sampled
     if source is None or name not in source:

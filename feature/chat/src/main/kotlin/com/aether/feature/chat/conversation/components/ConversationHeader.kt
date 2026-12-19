@@ -79,7 +79,7 @@ fun ConversationHeader(
     val colors = AetherTheme.colors
     Box(
         modifier = modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp)
-            .cabochon(RoundedCornerShape(31.dp)),
+            .cabochon(RoundedCornerShape(31.dp), retain = true),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.touchLight()) {

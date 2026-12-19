@@ -90,6 +90,16 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(1, self.run_files(startup_only))
         self.assertEqual(0, self.run_files(startup_only, "--only", "startup"))
 
+    def test_zero_freezes_requires_real_samples_in_every_iteration(self):
+        for runs in ([], [[]], [[6.0], []], [[None]], [[-1]], [[float("nan")]]):
+            with self.subTest(runs=runs):
+                report = suite(EMULATOR)
+                report[0]["benchmarks"][-1]["sampledMetrics"]["frameDurationCpuMs"]["runs"] = runs
+                self.assertEqual(1, self.run_files(report))
+
+    def test_exactly_700_ms_is_frozen(self):
+        self.assertEqual(1, self.run_files(suite(PHONE, convo_frames=[6.0, 700.0])))
+
     def test_summary_is_written(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "a-benchmarkData.json").write_text(json.dumps(suite(PHONE)[0]), encoding="utf-8")

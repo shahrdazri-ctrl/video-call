@@ -1,6 +1,5 @@
 package com.aether.feature.home.ui
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.haptics.AetherHaptics
 import com.aether.core.designsystem.haptics.HapticEvent
 import com.aether.core.designsystem.haptics.NoOpAetherHaptics
+import com.aether.core.designsystem.motion.DragOffset
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.feature.home.R
 import com.aether.feature.home.model.ChatRowUi
@@ -40,7 +41,6 @@ import com.aether.feature.home.model.ChatSwipeAction
 import com.aether.feature.home.model.SwipeDetents
 import kotlin.math.roundToInt
 import kotlinx.collections.immutable.toImmutableList
-import kotlinx.coroutines.launch
 
 /**
  * Phase 087 — a chat row with tactile swipe detents. Dragging towards the end edge passes "read/unread" then "pin";
@@ -61,7 +61,7 @@ internal fun SwipeableChatRow(
     val detent = with(density) { DETENT.toPx() }
     val max = detent * (SwipeDetents.COUNT + OVERSHOOT)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val offset = remember { Animatable(0f) }
+    val offset = remember { DragOffset() }
     var level by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val labels = ChatSwipeAction.entries.associateWith { actionLabel(row, it) }
@@ -75,21 +75,20 @@ internal fun SwipeableChatRow(
         }.toImmutableList()
     }
     val dragState = rememberDraggableState { delta ->
-        scope.launch {
-            // Offset is kept in "towards the end edge" terms so the detents mean the same thing in RTL.
-            val next = (offset.value + if (rtl) -delta else delta).coerceIn(-max, max)
-            offset.snapTo(next)
-            val reached = SwipeDetents.level(next, detent)
-            if (reached != level) {
-                level = reached
-                haptics.perform(HapticEvent.SwipeReplyThreshold)
-            }
+        // Positive is always toward the reading end, including RTL.
+        val next = (offset.value + if (rtl) -delta else delta).coerceIn(-max, max)
+        offset.moveTo(next)
+        val reached = SwipeDetents.level(next, detent)
+        if (reached != level) {
+            level = reached
+            haptics.perform(HapticEvent.SwipeReplyThreshold)
         }
     }
+    val side by remember { derivedStateOf { offset.value.compareTo(0f) } }
     Box(modifier.fillMaxWidth().testTag(HomeTestTags.swipe(row.id))) {
         val action = SwipeDetents.actionAt(level)
-        if (offset.value != 0f) {
-            SwipeBackground(towardsEnd = offset.value > 0, label = action?.let(labels::getValue), active = action != null)
+        if (side != 0) {
+            SwipeBackground(towardsEnd = side > 0, label = action?.let(labels::getValue), active = action != null)
         }
         ChatRow(
             row,
@@ -105,7 +104,7 @@ internal fun SwipeableChatRow(
                     onDragStopped = {
                         SwipeDetents.actionAt(level)?.let(onAction)
                         level = 0
-                        offset.animateTo(0f, spring(dampingRatio = SPRING_DAMPING, stiffness = SPRING_STIFFNESS))
+                        offset.settle(scope, spring(dampingRatio = SPRING_DAMPING, stiffness = SPRING_STIFFNESS))
                     },
                 ),
         )

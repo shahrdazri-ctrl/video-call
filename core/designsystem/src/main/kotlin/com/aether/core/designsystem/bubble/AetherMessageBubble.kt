@@ -113,10 +113,16 @@ fun AetherMessageBubble(
                 }
                 .then(interaction),
         ) {
-            Column(Modifier.width(IntrinsicSize.Max)) {
-                model.replyQuote?.let { ReplyQuoteStrip(it, model.isOutgoing, onReplyQuoteClick) }
-                media?.invoke()
+            // InlineMetaLayout already computes the exact width of an ordinary text message.
+            // Only multi-part bubbles need intrinsic measurement to align their children.
+            if (model.replyQuote == null && media == null && model.text.isNotEmpty()) {
                 BubbleTextWithMeta(model)
+            } else {
+                Column(Modifier.width(IntrinsicSize.Max)) {
+                    model.replyQuote?.let { ReplyQuoteStrip(it, model.isOutgoing, onReplyQuoteClick) }
+                    media?.invoke()
+                    BubbleTextWithMeta(model)
+                }
             }
         }
     }

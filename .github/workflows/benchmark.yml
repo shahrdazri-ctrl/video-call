@@ -4,6 +4,11 @@ name: Aether performance
 # (KVM-accelerated x86_64, same runner setup as the instrumentation job in android.yml).
 on:
   workflow_dispatch:
+    inputs:
+      compare_renderers:
+        description: Also run the same macrobenchmarks with Android HWUI using Vulkan
+        type: boolean
+        default: false
   push:
     branches: [main]
   schedule:
@@ -67,7 +72,11 @@ jobs:
           if-no-files-found: ignore
 
   macrobenchmark:
-    name: Macrobenchmarks (API 34)
+    name: Macrobenchmarks (API 34, ${{ matrix.renderer }})
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: ${{ fromJSON((inputs.compare_renderers || contains(github.event.head_commit.message, '[compare-renderers]')) && '["default","skiavk"]' || '["default"]') }}
     needs: baseline-profile
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -103,11 +112,7 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -no-snapshot -gpu lavapipe -noaudio -no-boot-anim -camera-back none
-          script: >-
-            ./gradlew :benchmark:connectedBenchmarkReleaseAndroidTest
-            -Pandroid.testInstrumentationRunnerArguments.class=${{ env.BENCHMARK_CLASSES }}
-            -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark
-            -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR
+          script: bash scripts/run_emulator_benchmarks.sh ${{ matrix.renderer }}
       # Emulator numbers are reported, not enforced (see the script's --enforce auto); a missing metric still fails.
       - name: Check spec budgets
         run: >-
@@ -117,7 +122,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: macrobenchmark-results
+          name: ${{ matrix.renderer == 'default' && 'macrobenchmark-results' || 'macrobenchmark-results-skiavk' }}
           path: |
             benchmark/build/outputs/connected_android_test_additional_output/**
             benchmark/build/reports/androidTests/**

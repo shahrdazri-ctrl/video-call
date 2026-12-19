@@ -1,6 +1,5 @@
 package com.aether.feature.chat.conversation.components
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -28,10 +27,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.icon.AetherIcons
+import com.aether.core.designsystem.motion.DragOffset
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.core.designsystem.theme.cabochon
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
 /** Pure swipe-to-reply geometry (Phase 092), unit-tested. */
 object SwipeReplyMath {
@@ -62,7 +61,7 @@ fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, modifier: Modifier = Mod
     val maxTravel = with(density) { MAX_TRAVEL.toPx() }
     val haptics = AetherTheme.haptics
     val motion = AetherTheme.motion
-    val offset = remember { Animatable(0f) }
+    val offset = remember(enabled, rtl, maxTravel) { DragOffset() }
     val scope = rememberCoroutineScope()
     val currentReply = rememberUpdatedState(onReply)
     val accent = AetherTheme.colors.accent
@@ -78,9 +77,9 @@ fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, modifier: Modifier = Mod
                 },
                 onDragEnd = {
                     if (armed) currentReply.value()
-                    scope.launch { offset.animateTo(0f, motion.swipeSnap()) }
+                    offset.settle(scope, motion.swipeSnap())
                 },
-                onDragCancel = { scope.launch { offset.animateTo(0f, motion.swipeSnap()) } },
+                onDragCancel = { offset.settle(scope, motion.swipeSnap()) },
                 onHorizontalDrag = { change, dragAmount ->
                     raw += if (rtl) -dragAmount else dragAmount
                     if (raw > 0f) change.consume()
@@ -88,14 +87,14 @@ fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, modifier: Modifier = Mod
                     val crossed = SwipeReplyMath.crossed(next, maxTravel)
                     if (crossed && !armed) haptics.onSwipeReplyThreshold()
                     armed = crossed
-                    scope.launch { offset.snapTo(next) }
+                    offset.moveTo(next)
                 },
             )
         },
     ) {
         val threshold = maxTravel * SwipeReplyMath.THRESHOLD_FRACTION
         // Do not allocate an icon, gradient or drawing layer for every idle message.
-        val showing = remember { derivedStateOf { offset.value > 0f } }
+        val showing = remember(offset) { derivedStateOf { offset.value > 0f } }
         if (showing.value) {
             Box(
                 Modifier
