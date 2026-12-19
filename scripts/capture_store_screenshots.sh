@@ -5,7 +5,7 @@
 # on a fresh install; StoreScenesScreenshotTest renders the shipped screens with fixed sample state), then pulls the
 # PNGs from the debug app's private files directory into fastlane's layout:
 #
-#   fastlane/metadata/android/en-US/images/phoneScreenshots/NN_name.png
+#   fastlane/metadata/android/fa/images/phoneScreenshots/NN_name.png
 #
 # Usage: scripts/capture_store_screenshots.sh [-s SERIAL] [--no-build] [--keep-demo]
 #   -s SERIAL     adb device serial (defaults to $ANDROID_SERIAL or the only connected device)
@@ -21,7 +21,7 @@ TEST_ID="${APP_ID}.test"
 RUNNER="androidx.test.runner.AndroidJUnitRunner"
 TEST_PACKAGE="com.aether.app.screenshots"
 DEVICE_DIR="files/store-screenshots"
-OUT_DIR="${ROOT}/fastlane/metadata/android/en-US/images/phoneScreenshots"
+OUT_DIR="${ROOT}/fastlane/metadata/android/fa/images/phoneScreenshots"
 
 BUILD=1
 KEEP_DEMO=0

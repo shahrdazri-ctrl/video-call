@@ -45,12 +45,12 @@ jobs:
           profile: pixel_6
           ram-size: 4096M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -no-snapshot -gpu lavapipe -noaudio -no-boot-anim -camera-back none
           script: scripts/capture_store_screenshots.sh
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: store-phone-screenshots
-          path: fastlane/metadata/android/en-US/images/phoneScreenshots/
+          path: fastlane/metadata/android/fa/images/phoneScreenshots/
           if-no-files-found: error

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -80,6 +81,22 @@ class ChatInstrumentationTest {
         rule.onNodeWithTag("message-${later.id}").performTouchInput {
             val start = left + 40.dp.toPx()
             swipeRight(startX = start, endX = start + 260.dp.toPx(), durationMillis = 400)
+        }
+        rule.waitForIdle()
+        assertEquals(later.id, (commands.args("startReply").single() as MessageUiModel).id)
+    }
+
+    @Test
+    fun rtlSwipeOnlyRepliesWhenTheFingerPassesTheThreshold() {
+        show(rtl = true)
+        val row = rule.onNodeWithTag("message-${later.id}")
+        row.performTouchInput {
+            swipeLeft(startX = right - 50.dp.toPx(), endX = right - 85.dp.toPx(), durationMillis = 180)
+        }
+        rule.waitForIdle()
+        assertTrue("startReply" !in commands.names())
+        row.performTouchInput {
+            swipeLeft(startX = right - 50.dp.toPx(), endX = right - 210.dp.toPx(), durationMillis = 250)
         }
         rule.waitForIdle()
         assertEquals(later.id, (commands.args("startReply").single() as MessageUiModel).id)

@@ -11,7 +11,7 @@ import java.io.File
  * `UiAutomation.takeScreenshot()`, like fastlane Screengrab. Files land in the app's private
  * `files/store-screenshots/` directory as `NN_name.png`. `scripts/capture_store_screenshots.sh` clears the app's data
  * before the run (so stale captures never mix in) and pulls them with `run-as` into
- * `fastlane/metadata/android/en-US/images/phoneScreenshots/`.
+ * `fastlane/metadata/android/fa/images/phoneScreenshots/`.
  */
 object StoreScreenshots {
     const val DIRECTORY = "store-screenshots"
