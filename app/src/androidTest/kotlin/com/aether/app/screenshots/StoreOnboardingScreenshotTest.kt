@@ -27,7 +27,7 @@ class StoreOnboardingScreenshotTest {
         rule.waitUntilAtLeastOneExists(hasTestTag(OnboardingTestTags.ROOT), timeoutMillis = LAUNCH_TIMEOUT_MILLIS)
         rule.mainClock.advanceTimeBy(SETTLE_MILLIS)
         rule.waitForIdle()
-        assertTrue(StoreScreenshots.capture(NAME).length() > 0)
+        assertTrue(StoreScreenshots.capture(rule, NAME).length() > 0)
     }
 
     private companion object {

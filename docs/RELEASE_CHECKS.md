@@ -24,6 +24,12 @@ ffmpeg -y -framerate 20 -i feature/chat/build/gestures/frame-%03d.png \
   -c:v libwebp_anim -quality 92 -compression_level 5 -loop 0 docs/screenshots/fa/gestures.webp
 ```
 
+## Review the Persian store listing
+
+The [Persian listing](../fastlane/metadata/android/fa/) includes the title, descriptions and release notes. The [screenshot workflow](../.github/workflows/store-screenshots.yml) captures the actual Compose window on Android 14, so system dialogs and notifications stay outside the frame. It rejects blank frames. Inspect all six PNGs in the `store-phone-screenshots` artifact for clipping, unfinished transitions and legibility before using them. Only the welcome screen launches the app from a fresh install. The other store scenes use test data. The chat previews in the README use the separate conversation tests described above.
+
+To reproduce locally, use a disposable test device. `scripts/capture_store_screenshots.sh` clears the debug app's data, runs the tests and refreshes the PNGs in `fastlane/metadata/android/fa/images/phoneScreenshots/`. Neither path publishes the store listing.
+
 ## Configure the gateway
 
 1. Read the [configuration loader](../backend/internal/config/config.go) and [preflight](../backend/internal/config/preflight.go). Set variables through the deployment secret manager. Keep the signing seed, URL key and phone pepper stable across restarts and replicas. Use different random keys for each purpose. Leave `AETHER_DEV_OTP` unset.

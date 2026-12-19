@@ -7,10 +7,10 @@
 #
 #   fastlane/metadata/android/fa/images/phoneScreenshots/NN_name.png
 #
-# Usage: scripts/capture_store_screenshots.sh [-s SERIAL] [--no-build] [--keep-demo]
+# Usage: scripts/capture_store_screenshots.sh [-s SERIAL] [--no-build]
 #   -s SERIAL     adb device serial (defaults to $ANDROID_SERIAL or the only connected device)
 #   --no-build    reuse already installed debug + androidTest APKs
-#   --keep-demo   leave System UI demo mode on afterwards
+# The capture reads the app window only and leaves Android System UI settings unchanged.
 #
 # Requirements: adb on PATH, one device or emulator (API 26+) connected, portrait orientation.
 set -euo pipefail
@@ -24,12 +24,10 @@ DEVICE_DIR="files/store-screenshots"
 OUT_DIR="${ROOT}/fastlane/metadata/android/fa/images/phoneScreenshots"
 
 BUILD=1
-KEEP_DEMO=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -s) export ANDROID_SERIAL="$2"; shift 2 ;;
     --no-build) BUILD=0; shift ;;
-    --keep-demo) KEEP_DEMO=1; shift ;;
     -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -46,24 +44,6 @@ if [[ -z "${ANDROID_SERIAL:-}" ]]; then
 fi
 adb wait-for-device
 
-demo() { adb shell am broadcast -a com.android.systemui.demo -e command "$@" >/dev/null; }
-
-enter_demo_mode() {
-  adb shell settings put global sysui_demo_allowed 1
-  demo enter
-  demo clock -e hhmm 0941
-  demo battery -e level 100 -e plugged false
-  demo network -e wifi show -e level 4
-  demo network -e mobile show -e datatype none -e level 4
-  demo notifications -e visible false
-}
-
-exit_demo_mode() {
-  if [[ "$KEEP_DEMO" -eq 0 ]]; then
-    demo exit || true
-  fi
-}
-
 if [[ "$BUILD" -eq 1 ]]; then
   (cd "$ROOT" && ./gradlew :app:installDebug :app:installDebugAndroidTest)
 fi
@@ -71,9 +51,6 @@ fi
 # A fresh install state, so onboarding is the first screen and no earlier captures remain.
 adb shell pm clear "$APP_ID" >/dev/null
 adb shell pm grant "$APP_ID" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
-
-enter_demo_mode
-trap exit_demo_mode EXIT
 
 echo "Running ${TEST_PACKAGE} on $(adb shell getprop ro.product.model | tr -d '\r')"
 result=$(adb shell am instrument -w -e package "$TEST_PACKAGE" "${TEST_ID}/${RUNNER}" | tr -d '\r')

@@ -86,7 +86,7 @@ class StoreScenesScreenshotTest {
             }
         }
         rule.waitForIdle()
-        assertTrue(StoreScreenshots.capture(name).length() > 0)
+        assertTrue(StoreScreenshots.capture(rule, name).length() > 0)
     }
 
     @Test
