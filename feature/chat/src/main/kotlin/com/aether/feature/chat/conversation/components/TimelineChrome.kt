@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.glass.AetherGlassSurface
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.cabochon
 import com.aether.feature.chat.R
 import com.aether.feature.chat.conversation.PinnedUi
 import com.aether.feature.chat.model.MessageKind
@@ -151,7 +152,7 @@ internal fun kindLabel(kind: MessageKind): Int = when (kind) {
 /** Centered chip between days (and the floating date pill uses the same look). */
 @Composable
 fun DayChip(label: String, modifier: Modifier = Modifier) {
-    AetherGlassSurface(modifier.padding(vertical = 6.dp), shape = RoundedCornerShape(12.dp)) {
+    Box(modifier.padding(vertical = 6.dp).cabochon(RoundedCornerShape(18.dp), raised = false)) {
         Text(
             label,
             style = AetherTheme.typography.labelSmall,

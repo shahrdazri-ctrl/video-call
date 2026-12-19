@@ -159,7 +159,11 @@ fun MessageContent(message: MessageUiModel, actions: MessageContentActions, show
             else -> KindContent(message, actions, ink, secondary)
         }
         val showsMarkdown = !message.isRevoked && !message.isViewOnce && message.body != null
-        if (showsMarkdown && !message.markdown.isPlainText && message.kind.showsBody()) {
+        val hasInlineCaption = when (message.kind) {
+            MessageKind.TEXT, MessageKind.IMAGE, MessageKind.VIDEO, MessageKind.GIF -> true
+            else -> false
+        }
+        if (showsMarkdown && message.kind.showsBody() && (!message.markdown.isPlainText || !hasInlineCaption)) {
             MarkdownText(message.markdown, markdownColors(message.isOutgoing), Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
         }
     }
@@ -270,9 +274,8 @@ private fun VisualMedia(message: MessageUiModel, attachment: AttachmentUi, actio
     )
     Box(
         Modifier
-            .padding(4.dp)
-            .widthIn(max = 280.dp)
-            .fillMaxWidth()
+            .padding(5.dp)
+            .width(252.dp)
             .aspectRatio(ratio)
             .clip(RoundedCornerShape(16.dp))
             .clickable {
@@ -345,15 +348,19 @@ private fun VoiceNote(message: MessageUiModel, attachment: AttachmentUi, actions
     val playback = host?.voiceState?.collectAsState()?.value
     val isCurrent = playback?.isCurrent(message.id) == true
     var showTranscript by rememberSaveable(message.id) { mutableStateOf(false) }
-    Column(Modifier.padding(start = 6.dp, end = 10.dp, top = 6.dp).widthIn(min = 220.dp)) {
+    Column(Modifier.padding(start = 6.dp, end = 10.dp, top = 6.dp).widthIn(min = 258.dp)) {
         AetherAudioScrubber(
             samples = attachment.waveform,
+            durationMs = attachment.durationMs,
             progress = if (isCurrent) playback?.progress ?: 0f else 0f,
             isPlaying = isCurrent && playback?.isPlaying == true,
             speed = playback?.speed ?: PlaybackSpeed.Normal,
             durationLabel = ChatFormatters.duration(if (isCurrent) playback?.positionMs ?: 0 else attachment.durationMs),
             onPlayPause = { if (isCurrent) host?.togglePlayPause() else actions.onPlayVoice(message) },
-            onSeek = { fraction -> if (isCurrent) host?.seekVoice(fraction) },
+            onSeek = { fraction ->
+                if (!isCurrent) actions.onPlayVoice(message)
+                if (host?.voiceState?.value?.isCurrent(message.id) == true) host.seekVoice(fraction)
+            },
             onSpeedChange = { host?.setSpeed(it) },
             isOutgoing = message.isOutgoing,
         )

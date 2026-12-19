@@ -1,6 +1,7 @@
 package com.aether.feature.chat.conversation
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,11 +16,17 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.aether.core.common.navigation.AetherDestination
+import com.aether.core.designsystem.audio.AetherAudioScrubber
+import com.aether.core.designsystem.audio.PlaybackSpeed
+import com.aether.core.designsystem.theme.AetherPalette
+import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.core.sync.chat.OutgoingContent
+import com.aether.feature.chat.conversation.components.SwipeToReply
 import com.aether.feature.chat.model.MessageKind
 import com.aether.feature.chat.model.ReactionPillUi
 import com.aether.feature.chat.model.TimelineItem
@@ -79,6 +86,66 @@ class ConversationScreenTest {
         }
         rule.waitForIdle()
         assertEquals(incoming.id, (commands.args("startReply").single() as com.aether.feature.chat.model.MessageUiModel).id)
+    }
+
+    @Test
+    @Config(qualifiers = "fa-rIR-ldrtl-w411dp-h891dp-xhdpi")
+    fun shortPersianSwipeCancelsAndCommittedSwipeRepliesOnce() {
+        rule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                ConversationUnderTest(baseState, rows, commands)
+            }
+        }
+        rule.waitForIdle()
+        val bubble = rule.onNodeWithTag("message-${incoming.id}")
+        bubble.performTouchInput {
+            swipeLeft(startX = right - 50.dp.toPx(), endX = right - 85.dp.toPx(), durationMillis = 180)
+        }
+        rule.waitForIdle()
+        assertTrue("startReply" !in commands.names())
+        bubble.performTouchInput {
+            swipeLeft(startX = right - 50.dp.toPx(), endX = right - 210.dp.toPx(), durationMillis = 250)
+        }
+        rule.waitForIdle()
+        assertEquals(incoming.id, (commands.args("startReply").single() as com.aether.feature.chat.model.MessageUiModel).id)
+    }
+
+    @Test
+    @Config(qualifiers = "fa-rIR-ldrtl-w411dp-h891dp-xhdpi")
+    fun scrubbingPersianAudioMovesFromRightToLeftWithoutStartingAReply() {
+        val positions = mutableListOf<Float>()
+        var replies = 0
+        rule.setContent {
+            AetherTheme(palette = AetherPalette.ObsidianVelvet) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    SwipeToReply(enabled = true, onReply = { replies++ }) {
+                        AetherAudioScrubber(
+                            samples = persistentListOf(0.25f, 0.75f, 1f),
+                            progress = 0f,
+                            isPlaying = false,
+                            speed = PlaybackSpeed.Normal,
+                            durationLabel = "۰:۲۰",
+                            durationMs = 20_000L,
+                            onPlayPause = {},
+                            onSeek = { positions += it },
+                            onSpeedChange = {},
+                        )
+                    }
+                }
+            }
+        }
+        val track = rule.onNodeWithContentDescription("موقعیت پیام صوتی")
+        track.performTouchInput {
+            down(Offset(width * 0.9f, centerY))
+            moveTo(Offset(width * 0.65f, centerY), 60L)
+            moveTo(Offset(width * 0.25f, centerY), 60L)
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("۰:۱۵").assertIsDisplayed()
+        track.performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(0.75f, positions.single(), 0.02f)
+        assertEquals(0, replies)
     }
 
     @Test

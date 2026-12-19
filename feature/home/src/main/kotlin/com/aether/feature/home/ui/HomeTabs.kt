@@ -47,6 +47,7 @@ import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.icon.AetherIcons
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.core.designsystem.theme.enamel
+import com.aether.core.designsystem.theme.touchLight
 import com.aether.feature.home.R
 import com.aether.feature.home.model.FolderUi
 import com.aether.feature.home.model.HomeTab
@@ -157,6 +158,7 @@ private fun Pill(
             .bringIntoViewRequester(bringIntoView)
             .heightIn(min = PILL_HEIGHT)
             .then(if (selected) Modifier.enamel(shape) else Modifier.background(colors.surfaceElevated.copy(alpha = 0.68f), shape))
+            .touchLight()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = longClickLabel)
             .semantics {
                 this.role = role

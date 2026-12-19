@@ -65,6 +65,7 @@ import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.core.designsystem.theme.FlightMark
 import com.aether.core.designsystem.theme.enamel
 import com.aether.core.designsystem.theme.porcelain
+import com.aether.core.designsystem.theme.touchLight
 import com.aether.feature.home.R
 import com.aether.feature.home.model.ChatRowUi
 import com.aether.feature.home.model.ChatSwipeAction
@@ -229,7 +230,7 @@ fun HomeScreen(
                 centerAction = {
                     IconButton(
                         onClick = actions.onNewChat,
-                        modifier = Modifier.size(54.dp).testTag(HomeTestTags.ADD_CONTACT).enamel(CircleShape),
+                        modifier = Modifier.size(54.dp).touchLight(depth = 0.14f).testTag(HomeTestTags.ADD_CONTACT).enamel(CircleShape),
                     ) {
                         Icon(Icons.Filled.Add, stringResource(R.string.home_new_chat), Modifier.size(30.dp), tint = colors.onAccent)
                     }
@@ -367,7 +368,7 @@ private fun FilterEmpty(tab: HomeTab) {
 
 @Composable
 private fun BarAction(icon: ImageVector, label: String, tag: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.testTag(tag).padding(3.dp).porcelain()) {
+    IconButton(onClick = onClick, modifier = Modifier.touchLight().testTag(tag).padding(3.dp).porcelain()) {
         Icon(icon, contentDescription = label, tint = AetherTheme.colors.ink)
     }
 }

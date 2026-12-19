@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -26,23 +28,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.aether.core.designsystem.icon.AetherIcon
+import com.aether.core.designsystem.icon.AetherIcons
 import com.aether.core.designsystem.icon.AnimatedMessageTick
 import com.aether.core.designsystem.icon.MessageTickStatus
 import com.aether.core.designsystem.icon.tickTint
 import com.aether.core.designsystem.theme.AetherPalette
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.touchLight
 import kotlin.math.max
 
 val LocalAetherBubbleGeometry = staticCompositionLocalOf { BubbleGeometry() }
@@ -124,49 +130,61 @@ fun AetherBubbleSurface(
 ) {
     val colors = AetherTheme.colors
     val shape = remember(position, isOutgoing, geometry) { BubbleShape(position, isOutgoing, geometry) }
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val tailOnRight = isOutgoing != rtl
     val gutter = geometry.tailWidth
-    val fill: Brush = if (isOutgoing) {
-        colors.outgoingBubbleBrush
-    } else {
-        Brush.verticalGradient(listOf(colors.incomingBubble, colors.incomingBubble.copy(alpha = 0.94f)))
+    val dark = colors.isDark
+    val fill = when {
+        colors.palette != AetherPalette.ObsidianVelvet && colors.palette != AetherPalette.PorcelainStudio ->
+            if (isOutgoing) colors.outgoingBubbleBrush else Brush.verticalGradient(listOf(colors.incomingBubble, colors.surface))
+        dark && isOutgoing -> Brush.linearGradient(
+            listOf(Color(0xFF008477), Color(0xFF047577), Color(0xFF07506F)),
+        )
+        isOutgoing -> Brush.linearGradient(
+            listOf(Color(0xFF82DDD1), Color(0xFFAFF6E2), Color(0xFFCCF6F4)),
+        )
+        dark -> Brush.linearGradient(listOf(Color(0xF5355366), Color(0xF3223B53), Color(0xF117293F)))
+        else -> Brush.linearGradient(listOf(Color(0xFFFFFCF4), Color(0xFFFFFEFD), Color(0xFFF7EBDC)))
     }
-    val hairline = colors.palette == AetherPalette.AmoledPitch || !colors.isDark && !isOutgoing
     Box(
         modifier = modifier
-            .shadow(4.dp, shape, clip = false)
+            .touchLight(shape, depth = 0.032f)
+            .shadow(6.dp, shape, clip = false)
             .clip(shape)
-            .background(fill, shape)
-            .then(if (hairline) Modifier.border(1.dp, colors.hairline, shape) else Modifier)
-            .innerGlow(shape, if (isOutgoing) INNER_GLOW_OUTGOING else INNER_GLOW_INCOMING)
-            .padding(
-                start = if (tailOnRight) 0.dp else gutter,
-                end = if (tailOnRight) gutter else 0.dp,
-            ),
+            .mineralSurface(shape, fill, dark, isOutgoing)
+            .padding(start = if (isOutgoing) 0.dp else gutter, end = if (isOutgoing) gutter else 0.dp),
     ) {
         content()
     }
 }
 
-private const val INNER_GLOW_OUTGOING = 0.34f
-private const val INNER_GLOW_INCOMING = 0.19f
-
-/** Soft light along the inside of the top edge, fading downward; reads as a lit, slightly domed bubble. */
-private fun Modifier.innerGlow(shape: androidx.compose.ui.graphics.Shape, alpha: Float): Modifier = drawWithCache {
+/** Reflected skylight along the curve and a narrow darker lip give a continuous edge even around the tail. */
+private fun Modifier.mineralSurface(shape: Shape, fill: Brush, dark: Boolean, outgoing: Boolean) = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
-    val brush = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = alpha),
-        (GLOW_FALLOFF.toPx() / size.height.coerceAtLeast(1f)).coerceIn(0.05f, 1f) to Color.White.copy(alpha = 0f),
+    val reflected = if (outgoing) Color(0xFF8FFFE1) else Color(0xFFFFDC9E)
+    val rim = Brush.linearGradient(
+        0f to Color.White.copy(alpha = 0.86f),
+        0.22f to reflected.copy(alpha = 0.46f),
+        0.6f to Color.White.copy(alpha = 0.10f),
+        1f to reflected.copy(alpha = 0.66f),
     )
-    val stroke = Stroke(width = 3.dp.toPx())
-    onDrawWithContent {
-        drawContent()
-        drawOutline(outline, brush, style = stroke)
+    val depth = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = if (dark) 0.23f else 0.5f),
+        0.13f to Color.Transparent,
+        0.85f to Color.Transparent,
+        1f to Color(0x29032636),
+    )
+    val glow = Brush.radialGradient(
+        listOf(reflected.copy(alpha = if (dark) 0.10f else 0.25f), Color.Transparent),
+        center = Offset(size.width * 0.20f, -size.height * 0.35f),
+        radius = size.width.coerceAtLeast(1f) * 0.6f,
+    )
+    val line = Stroke(1.45.dp.toPx())
+    onDrawBehind {
+        drawRect(fill)
+        drawRect(depth)
+        drawRect(glow)
+        drawOutline(outline, rim, style = line)
     }
 }
-
-private val GLOW_FALLOFF: Dp = 14.dp
 
 @Composable
 private fun ReplyQuoteStrip(quote: ReplyQuote, isOutgoing: Boolean, onClick: (() -> Unit)?) {
@@ -179,12 +197,13 @@ private fun ReplyQuoteStrip(quote: ReplyQuote, isOutgoing: Boolean, onClick: (()
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(12.dp))
-            .background(ink.copy(alpha = QUOTE_TINT))
+            .background(Brush.horizontalGradient(listOf(ink.copy(alpha = 0.045f), ink.copy(alpha = 0.16f))))
+            .border(0.7.dp, ink.copy(alpha = 0.17f), RoundedCornerShape(12.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(accent))
-        Column(Modifier.padding(vertical = 6.dp).padding(end = 10.dp)) {
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(quote.author, style = AetherTheme.typography.labelSmall, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 quote.snippet,
@@ -194,17 +213,22 @@ private fun ReplyQuoteStrip(quote: ReplyQuote, isOutgoing: Boolean, onClick: (()
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        Icon(
+            AetherIcons.vector(AetherIcon.Reply),
+            contentDescription = null,
+            tint = ink.copy(alpha = 0.74f),
+            modifier = Modifier.align(Alignment.CenterVertically).padding(end = 10.dp).size(20.dp),
+        )
     }
 }
 
-private const val QUOTE_TINT = 0.10f
 private const val QUOTE_TEXT_ALPHA = 0.86f
 
 @Composable
 private fun BubbleTextWithMeta(model: MessageBubbleUiModel) {
     val colors = AetherTheme.colors
     val textColor = if (model.isOutgoing) colors.onOutgoingBubble else colors.onIncomingBubble
-    val metaColor = if (model.isOutgoing) colors.onOutgoingBubbleSecondary else colors.onIncomingBubbleSecondary
+    val metaColor = (if (model.isOutgoing) colors.onOutgoingBubble else colors.onIncomingBubble).copy(alpha = 0.74f)
     val layoutHolder = remember { arrayOfNulls<TextLayoutResult>(1) }
     val baseStyle = AetherTheme.typography.body
     val scale = AetherTheme.chatTextScale
@@ -213,11 +237,15 @@ private fun BubbleTextWithMeta(model: MessageBubbleUiModel) {
     }
     InlineMetaLayout(
         lastLayout = { layoutHolder[0] },
-        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
+        modifier = if (model.text.isEmpty()) {
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 7.dp)
+        } else {
+            Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+        },
         text = {
             Text(
                 text = model.text,
-                style = bodyStyle,
+                style = if (model.text.isEmpty()) bodyStyle.copy(fontSize = 1.sp, lineHeight = 1.sp) else bodyStyle,
                 color = textColor,
                 onTextLayout = { layoutHolder[0] = it },
             )
@@ -227,7 +255,11 @@ private fun BubbleTextWithMeta(model: MessageBubbleUiModel) {
                 if (model.edited && model.editedLabel != null) {
                     Text(model.editedLabel, style = AetherTheme.typography.timestamp, color = metaColor)
                 }
-                Text(model.timestamp, style = AetherTheme.typography.timestamp, color = metaColor)
+                Text(
+                    model.timestamp,
+                    style = AetherTheme.typography.timestamp.copy(fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
+                    color = metaColor,
+                )
                 if (model.isOutgoing && model.tickStatus != null) {
                     AnimatedMessageTick(model.tickStatus, tint = tickTint(model.tickStatus))
                 }
@@ -277,4 +309,4 @@ private fun InlineMetaLayout(
     }
 }
 
-private val META_GAP = 8.dp
+private val META_GAP = 12.dp

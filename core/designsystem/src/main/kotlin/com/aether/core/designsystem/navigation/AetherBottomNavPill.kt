@@ -56,6 +56,7 @@ import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.icon.AetherIconSize
 import com.aether.core.designsystem.icon.AetherIcons
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.touchLight
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
@@ -153,6 +154,7 @@ private fun NavPillItem(item: AetherNavItem, selected: Boolean, width: Dp, onCli
         modifier = Modifier
             .width(width)
             .fillMaxHeight()
+            .touchLight(depth = 0.11f)
             .selectable(
                 selected = selected,
                 onClick = onClick,

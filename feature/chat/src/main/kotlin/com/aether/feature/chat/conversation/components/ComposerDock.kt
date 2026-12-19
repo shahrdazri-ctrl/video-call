@@ -2,6 +2,7 @@ package com.aether.feature.chat.conversation.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +12,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +30,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEmotions
@@ -43,12 +45,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -61,10 +66,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.aether.core.designsystem.glass.AetherGlassSurface
 import com.aether.core.designsystem.scaffold.LocalImeAnimationState
 import com.aether.core.designsystem.theme.AetherTheme
-import com.aether.core.designsystem.theme.enamel
+import com.aether.core.designsystem.theme.cabochon
+import com.aether.core.designsystem.theme.touchLight
 import com.aether.feature.chat.R
 import com.aether.feature.chat.conversation.ComposerUi
 
@@ -109,17 +114,20 @@ fun ComposerDock(
     val keyboardHeight = rememberKeyboardHeight()
     Column(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
         if (state.scheduledCount > 0 && state.editing == null) ScheduledChip(state.scheduledCount, callbacks.onOpenScheduled)
-        AetherGlassSurface(
-            Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(30.dp),
-            shadowElevation = 8.dp,
-            border = AetherTheme.colors.hairline,
-            tint = AetherTheme.colors.surface.copy(alpha = 0.94f),
-        ) {
-            Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            val colors = AetherTheme.colors
+            val shape = RoundedCornerShape(28.dp)
+            var focused by remember { mutableStateOf(false) }
+            val edge by animateColorAsState(
+                if (focused || state.text.isNotEmpty()) colors.accent else Color.Transparent,
+                label = "composerEdge",
+            )
+            Column(Modifier.weight(1f).cabochon(shape).border(1.2.dp, edge, shape)) {
                 ContextBar(state, replyAuthor, callbacks)
-                InputRow(state, recordMode, drawer, callbacks, showAttach, showRecorder)
+                InputRow(state, drawer, callbacks, showAttach, onFocus = { focused = it })
             }
+            Spacer(Modifier.width(7.dp))
+            TrailingButton(state, recordMode, callbacks, showRecorder)
         }
         AnimatedVisibility(drawer != ComposerDrawer.NONE, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Box(Modifier.fillMaxWidth().height(keyboardHeight).padding(top = 6.dp)) { drawerContent() }
@@ -207,11 +215,10 @@ private fun ContextBar(state: ComposerUi, replyAuthor: String?, callbacks: Compo
 @Composable
 private fun InputRow(
     state: ComposerUi,
-    recordMode: RecordMode,
     drawer: ComposerDrawer,
     callbacks: ComposerCallbacks,
     showAttach: Boolean,
-    showRecorder: Boolean,
+    onFocus: (Boolean) -> Unit,
 ) {
     val colors = AetherTheme.colors
     val keyboard = LocalSoftwareKeyboardController.current
@@ -221,7 +228,7 @@ private fun InputRow(
                 if (drawer == ComposerDrawer.NONE) keyboard?.hide() else keyboard?.show()
                 callbacks.onToggleDrawer()
             },
-            modifier = Modifier.testTag("composer-emoji"),
+            modifier = Modifier.touchLight().testTag("composer-emoji"),
         ) {
             val emojiOpen = drawer == ComposerDrawer.EMOJI
             Icon(
@@ -240,15 +247,14 @@ private fun InputRow(
                 textStyle = AetherTheme.typography.body.copy(color = colors.ink),
                 cursorBrush = SolidColor(colors.accent),
                 maxLines = MAX_LINES,
-                modifier = Modifier.fillMaxWidth().testTag("composer-input"),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { onFocus(it.isFocused) }.testTag("composer-input"),
             )
         }
         if (state.editing == null && showAttach) {
-            IconButton(onClick = callbacks.onAttach, modifier = Modifier.testTag("composer-attach")) {
-                Icon(Icons.Rounded.AddCircleOutline, contentDescription = stringResource(R.string.chat_attach), tint = colors.inkSecondary)
+            IconButton(onClick = callbacks.onAttach, modifier = Modifier.touchLight().testTag("composer-attach")) {
+                Icon(Icons.Rounded.AttachFile, contentDescription = stringResource(R.string.chat_attach), tint = colors.inkSecondary)
             }
         }
-        TrailingButton(state, recordMode, callbacks, showRecorder)
     }
 }
 
@@ -297,8 +303,9 @@ private fun TrailingButton(state: ComposerUi, recordMode: RecordMode, callbacks:
     }
     Box(
         Modifier
-            .size(48.dp)
-            .enamel(CircleShape)
+            .size(56.dp)
+            .touchLight(depth = 0.14f)
+            .cabochon(CircleShape, accent = true)
             .clip(CircleShape)
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLong)
             .semantics {

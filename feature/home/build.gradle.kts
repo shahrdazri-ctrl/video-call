@@ -17,6 +17,7 @@ dependencies {
 
     testImplementation(projects.core.proto)
     testImplementation(libs.androidx.sqlite.framework)
+    testImplementation(libs.coil.compose)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.roborazzi.junit)

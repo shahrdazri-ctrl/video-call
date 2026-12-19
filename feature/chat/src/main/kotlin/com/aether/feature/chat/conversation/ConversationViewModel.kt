@@ -248,6 +248,7 @@ class ConversationViewModel @Inject constructor(
             chatId = snap.chat.id.toString(),
             title = title,
             avatarId = snap.peer?.id ?: snap.chat.id.toString(),
+            avatarPath = snap.peer?.avatarLocalPath,
             peerUserId = snap.peer?.id,
             groupId = snap.group?.id?.toString(),
             isGroup = isGroup,

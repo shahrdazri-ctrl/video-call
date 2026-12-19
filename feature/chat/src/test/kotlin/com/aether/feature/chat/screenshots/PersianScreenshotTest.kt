@@ -1,15 +1,29 @@
 package com.aether.feature.chat.screenshots
 
+import android.graphics.BitmapFactory
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import coil3.annotation.ExperimentalCoilApi
+import coil3.asImage
+import coil3.compose.AsyncImagePreviewHandler
+import coil3.compose.LocalAsyncImagePreviewHandler
 import com.aether.core.designsystem.icon.MessageTickStatus
 import com.aether.core.designsystem.theme.AetherPalette
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.feature.chat.model.AttachmentUi
 import com.aether.feature.chat.model.MessageKind
 import com.aether.feature.chat.model.ReactionPillUi
+import com.aether.feature.chat.model.ReplyPreviewUi
 import com.aether.feature.chat.model.TimelineItem
+import com.aether.feature.chat.testing.BASE_MILLIS
 import com.aether.feature.chat.testing.ConversationUnderTest
 import com.aether.feature.chat.testing.RecordingCommands
 import com.aether.feature.chat.testing.baseState
@@ -19,6 +33,7 @@ import com.aether.feature.chat.testing.sampleHeader
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.io.File
 import kotlinx.collections.immutable.persistentListOf
 import org.junit.Rule
 import org.junit.Test
@@ -27,6 +42,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+@OptIn(ExperimentalCoilApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "fa-rIR-ldrtl-w411dp-h891dp-xhdpi")
@@ -40,7 +56,7 @@ class PersianScreenshotTest {
     @Test
     fun dark() = capture(AetherPalette.ObsidianVelvet, "dark")
 
-    private fun voiceNote() = message(8, kind = MessageKind.VOICE_NOTE, body = null).copy(
+    private fun voiceNote() = message(8, atMillis = BASE_MILLIS + 300_000L, kind = MessageKind.VOICE_NOTE, body = null).copy(
         attachments = persistentListOf(
             AttachmentUi(
                 id = "voice",
@@ -67,33 +83,70 @@ class PersianScreenshotTest {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             AetherTheme(palette = palette) {
+                val preview = remember {
+                    AsyncImagePreviewHandler { request ->
+                        val fileName = File(request.data.toString()).name
+                        val stream = requireNotNull(javaClass.getResourceAsStream("/$fileName"))
+                        stream.use { requireNotNull(BitmapFactory.decodeStream(it)).asImage() }
+                    }
+                }
                 val rows = remember {
-                    listOf(
-                        item(message(10, body = "پس می‌بینمت 🌿")),
-                        item(message(9, outgoing = true, body = "حتماً، اون لنز رو هم میارم", tick = MessageTickStatus.Read)),
-                        item(voiceNote()),
-                        item(message(7, outgoing = true, body = "قرارمون ساعت شش، جلوی باغ", tick = MessageTickStatus.Read)),
-                        item(message(6, outgoing = true, body = "آره، توی کیفمه", tick = MessageTickStatus.Read)),
-                        item(message(5, body = "دوربینت رو هم میاری؟")),
-                        item(message(4, body = "چه خوب! نور عصرش رو خیلی دوست دارم.")),
-                        item(
-                            message(
-                                3, outgoing = true, body = "بریم باغ نگارستان؟",
-                                reactions = persistentListOf(ReactionPillUi("❤️", 1, false, false)),
+                    val photo = message(
+                        2, atMillis = BASE_MILLIS + 60_000L, kind = MessageKind.IMAGE, body = "نور عصرِ باغ رو ببین!",
+                        reactions = persistentListOf(ReactionPillUi("❤️", 1, true, false)),
+                    ).copy(
+                        attachments = persistentListOf(
+                            voiceNote().attachments.first().copy(
+                                id = "photo",
+                                mimeType = "image/jpeg",
+                                fileName = "باغ",
+                                localPath = File("src/test/resources/garden.jpg").absolutePath,
+                                aspectRatio = 1.65f,
+                                waveform = persistentListOf(),
                             ),
                         ),
-                        item(message(2, outgoing = true, body = "آره، از پنج به بعد آزادم")),
-                        item(message(1, body = "سلام، امروز برای عکاسی وقت داری؟")),
+                    )
+                    listOf(
+                        item(
+                            message(
+                                10, atMillis = BASE_MILLIS + 420_000L, outgoing = true,
+                                body = "پس تا شش، جلوی باغ 🌿", tick = MessageTickStatus.Read,
+                            ),
+                        ),
+                        item(voiceNote().copy(senderName = "سارا")),
+                        item(message(6, atMillis = BASE_MILLIS + 240_000L, body = "ساعت شش خوبه؟").copy(senderName = "سارا")),
+                        item(
+                            message(
+                                4, atMillis = BASE_MILLIS + 180_000L, outgoing = true,
+                                body = "من دوربین رو میارم", tick = MessageTickStatus.Read,
+                            ),
+                        ),
+                        item(
+                            message(
+                                3, atMillis = BASE_MILLIS + 140_000L, outgoing = true,
+                                body = "چه نوری! حتماً بریم", tick = MessageTickStatus.Read,
+                            ).copy(replyTo = ReplyPreviewUi(photo.id, "alice", false, photo.body.orEmpty(), MessageKind.IMAGE)),
+                        ),
+                        item(photo.copy(senderName = "سارا")),
+                        item(message(1, body = "عصر بریم نگارستان؟").copy(senderName = "سارا")),
                         TimelineItem.DayDivider(20_574),
                     )
                 }
-                ConversationUnderTest(
-                    baseState.copy(header = sampleHeader.copy(title = "سارا امیری")), rows, RecordingCommands(), palette = palette,
-                )
+                CompositionLocalProvider(LocalInspectionMode provides true, LocalAsyncImagePreviewHandler provides preview) {
+                    ConversationUnderTest(
+                        baseState.copy(
+                            header = sampleHeader.copy(
+                                title = "سارا امیری",
+                                avatarPath = File("src/test/resources/portrait.jpg").absolutePath,
+                            ),
+                        ),
+                        rows, RecordingCommands(), palette = palette,
+                    )
+                }
             }
         }
         rule.mainClock.advanceTimeBy(2200)
-        repeat(8) {
+        repeat(20) {
             Thread.sleep(40)
             rule.mainClock.advanceTimeByFrame()
         }
@@ -102,5 +155,31 @@ class PersianScreenshotTest {
             "build/persian/chat-$mode.png",
             roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record),
         )
+        if (mode == "dark" && System.getenv("AETHER_RECORD_GESTURES") == "1") captureGestures()
+    }
+
+    /** Optional clip recorded from actual Compose frames. Run with AETHER_RECORD_GESTURES=1. */
+    private fun captureGestures() {
+        val target = rule.onNodeWithText("ساعت شش خوبه؟")
+        var index = 0
+        fun frame() {
+            rule.mainClock.advanceTimeBy(48)
+            rule.onRoot().captureRoboImage(
+                "build/gestures/frame-${(index++).toString().padStart(3, '0')}.png",
+                roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record),
+            )
+        }
+        frame()
+        target.performTouchInput { doubleClick(center) }
+        repeat(15) { frame() }
+        val row = rule.onNodeWithTag("message-${message(6).id}")
+        row.performTouchInput { down(centerRight - Offset(100f, 0f)) }
+        repeat(3) { frame() }
+        repeat(6) {
+            row.performTouchInput { moveBy(Offset(-42f, 0f), 48L) }
+            frame()
+        }
+        row.performTouchInput { up() }
+        repeat(10) { frame() }
     }
 }

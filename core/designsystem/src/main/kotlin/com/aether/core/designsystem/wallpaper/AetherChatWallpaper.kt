@@ -1,6 +1,7 @@
 package com.aether.core.designsystem.wallpaper
 
 import android.os.Build
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,10 +10,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.aether.core.designsystem.R
 import com.aether.core.designsystem.theme.AetherPalette
 import com.aether.core.designsystem.theme.AetherTheme
-import com.aether.core.designsystem.theme.GardenScene
 import com.aether.core.designsystem.theme.prefs.WallpaperSettings
 
 private val MaxWallpaperBlur = 40.dp
@@ -31,15 +34,20 @@ fun AetherChatWallpaper(modifier: Modifier = Modifier, settings: WallpaperSettin
         }
         val colors = AetherTheme.colors
         if (settings.meshColors == null && colors.palette != AetherPalette.AmoledPitch) {
-            val veil = if (colors.isDark) 0.56f else 0.48f
-            GardenScene(Modifier.fillMaxSize().then(blur))
+            val veil = if (colors.isDark) 0.13f else 0.12f
+            Image(
+                painterResource(if (colors.isDark) R.drawable.silk_night else R.drawable.silk_day),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().then(blur),
+            )
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
-                        0f to colors.canvas.copy(alpha = 0.72f),
+                        0f to colors.canvas.copy(alpha = 0.12f),
                         0.32f to colors.canvas.copy(alpha = veil),
                         0.72f to colors.canvas.copy(alpha = veil),
-                        1f to colors.canvas.copy(alpha = 0.73f),
+                        1f to colors.canvas.copy(alpha = 0.36f),
                     ),
                 ),
             )

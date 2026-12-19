@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -50,10 +52,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.avatar.AetherAvatar
 import com.aether.core.designsystem.avatar.AvatarUiModel
-import com.aether.core.designsystem.glass.AetherGlassSurface
 import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.icon.AetherIcons
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.cabochon
+import com.aether.core.designsystem.theme.touchLight
 import com.aether.core.sync.chat.ChatActivity
 import com.aether.feature.chat.R
 import com.aether.feature.chat.conversation.ConversationHeaderUi
@@ -74,21 +77,32 @@ fun ConversationHeader(
     modifier: Modifier = Modifier,
 ) {
     val colors = AetherTheme.colors
-    AetherGlassSurface(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(26.dp),
+    Box(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp)
+            .cabochon(RoundedCornerShape(31.dp)),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, modifier = Modifier.touchLight()) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.chat_back), tint = colors.ink)
             }
             Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable(onClick = onOpenInfo).padding(vertical = 2.dp),
+                Modifier.weight(1f).touchLight(RoundedCornerShape(18.dp), depth = 0.035f)
+                    .clip(RoundedCornerShape(18.dp)).clickable(onClick = onOpenInfo).padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AetherAvatar(
-                    model = AvatarUiModel(id = header.avatarId, displayName = header.title, isOnline = header.online),
-                    size = 40.dp,
+                    model = AvatarUiModel(
+                        id = header.avatarId,
+                        displayName = header.title,
+                        imageUrl = header.avatarPath,
+                        isOnline = header.online,
+                    ),
+                    size = 46.dp,
+                    modifier = Modifier.border(
+                        1.5.dp,
+                        Brush.linearGradient(listOf(Color(0xFFF2C478), Color.White, colors.accent)),
+                        CircleShape,
+                    ).padding(2.dp),
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
@@ -104,11 +118,17 @@ fun ConversationHeader(
             }
             ShieldButton(header.isVerified, onVerify)
             if (header.canCall && !header.isNoteToSelf) {
-                IconButton(onClick = { onCall(false) }, modifier = Modifier.testTag("conversation-voice-call")) {
+                IconButton(
+                    onClick = { onCall(false) },
+                    modifier = Modifier.testTag("conversation-voice-call").touchLight().padding(3.dp).cabochon(CircleShape),
+                ) {
                     Icon(Icons.Rounded.Call, contentDescription = stringResource(R.string.chat_voice_call), tint = colors.ink)
                 }
-                IconButton(onClick = { onCall(true) }) {
-                    Icon(Icons.Rounded.Videocam, contentDescription = stringResource(R.string.chat_video_call), tint = colors.ink)
+                IconButton(
+                    onClick = { onCall(true) },
+                    modifier = Modifier.touchLight().padding(3.dp).cabochon(CircleShape, accent = true),
+                ) {
+                    Icon(Icons.Rounded.Videocam, contentDescription = stringResource(R.string.chat_video_call), tint = colors.onAccent)
                 }
             }
         }
@@ -118,7 +138,7 @@ fun ConversationHeader(
 @Composable
 private fun ShieldButton(verified: Boolean, onVerify: () -> Unit) {
     val colors = AetherTheme.colors
-    IconButton(onClick = onVerify) {
+    IconButton(onClick = onVerify, modifier = Modifier.touchLight()) {
         Icon(
             imageVector = AetherIcons.vector(AetherIcon.LockShield),
             contentDescription = stringResource(if (verified) R.string.chat_e2ee_verified else R.string.chat_e2ee_unverified),

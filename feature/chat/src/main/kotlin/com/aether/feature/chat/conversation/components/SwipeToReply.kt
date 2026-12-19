@@ -1,11 +1,10 @@
 package com.aether.feature.chat.conversation.components
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -13,9 +12,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.icon.AetherIcons
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.cabochon
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -60,6 +63,8 @@ fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, modifier: Modifier = Mod
     val motion = AetherTheme.motion
     val offset = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    val currentReply = rememberUpdatedState(onReply)
+    val accent = AetherTheme.colors.accent
     Box(
         modifier.pointerInput(enabled, rtl, maxTravel) {
             if (!enabled) return@pointerInput
@@ -71,7 +76,7 @@ fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, modifier: Modifier = Mod
                     armed = false
                 },
                 onDragEnd = {
-                    if (armed) onReply()
+                    if (armed) currentReply.value()
                     scope.launch { offset.animateTo(0f, motion.swipeSnap()) }
                 },
                 onDragCancel = { scope.launch { offset.animateTo(0f, motion.swipeSnap()) } },
@@ -87,19 +92,24 @@ fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, modifier: Modifier = Mod
             )
         },
     ) {
-        val progress = (offset.value / (maxTravel * SwipeReplyMath.THRESHOLD_FRACTION)).coerceIn(0f, 1f)
+        val threshold = maxTravel * SwipeReplyMath.THRESHOLD_FRACTION
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 12.dp)
-                .size(32.dp)
+                .padding(start = 6.dp)
+                .size(34.dp)
                 .graphicsLayer {
+                    val progress = (offset.value / threshold).coerceIn(0f, 1f)
+                    rotationZ = if (motion.reducedMotion) 0f else (1f - progress) * if (rtl) 42f else -42f
                     alpha = progress
                     scaleX = 0.6f + 0.4f * progress
                     scaleY = 0.6f + 0.4f * progress
                 }
-                .clip(CircleShape)
-                .background(AetherTheme.colors.surfaceGlass),
+                .cabochon(CircleShape, raised = false)
+                .drawBehind {
+                    val sweep = (offset.value / threshold).coerceIn(0f, 1f)
+                    drawArc(accent, -90f, 360f * sweep, useCenter = false, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -109,8 +119,8 @@ fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, modifier: Modifier = Mod
                 modifier = Modifier.size(18.dp),
             )
         }
-        Box(Modifier.offset { IntOffset(((if (rtl) -1 else 1) * offset.value).roundToInt(), 0) }) { content() }
+        Box(Modifier.absoluteOffset { IntOffset(((if (rtl) -1 else 1) * offset.value).roundToInt(), 0) }) { content() }
     }
 }
 
-private val MAX_TRAVEL = 112.dp
+private val MAX_TRAVEL = 84.dp

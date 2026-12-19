@@ -46,6 +46,7 @@ import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.icon.AetherIcons
 import com.aether.core.designsystem.motion.AetherMotion
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.touchLight
 import com.aether.feature.calls.R
 
 /** Palette of the call surfaces: they always sit on dark media (mesh or video), whatever the app theme. */
@@ -111,6 +112,7 @@ fun CallControlButton(
         Box(
             modifier = Modifier
                 .size(size)
+                .then(if (enabled) Modifier.touchLight(depth = 0.14f) else Modifier)
                 .clip(CircleShape)
                 .background(container.copy(alpha = if (enabled) container.alpha else container.alpha * DISABLED_ALPHA))
                 .background(Brush.verticalGradient(listOf(Color(0x35FFFFFF), Color.Transparent, Color(0x16000000))))

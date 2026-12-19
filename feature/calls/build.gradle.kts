@@ -21,6 +21,7 @@ dependencies {
     implementation(libs.media3.common)
 
     testImplementation(libs.androidx.paging.testing)
+    testImplementation(libs.coil.compose)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.roborazzi.junit)

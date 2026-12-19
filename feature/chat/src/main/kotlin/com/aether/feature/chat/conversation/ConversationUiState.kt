@@ -32,6 +32,7 @@ data class ConversationHeaderUi(
     val canCall: Boolean,
     val disappearingSeconds: Long?,
     val isNoteToSelf: Boolean,
+    val avatarPath: String? = null,
 )
 
 @Immutable

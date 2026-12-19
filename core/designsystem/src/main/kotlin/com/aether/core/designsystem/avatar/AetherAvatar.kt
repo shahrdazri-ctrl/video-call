@@ -144,7 +144,10 @@ fun AvatarImage(model: AvatarUiModel, modifier: Modifier = Modifier) {
         MonogramText(initials)
         if (model.imageUrl != null) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalPlatformContext.current).data(model.imageUrl).crossfade(true).build(),
+                model = ImageRequest.Builder(LocalPlatformContext.current)
+                    .data(model.imageUrl)
+                    .crossfade(!model.imageUrl.startsWith("/") && !AetherTheme.motion.reducedMotion)
+                    .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

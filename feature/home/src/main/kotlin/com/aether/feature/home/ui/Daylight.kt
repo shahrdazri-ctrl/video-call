@@ -35,6 +35,7 @@ import com.aether.core.designsystem.theme.GardenScene
 import com.aether.core.designsystem.theme.porcelain
 import com.aether.core.designsystem.theme.prefs.ThemeMode
 import com.aether.core.designsystem.theme.prefs.ThemePreferencesRepository
+import com.aether.core.designsystem.theme.touchLight
 import com.aether.feature.home.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -83,7 +84,7 @@ internal fun DaylightButton(onSetDark: (Boolean) -> Unit) {
     val description = stringResource(if (dark) R.string.home_day_mode else R.string.home_night_mode)
     val surface = AetherTheme.colors.canvas
     IconButton(
-        modifier = Modifier.testTag("garden-light").semantics { contentDescription = description }.padding(3.dp).porcelain(),
+        modifier = Modifier.touchLight().testTag("garden-light").semantics { contentDescription = description }.padding(3.dp).porcelain(),
         onClick = {
             haptics.perform(HapticEvent.ReactionPop)
             onSetDark(!dark)

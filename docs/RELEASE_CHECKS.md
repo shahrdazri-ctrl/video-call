@@ -15,6 +15,15 @@ done
 
 The Persian Compose tests render to each module’s `build/persian/` folder. The README uses compressed copies of those frames. Fixture accounts, messages and call state live under test sources. The separate benchmark fixture variant must never be distributed. On a clean installation verify that the account flow starts without any sample account. Use a real second account to populate the inbox.
 
+The animated preview uses 35 Compose frames captured during a double tap and a right-to-left reply gesture. The photo and portrait samples are generated test images loaded through Coil's preview handler. To record the gestures again, use FFmpeg with the animated WebP encoder.
+
+```sh
+AETHER_RECORD_GESTURES=1 ./gradlew :feature:chat:testDebugUnitTest --tests '*PersianScreenshotTest.dark' --rerun
+ffmpeg -y -framerate 20 -i feature/chat/build/gestures/frame-%03d.png \
+  -vf 'scale=514:-2:flags=lanczos,tpad=start_duration=0.65:start_mode=clone:stop_duration=1:stop_mode=clone' \
+  -c:v libwebp_anim -quality 92 -compression_level 5 -loop 0 docs/screenshots/fa/gestures.webp
+```
+
 ## Configure the gateway
 
 1. Read the [configuration loader](../backend/internal/config/config.go) and [preflight](../backend/internal/config/preflight.go). Set variables through the deployment secret manager. Keep the signing seed, URL key and phone pepper stable across restarts and replicas. Use different random keys for each purpose. Leave `AETHER_DEV_OTP` unset.

@@ -2,6 +2,7 @@ package com.aether.feature.home.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,11 +13,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -35,6 +38,7 @@ import com.aether.core.designsystem.icon.AetherIcons
 import com.aether.core.designsystem.icon.AnimatedMessageTick
 import com.aether.core.designsystem.navigation.AetherBadge
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.touchLight
 import com.aether.feature.home.R
 import com.aether.feature.home.model.ActivityKind
 import com.aether.feature.home.model.ChatPreview
@@ -72,15 +76,24 @@ fun ChatRow(
             .heightIn(min = ROW_HEIGHT)
             .then(
                 if (row.pinned) {
-                    Modifier.background(
-                        Brush.horizontalGradient(
-                            listOf(Color.Transparent, colors.accent.copy(alpha = 0.07f), colors.accent.copy(alpha = 0.035f)),
-                        ),
-                    )
+                    val shape = RoundedCornerShape(23.dp)
+                    val rim = if (colors.isDark) Color(0x66FFC98E) else Color(0x70B1783E)
+                    Modifier.padding(horizontal = 11.dp, vertical = 3.dp)
+                        .clip(shape)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    colors.surfaceElevated, colors.surface,
+                                    colors.accent.copy(alpha = if (colors.isDark) 0.15f else 0.10f),
+                                ),
+                            ),
+                        )
+                        .border(0.8.dp, Brush.linearGradient(listOf(rim, colors.hairline, colors.accent.copy(alpha = 0.32f))), shape)
                 } else {
                     Modifier
                 },
             )
+            .touchLight(RoundedCornerShape(20.dp), depth = 0.025f)
             .testTag(HomeTestTags.row(row.id))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = peekLabel)
             .clearAndSetSemantics {
@@ -89,7 +102,7 @@ fun ChatRow(
                 if (onLongClick != null) onLongClick(peekLabel) { onLongClick(); true }
                 if (customActions.isNotEmpty()) this.customActions = customActions
             }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = if (row.pinned) 10.dp else 20.dp, vertical = if (row.pinned) 8.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -104,6 +117,14 @@ fun ChatRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
+                if (row.pinned) {
+                    Icon(
+                        AetherIcons.vector(AetherIcon.Pin),
+                        contentDescription = null,
+                        tint = if (colors.isDark) Color(0xFFEDBF7E) else Color(0xFFA56623),
+                        modifier = Modifier.padding(end = 6.dp).size(15.dp),
+                    )
+                }
                 row.tick?.let { AnimatedMessageTick(it, Modifier.padding(end = 4.dp)) }
                 Text(
                     row.timeLabel,
@@ -138,12 +159,6 @@ private fun Trailing(row: ChatRowUi) {
         )
         row.unread > 0 -> AetherBadge(row.unread, Modifier.testTag(HomeTestTags.badge(row.id)))
         row.markedUnread -> Spacer(Modifier.size(10.dp).background(colors.accent, CircleShape))
-        row.pinned -> Icon(
-            AetherIcons.vector(AetherIcon.Pin),
-            contentDescription = null,
-            tint = colors.inkTertiary,
-            modifier = Modifier.size(16.dp),
-        )
     }
 }
 

@@ -10,10 +10,12 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,21 +36,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aether.core.designsystem.avatar.AetherAvatar
 import com.aether.core.designsystem.avatar.AvatarUiModel
 import com.aether.core.designsystem.bubble.AetherMessageBubble
@@ -64,6 +74,9 @@ import com.aether.feature.chat.model.MessageKind
 import com.aether.feature.chat.model.MessageUiModel
 import com.aether.feature.chat.model.ReplyPreviewUi
 import com.aether.feature.chat.ui.ChatFormatters
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
@@ -75,6 +88,7 @@ data class MessageRowState(
     val highlighted: Boolean,
     val selecting: Boolean,
     val selected: Boolean,
+    val quickReaction: String = "",
     /** Avatar ids of the latest thread repliers (Phase 106). */
     val threadParticipants: ImmutableList<String> = persistentListOf(),
 )
@@ -107,6 +121,7 @@ fun MessageRow(
     callbacks: MessageRowCallbacks,
     modifier: Modifier = Modifier,
 ) {
+    var reactionAt by remember(message.id) { mutableStateOf<Offset?>(null) }
     var revealed by remember(message.id) { mutableStateOf(false) }
     var bounds by remember { mutableStateOf(Rect.Zero) }
     val pulse = remember { Animatable(0f) }
@@ -138,10 +153,13 @@ fun MessageRow(
                     true
                 }
             }
-            .pointerInput(message.id, state.selecting) {
+            .pointerInput(message.id, state.selecting, message.isRevoked, motion.reducedMotion) {
                 detectTapGestures(
                     onTap = { if (state.selecting) callbacks.onTap(message) else revealed = !revealed },
-                    onDoubleTap = if (state.selecting || message.isRevoked) null else ({ callbacks.onDoubleTap(message) }),
+                    onDoubleTap = if (state.selecting || message.isRevoked) null else ({ position ->
+                        if (!motion.reducedMotion) reactionAt = position
+                        callbacks.onDoubleTap(message)
+                    }),
                     onLongPress = { callbacks.onLongPress(message, bounds) },
                 )
             }
@@ -159,9 +177,54 @@ fun MessageRow(
         Column(Modifier.weight(1f)) {
             SwipeToReply(enabled = !state.selecting && !message.isRevoked, onReply = { callbacks.onSwipeReply(message) }) {
                 Bubble(message, state, formatters, callbacks, Modifier.onGloballyPositioned { bounds = it.boundsInWindow() })
+                reactionAt?.let { origin ->
+                    Box(Modifier.matchParentSize()) {
+                        ReactionBurst(origin, state.quickReaction) { reactionAt = null }
+                    }
+                }
             }
             RowFooter(message, revealed, state.threadParticipants, formatters, callbacks)
         }
+    }
+}
+
+/** Only composed for a double tap. The reaction rises from the touch, independent of layout direction. */
+@Composable
+private fun ReactionBurst(origin: Offset, emoji: String, onEnd: () -> Unit) {
+    val flight = remember { Animatable(0f) }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val accent = AetherTheme.colors.accent
+    LaunchedEffect(origin) {
+        flight.snapTo(0f)
+        flight.animateTo(1f, tween(600))
+        onEnd()
+    }
+    Box(
+        Modifier.fillMaxWidth().height(1.dp).drawBehind {
+            val t = flight.value
+            val radius = (12f + t * 48f).dp.toPx()
+            repeat(10) { n ->
+                val angle = n * PI / 5
+                val at = origin + Offset(cos(angle).toFloat(), sin(angle).toFloat()) * radius
+                val color = if (n % 2 == 0) accent else Color(0xFFFFCA75)
+                drawCircle(color.copy(alpha = 1f - t), 3.dp.toPx() * (1f - t), at)
+            }
+        },
+    )
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (rtl) Alignment.TopEnd else Alignment.TopStart) {
+        Text(
+            emoji,
+            fontSize = 34.sp,
+            modifier = Modifier.clearAndSetSemantics { }.graphicsLayer {
+                val t = flight.value
+                translationX = origin.x - size.width / 2
+                translationY = origin.y - size.height / 2 - t * 45.dp.toPx()
+                scaleX = (t * 6f).coerceAtMost(1f) + sin(t * 3.14f) * 0.28f
+                scaleY = scaleX
+                rotationZ = 12f * sin(t * 6.28f)
+                alpha = ((1f - t) * 3f).coerceAtMost(1f)
+            },
+        )
     }
 }
 
@@ -191,9 +254,11 @@ private fun Bubble(
     modifier: Modifier,
 ) {
     val plain = message.isPlainBubble()
+    val caption = !message.isRevoked && !message.isViewOnce && message.markdown.isPlainText &&
+        (message.kind == MessageKind.IMAGE || message.kind == MessageKind.VIDEO || message.kind == MessageKind.GIF)
     val model = MessageBubbleUiModel(
         id = message.id,
-        text = if (plain) message.body.orEmpty() else "",
+        text = if (plain || caption) message.body.orEmpty() else "",
         isOutgoing = message.isOutgoing,
         timestamp = formatters.time(message.timestampMillis),
         position = state.position,

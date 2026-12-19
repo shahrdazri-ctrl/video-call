@@ -29,6 +29,7 @@ import com.aether.core.designsystem.avatar.AetherAvatar
 import com.aether.core.designsystem.avatar.AvatarUiModel
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.core.designsystem.theme.enamel
+import com.aether.core.designsystem.theme.touchLight
 import com.aether.feature.home.R
 import com.aether.feature.home.model.StoryChipUi
 import kotlinx.collections.immutable.ImmutableList
@@ -64,7 +65,7 @@ fun StoryStrip(
 @Composable
 private fun StoryChip(avatar: AvatarUiModel, label: String, modifier: Modifier, add: Boolean = false, onClick: () -> Unit) {
     Column(
-        modifier.width(68.dp).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+        modifier.width(68.dp).touchLight().clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {

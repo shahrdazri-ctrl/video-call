@@ -2,13 +2,12 @@ package com.aether.feature.chat.conversation.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -17,17 +16,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.cabochon
+import com.aether.core.designsystem.theme.touchLight
 import com.aether.feature.chat.R
 import com.aether.feature.chat.model.ReactionPillUi
 import kotlinx.collections.immutable.ImmutableList
@@ -47,7 +48,7 @@ fun ReactionPills(
 ) {
     if (reactions.isEmpty()) return
     FlowRow(
-        modifier = modifier.padding(top = 2.dp),
+        modifier = modifier.offset(y = (-7).dp).padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp, if (isOutgoing) Alignment.End else Alignment.Start),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -99,9 +100,8 @@ private fun ReactionPill(pill: ReactionPillUi, onClick: () -> Unit, onLongClick:
                     )
                 }
             }
-            .clip(shape)
-            .background(if (pill.includesSelf) colors.accent.copy(alpha = 0.22f) else colors.surfaceElevated)
-            .border(1.dp, if (pill.includesSelf) colors.accent else colors.hairline, shape)
+            .touchLight(shape, depth = 0.16f)
+            .cabochon(shape, accent = pill.includesSelf)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 8.dp, vertical = 3.dp)
             .semantics { contentDescription = description }
@@ -112,9 +112,9 @@ private fun ReactionPill(pill: ReactionPillUi, onClick: () -> Unit, onLongClick:
         Text(pill.emoji, style = AetherTheme.typography.body)
         if (pill.count > 1) {
             Text(
-                pill.count.toString(),
+                String.format(LocalConfiguration.current.locales[0], "%d", pill.count),
                 style = AetherTheme.typography.labelSmall,
-                color = if (pill.includesSelf) colors.accent else colors.inkSecondary,
+                color = if (pill.includesSelf) colors.onAccent else colors.inkSecondary,
             )
         }
     }

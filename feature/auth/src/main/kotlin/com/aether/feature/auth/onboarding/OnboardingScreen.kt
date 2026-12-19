@@ -58,6 +58,7 @@ import com.aether.core.designsystem.theme.FlightMark
 import com.aether.core.designsystem.theme.GardenScene
 import com.aether.core.designsystem.theme.enamel
 import com.aether.core.designsystem.theme.porcelain
+import com.aether.core.designsystem.theme.touchLight
 import com.aether.feature.auth.R
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -150,7 +151,8 @@ fun OnboardingScreen(
         )
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-                TextButton(onClick = onGetStarted, modifier = Modifier.heightIn(min = 48.dp).porcelain().testTag(OnboardingTestTags.SKIP)) {
+                TextButton(onClick = onGetStarted, modifier = Modifier.heightIn(min = 48.dp).touchLight()
+                    .porcelain().testTag(OnboardingTestTags.SKIP)) {
                     Text(stringResource(R.string.onboarding_skip), color = colors.ink, style = AetherTheme.typography.label)
                 }
             }
@@ -166,7 +168,8 @@ fun OnboardingScreen(
                         scope.launch { pager.animateScrollToPage(pager.currentPage + 1, animationSpec = motion.swipeSnap()) }
                     }
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp).enamel(shape).testTag(OnboardingTestTags.PRIMARY),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp).touchLight(shape, depth = 0.045f)
+                    .enamel(shape).testTag(OnboardingTestTags.PRIMARY),
                 shape = shape,
                 colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = colors.onAccent),
             ) {

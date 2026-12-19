@@ -37,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -54,6 +55,9 @@ import com.aether.core.designsystem.icon.AetherIcon
 import com.aether.core.designsystem.icon.AetherIconSize
 import com.aether.core.designsystem.icon.AetherIcons
 import com.aether.core.designsystem.theme.AetherTheme
+import com.aether.core.designsystem.theme.cabochon
+import com.aether.core.designsystem.theme.touchLight
+import kotlin.math.abs
 import kotlinx.collections.immutable.ImmutableList
 
 private val BarWidth = 3.dp
@@ -76,11 +80,15 @@ fun AetherAudioScrubber(
     onSpeedChange: (PlaybackSpeed) -> Unit,
     modifier: Modifier = Modifier,
     isOutgoing: Boolean = false,
+    durationMs: Long = 0,
 ) {
     val colors = AetherTheme.colors
     val ink = if (isOutgoing) colors.onOutgoingBubble else colors.onIncomingBubble
     val secondary = if (isOutgoing) colors.onOutgoingBubbleSecondary else colors.onIncomingBubbleSecondary
     val active = if (isOutgoing) colors.onOutgoingBubble else colors.accent
+    val locale = LocalConfiguration.current.locales[0]
+    val highlight = if (colors.isDark) Color(0xFFFFD280) else Color(0xFFAC5D24)
+    var previewSecond by remember { mutableStateOf<Long?>(null) }
     Row(
         modifier = modifier.padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -89,8 +97,9 @@ fun AetherAudioScrubber(
         val playLabel = stringResource(if (isPlaying) R.string.aether_audio_pause else R.string.aether_audio_play)
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .background(active.copy(alpha = PLAY_BUTTON_ALPHA), CircleShape)
+                .size(46.dp)
+                .touchLight()
+                .cabochon(CircleShape, accent = true)
                 .clickable(onClick = onPlayPause)
                 .semantics { contentDescription = playLabel },
             contentAlignment = Alignment.Center,
@@ -98,7 +107,7 @@ fun AetherAudioScrubber(
             Icon(
                 imageVector = AetherIcons.vector(if (isPlaying) AetherIcon.Pause else AetherIcon.Play, AetherIconSize.Compact),
                 contentDescription = null,
-                tint = ink,
+                tint = colors.onAccent,
             )
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -106,31 +115,34 @@ fun AetherAudioScrubber(
                 samples = samples,
                 progress = progress,
                 activeColor = active,
-                inactiveColor = secondary.copy(alpha = INACTIVE_ALPHA),
+                highlight = highlight,
                 onSeek = onSeek,
+                onPreview = { value ->
+                    previewSecond = value?.takeIf { durationMs > 0 }?.let { (it * durationMs).toLong() / 1000L }
+                },
             )
-            Text(durationLabel, style = AetherTheme.typography.timestamp, color = secondary)
+            val preview = previewSecond?.let { String.format(locale, "%d:%02d", it / 60, it % 60) }
+            Text(preview ?: durationLabel, style = AetherTheme.typography.timestamp, color = if (preview == null) secondary else active)
         }
         PlaybackSpeedPill(speed = speed, color = ink, onClick = { onSpeedChange(speed.next()) })
     }
 }
-
-private const val PLAY_BUTTON_ALPHA = 0.18f
-private const val INACTIVE_ALPHA = 0.45f
 
 @Composable
 private fun WaveformTrack(
     samples: ImmutableList<Float>,
     progress: Float,
     activeColor: Color,
-    inactiveColor: Color,
+    highlight: Color,
     onSeek: (Float) -> Unit,
+    onPreview: (Float?) -> Unit,
 ) {
     val motion = AetherTheme.motion
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     var scrub by remember { mutableStateOf<Float?>(null) }
     val animated = animateFloatAsState(progress.coerceIn(0f, 1f), motion.swipeSnap(), label = "waveProgress")
     val currentOnSeek by rememberUpdatedState(onSeek)
+    val preview by rememberUpdatedState(onPreview)
     val description = stringResource(R.string.aether_audio_scrubber)
     Spacer(
         modifier = Modifier
@@ -153,11 +165,16 @@ private fun WaveformTrack(
                     onDragEnd = {
                         scrub?.let(currentOnSeek)
                         scrub = null
+                        preview(null)
                     },
-                    onDragCancel = { scrub = null },
+                    onDragCancel = {
+                        scrub = null
+                        preview(null)
+                    },
                 ) { change, _ ->
                     change.consume()
                     scrub = WaveformMath.fractionAt(change.position.x, size.width.toFloat(), rtl)
+                    preview(scrub)
                 }
             }
             .drawWithCache {
@@ -168,7 +185,18 @@ private fun WaveformTrack(
                 onDrawBehind {
                     val shown = scrub ?: animated.value
                     drawBars(bars, barWidth, gap, rtl) { index ->
-                        if ((index + 0.5f) / bars.size <= shown) activeColor else inactiveColor
+                        val fraction = (index + 0.5f) / bars.size
+                        val near = (1f - abs(fraction - shown) * 10f).coerceIn(0f, 1f)
+                        val unplayed = activeColor.copy(alpha = 0.4f + bars[index] * 0.48f)
+                        val base = if (fraction <= shown) activeColor else unplayed
+                        if (shown > 0f) lerp(base, highlight, near) else lerp(base, highlight, fraction * 0.6f)
+                    }
+                    if (shown > 0f || scrub != null) {
+                        val x = (if (rtl) 1f - shown else shown) * size.width
+                        val point = Offset(x, size.height / 2)
+                        if (scrub != null) drawCircle(activeColor.copy(alpha = 0.3f), 14.dp.toPx(), point)
+                        drawCircle(activeColor, if (scrub != null) 7.dp.toPx() else 4.dp.toPx(), point)
+                        drawCircle(Color.White, 2.dp.toPx(), point)
                     }
                 }
             },
@@ -204,6 +232,7 @@ fun PlaybackSpeedPill(speed: PlaybackSpeed, color: Color, onClick: () -> Unit, m
     Box(
         modifier = modifier
             .widthIn(min = 44.dp)
+            .touchLight()
             .background(color.copy(alpha = SPEED_PILL_ALPHA), CircleShape)
             .clickable(onClick = onClick)
             .semantics { contentDescription = description }

@@ -486,6 +486,7 @@ private fun Timeline(
     listState: LazyListState,
     padding: PaddingValues,
 ) {
+    val reduced = AetherTheme.motion.reducedMotion
     LazyColumn(
         state = listState,
         reverseLayout = true,
@@ -509,11 +510,13 @@ private fun Timeline(
                             highlighted = state.highlightedMessageId == message.id,
                             selecting = state.isSelecting,
                             selected = message.id in state.selection,
+                            quickReaction = state.quickReaction,
                             threadParticipants = state.threadParticipants[message.id] ?: persistentListOf(),
                         ),
                         formatters = formatters,
                         callbacks = callbacks,
-                        modifier = Modifier.padding(vertical = if (position.joinsPrevious) 1.dp else 3.dp),
+                        modifier = (if (reduced) Modifier else Modifier.animateItem())
+                            .padding(vertical = if (position.joinsPrevious) 1.dp else 3.dp),
                     )
                 }
                 is TimelineItem.DayDivider -> DayDividerRow(formatters.day(item.epochDay))
