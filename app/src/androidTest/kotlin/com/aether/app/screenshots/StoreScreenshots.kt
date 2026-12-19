@@ -2,6 +2,7 @@ package com.aether.app.screenshots
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onRoot
@@ -22,7 +23,14 @@ object StoreScreenshots {
     private const val PNG_QUALITY = 100
 
     fun capture(rule: ComposeTestRule, name: String): File {
-        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        // Compose gives the window two seconds to draw. A busy software renderer can miss that deadline.
+        val bitmap = try {
+            rule.onRoot().captureToImage().asAndroidBitmap()
+        } catch (timeout: ComposeTimeoutException) {
+            android.util.Log.w("StoreScreenshots", "Retrying window capture for $name", timeout)
+            rule.waitForIdle()
+            rule.onRoot().captureToImage().asAndroidBitmap()
+        }
         val file = File(directory(), "$name.png")
         try {
             check(hasScene(bitmap)) { "Empty or flat app window while capturing $name" }
