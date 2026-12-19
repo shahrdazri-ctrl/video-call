@@ -1,6 +1,7 @@
 package com.aether.feature.calls.group
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -51,6 +52,25 @@ class GroupCallScreenUiTest {
         rule.onNodeWithTag(GroupCallTestTags.tile("b")).performClick()
         assertTrue(events.contains("size:true"))
         assertEquals("pin:b", events.last())
+    }
+
+    @Test
+    @Config(qualifiers = "fa-rIR-ldrtl-w427dp-h891dp-xhdpi")
+    fun persianGridShowsAllFourTilesStartingAtTheRight() {
+        // At this density the 8 dp margins leave exactly 822 px for the fixture.
+        rule.setContent { AetherTheme { GroupCallScreen(SampleGroupModels.grid(), actions) } }
+        val surface = rule.onNodeWithTag(GroupCallTestTags.SURFACE).getUnclippedBoundsInRoot()
+        val tiles = listOf("a", "b", "c", "d").map { id ->
+            val node = rule.onNodeWithTag(GroupCallTestTags.tile(id)).assertIsDisplayed()
+            val bounds = node.getUnclippedBoundsInRoot()
+            assertTrue("Clipped tile $id: $bounds outside $surface", bounds.left >= surface.left && bounds.right <= surface.right)
+            node.performClick()
+            assertEquals("pin:$id", events.last())
+            bounds
+        }
+        assertTrue(tiles[0].left > tiles[1].right)
+        assertTrue(tiles[2].left > tiles[3].right)
+        assertTrue(tiles[2].top > tiles[0].bottom)
     }
 
     @Test

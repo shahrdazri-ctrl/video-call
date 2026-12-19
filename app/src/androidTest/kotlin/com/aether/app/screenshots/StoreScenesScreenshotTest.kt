@@ -1,14 +1,15 @@
 package com.aether.app.screenshots
 
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.aether.app.inPersian
@@ -20,6 +21,7 @@ import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.core.webrtc.audio.AudioRoute
 import com.aether.core.webrtc.group.GroupCallPhase
 import com.aether.core.webrtc.group.layout.GroupLayoutMode
+import com.aether.core.webrtc.group.layout.GroupLayoutPlanner
 import com.aether.core.webrtc.session.CallDirectionKind
 import com.aether.core.webrtc.session.CallPeer
 import com.aether.core.webrtc.session.CallPhase
@@ -30,6 +32,7 @@ import com.aether.feature.calls.active.ActiveCallScreen
 import com.aether.feature.calls.active.CallScreenMapper
 import com.aether.feature.calls.group.GroupCallActions
 import com.aether.feature.calls.group.GroupCallScreen
+import com.aether.feature.calls.group.GroupCallTestTags
 import com.aether.feature.calls.group.GroupCallUiModel
 import com.aether.feature.calls.group.GroupTileUi
 import com.aether.feature.calls.group.ReactionUi
@@ -55,6 +58,7 @@ import com.aether.feature.stories.viewer.StoryViewerActions
 import com.aether.feature.stories.viewer.StoryViewerScreen
 import com.aether.feature.stories.viewer.StoryViewerUiState
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -98,10 +102,18 @@ class StoreScenesScreenshotTest {
     }
 
     @Test
-    fun groupCall() = shoot("04_group_call") {
-        BoxWithConstraints {
-            val width = with(LocalDensity.current) { maxWidth.roundToPx() }
-            GroupCallScreen(Samples.groupCall(width), GroupCallActions())
+    fun groupCall() {
+        val model = mutableStateOf(GroupCallUiModel())
+        shoot("04_group_call") {
+            GroupCallScreen(
+                model.value,
+                GroupCallActions(onSurfaceSize = { width, height, _ ->
+                    model.value = Samples.groupCall(width, height)
+                }),
+            )
+        }
+        listOf("a", "b", "c", "d").forEach { id ->
+            rule.onNodeWithTag(GroupCallTestTags.tile(id)).assertIsDisplayed()
         }
     }
 
@@ -116,8 +128,6 @@ class StoreScenesScreenshotTest {
     private object Samples {
         const val CONNECTED_AT = 1_700_000_000_000L
         const val CALL_ELAPSED_MILLIS = 252_000L
-        private const val TILE_GAP_PX = 8
-        private const val TILE_ASPECT = 1.375f
 
         private fun row(
             id: String,
@@ -219,23 +229,22 @@ class StoreScenesScreenshotTest {
             telemetry = CallTelemetry("opus", null, 780, 12f, 8, 8, relayed = true, signalBars = 1),
         )
 
-        /** A 2×2 grid laid out for the device's width, as `GroupLayoutPlanner` would place it. */
-        fun groupCall(widthPx: Int): GroupCallUiModel {
-            val w = (widthPx - TILE_GAP_PX) / 2
-            val h = (w * TILE_ASPECT).toInt()
-            val second = w + TILE_GAP_PX
-            val below = h + TILE_GAP_PX
+        fun groupCall(width: Int, height: Int): GroupCallUiModel {
+            val members = listOf(
+                GroupTileUi("a", "من", isLocal = true, micOn = false),
+                GroupTileUi("b", "سارا امیری", isLocal = false, glow = 0.8f),
+                GroupTileUi("c", "باران مرادی", isLocal = false, handRaised = true),
+                GroupTileUi("d", "دریا نوری", isLocal = false),
+            )
+            val grid = GroupLayoutPlanner.layout(members.map { it.id }, GroupLayoutMode.GRID, width, height)
             return GroupCallUiModel(
                 phase = GroupCallPhase.CONNECTED,
                 title = "سفر شیراز",
-                mode = GroupLayoutMode.GRID,
-                tiles = persistentListOf(
-                    GroupTileUi("a", "من", isLocal = true, x = 0, y = 0, width = w, height = h, micOn = false),
-                    GroupTileUi("b", "سارا امیری", isLocal = false, x = second, y = 0, width = w, height = h, glow = 0.8f),
-                    GroupTileUi("c", "باران مرادی", isLocal = false, x = 0, y = below, width = w, height = h, handRaised = true),
-                    GroupTileUi("d", "دریا نوری", isLocal = false, x = second, y = below, width = w, height = h),
-                ),
-                participantCount = 4,
+                mode = grid.mode,
+                tiles = grid.tiles.mapIndexed { index, rect ->
+                    members[index].copy(x = rect.x, y = rect.y, width = rect.width, height = rect.height)
+                }.toImmutableList(),
+                participantCount = members.size,
                 reactions = persistentListOf(ReactionUi(1, "🎉", "سارا امیری")),
             )
         }

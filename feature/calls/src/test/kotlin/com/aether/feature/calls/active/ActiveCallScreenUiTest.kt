@@ -3,15 +3,21 @@ package com.aether.feature.calls.active
 import android.app.Activity
 import android.content.Intent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.theme.AetherTheme
 import com.aether.core.webrtc.audio.ns.NoiseSuppressionMode
 import com.aether.core.webrtc.captions.CaptionStatus
@@ -64,6 +70,49 @@ class ActiveCallScreenUiTest {
 
     private fun show(model: CallScreenUiModel, captions: CaptionsUiModel = CaptionsUiModel(), inPip: Boolean = false) {
         rule.setContent { AetherTheme { ActiveCallScreen(model, actions, captions = captions, inPip = inPip) } }
+    }
+
+    @Test
+    @Config(qualifiers = "fa-rIR-ldrtl-w411dp-h891dp-xhdpi")
+    fun persianSelfViewFollowsTheFingerAndSnapsToThePhysicalLeft() {
+        rule.setContent {
+            AetherTheme {
+                DraggableSelfView(moveLabel = { it.name }) {
+                    Box(Modifier.fillMaxSize().testTag("self-preview"))
+                }
+            }
+        }
+        val card = rule.onNodeWithTag("self-preview")
+        val root = rule.onRoot().getUnclippedBoundsInRoot()
+        val initial = card.getUnclippedBoundsInRoot()
+        assertEquals(root.right - 16.dp, initial.right)
+        card.performTouchInput {
+            down(center)
+            moveBy(Offset(-100.dp.toPx(), 0f), 80)
+        }
+        rule.waitForIdle()
+        val dragged = card.getUnclippedBoundsInRoot()
+        assertTrue(dragged.left < initial.left - 50.dp)
+        card.performTouchInput {
+            moveBy(Offset(-110.dp.toPx(), 0f), 80)
+            up()
+        }
+        rule.waitForIdle()
+        assertEquals(root.left + 16.dp, card.getUnclippedBoundsInRoot().left)
+    }
+
+    @Test
+    @Config(qualifiers = "fa-rIR-ldrtl-w732dp-h320dp-land-xhdpi")
+    fun compactLandscapeKeepsThePreviewAboveTheCallControls() {
+        val model = CallScreenUiModel("1", "peer", "سارا", CallStage.LIVE, videoCall = true, localVideoOn = true, remoteVideoVisible = true)
+        val slots = CallVideoSlots(remote = { Box(it) }, local = { Box(it.testTag("self-preview")) })
+        rule.setContent {
+            AetherTheme { ActiveCallScreen(model, actions, video = slots) }
+        }
+        val preview = rule.onNodeWithTag("self-preview").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val hangUp = rule.onNodeWithTag(CallTestTags.HANG_UP).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(preview.bottom < hangUp.top)
+        assertTrue(preview.bottom - preview.top >= 48.dp)
     }
 
     @Test

@@ -7,16 +7,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -50,7 +49,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -61,7 +59,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.aether.core.designsystem.avatar.AetherAvatar
 import com.aether.core.designsystem.avatar.AvatarUiModel
@@ -192,23 +189,20 @@ private fun CallSurface(
 ) {
     val density = LocalDensity.current
     val filmstripPx = with(density) { FilmstripTile.roundToPx() }
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    BoxWithConstraints(
+    Box(
         modifier
             .clipToBounds()
             .onSizeChanged { actions.onSurfaceSize(it.width, it.height, filmstripPx) }
             .testTag(GroupCallTestTags.SURFACE),
     ) {
-        val surfaceWidth = constraints.maxWidth
         model.tiles.forEach { tile ->
-            // Planner geometry is left-to-right; mirror it so the reading order follows the layout direction.
-            val x = if (rtl) surfaceWidth - tile.x - tile.width else tile.x
+            // Box starts each child at the reading edge. Move inward from that same edge in either direction.
             ParticipantTile(
                 tile = tile,
                 onTogglePin = actions.onTogglePin,
                 tileVideo = tileVideo,
                 modifier = Modifier
-                    .absoluteOffset { IntOffset(x, tile.y) }
+                    .offset { IntOffset(tile.x, tile.y) }
                     .size(with(density) { tile.width.toDp() }, with(density) { tile.height.toDp() }),
             )
         }

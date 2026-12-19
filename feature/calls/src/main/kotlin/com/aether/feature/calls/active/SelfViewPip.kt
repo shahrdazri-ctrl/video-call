@@ -5,8 +5,8 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -90,25 +91,35 @@ fun DraggableSelfView(
 ) {
     var corner by rememberSaveable { mutableStateOf(PipCorner.TOP_RIGHT) }
     val density = LocalDensity.current
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    // Camera corners and finger deltas use physical screen coordinates, including on RTL devices.
+    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+        val bottom = minOf(bottomReserved, maxHeight * 0.5f)
+        val room = (maxHeight - bottom - margin * 2).coerceAtLeast(0.dp)
+        val top = minOf(topReserved, room * 0.35f)
+        val scale = minOf(1f, (room - top) / cardHeight, (maxWidth - margin * 2) / cardWidth)
+        if (scale <= 0f) return@BoxWithConstraints
         val bounds = with(density) {
             PipSnap.Bounds(
                 width = constraints.maxWidth.toFloat(),
                 height = constraints.maxHeight.toFloat(),
-                cardWidth = cardWidth.toPx(),
-                cardHeight = cardHeight.toPx(),
+                cardWidth = (cardWidth * scale).toPx(),
+                cardHeight = (cardHeight * scale).toPx(),
                 margin = margin.toPx(),
-                top = topReserved.toPx(),
-                bottom = bottomReserved.toPx(),
+                top = top.toPx(),
+                bottom = bottom.toPx(),
             )
         }
-        val offset = remember { Animatable(PipSnap.offsetOf(corner, bounds), Offset.VectorConverter) }
+        val offset = remember(bounds) {
+            Animatable(PipSnap.offsetOf(corner, bounds), Offset.VectorConverter).apply {
+                updateBounds(Offset.Zero, Offset(bounds.width - bounds.cardWidth, bounds.height - bounds.cardHeight))
+            }
+        }
         val scope = rememberCoroutineScope()
         LaunchedEffect(corner, bounds) { offset.animateTo(PipSnap.offsetOf(corner, bounds), AetherMotion.SwipeSnapSpring()) }
         Box(
             Modifier
-                .offset { IntOffset(offset.value.x.roundToInt(), offset.value.y.roundToInt()) }
-                .size(cardWidth, cardHeight)
+                .absoluteOffset { IntOffset(offset.value.x.roundToInt(), offset.value.y.roundToInt()) }
+                .size(cardWidth * scale, cardHeight * scale)
                 .shadow(16.dp, RoundedCornerShape(20.dp))
                 .clip(RoundedCornerShape(20.dp))
                 .semantics {
