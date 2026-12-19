@@ -7,7 +7,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -42,8 +41,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -123,7 +123,10 @@ fun MessageRow(
 ) {
     var reactionAt by remember(message.id) { mutableStateOf<Offset?>(null) }
     var revealed by remember(message.id) { mutableStateOf(false) }
-    var bounds by remember { mutableStateOf(Rect.Zero) }
+    // Parent scrolling changes window coordinates even when this row is unchanged.
+    // Resolve the anchor once, when the menu actually opens.
+    var anchor by remember(message.id) { mutableStateOf<LayoutCoordinates?>(null) }
+    fun menuBounds() = anchor?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero
     val pulse = remember { Animatable(0f) }
     val motion = AetherTheme.motion
     LaunchedEffect(state.highlighted) {
@@ -139,7 +142,10 @@ fun MessageRow(
     Row(
         modifier
             .fillMaxWidth()
-            .background(accent.copy(alpha = HIGHLIGHT_ALPHA * pulse.value + if (state.selected) SELECTED_ALPHA else 0f))
+            .drawBehind {
+                val opacity = HIGHLIGHT_ALPHA * pulse.value + if (state.selected) SELECTED_ALPHA else 0f
+                if (opacity > 0f) drawRect(accent.copy(alpha = opacity))
+            }
             .testTag("message-${message.id}")
             .semantics(mergeDescendants = false) {
                 selected = state.selected
@@ -149,7 +155,7 @@ fun MessageRow(
                     true
                 }
                 onLongClick(menuLabel) {
-                    callbacks.onLongPress(message, bounds)
+                    callbacks.onLongPress(message, menuBounds())
                     true
                 }
             }
@@ -160,7 +166,7 @@ fun MessageRow(
                         if (!motion.reducedMotion) reactionAt = position
                         callbacks.onDoubleTap(message)
                     }),
-                    onLongPress = { callbacks.onLongPress(message, bounds) },
+                    onLongPress = { callbacks.onLongPress(message, menuBounds()) },
                 )
             }
             .padding(horizontal = 8.dp),
@@ -176,7 +182,7 @@ fun MessageRow(
         }
         Column(Modifier.weight(1f)) {
             SwipeToReply(enabled = !state.selecting && !message.isRevoked, onReply = { callbacks.onSwipeReply(message) }) {
-                Bubble(message, state, formatters, callbacks, Modifier.onGloballyPositioned { bounds = it.boundsInWindow() })
+                Bubble(message, state, formatters, callbacks, Modifier.onPlaced { anchor = it })
                 reactionAt?.let { origin ->
                     Box(Modifier.matchParentSize()) {
                         ReactionBurst(origin, state.quickReaction) { reactionAt = null }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -93,31 +94,35 @@ fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, modifier: Modifier = Mod
         },
     ) {
         val threshold = maxTravel * SwipeReplyMath.THRESHOLD_FRACTION
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 6.dp)
-                .size(34.dp)
-                .graphicsLayer {
-                    val progress = (offset.value / threshold).coerceIn(0f, 1f)
-                    rotationZ = if (motion.reducedMotion) 0f else (1f - progress) * if (rtl) 42f else -42f
-                    alpha = progress
-                    scaleX = 0.6f + 0.4f * progress
-                    scaleY = 0.6f + 0.4f * progress
-                }
-                .cabochon(CircleShape, raised = false)
-                .drawBehind {
-                    val sweep = (offset.value / threshold).coerceIn(0f, 1f)
-                    drawArc(accent, -90f, 360f * sweep, useCenter = false, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                AetherIcons.vector(AetherIcon.Reply),
-                contentDescription = null,
-                tint = AetherTheme.colors.ink,
-                modifier = Modifier.size(18.dp),
-            )
+        // Do not allocate an icon, gradient or drawing layer for every idle message.
+        val showing = remember { derivedStateOf { offset.value > 0f } }
+        if (showing.value) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 6.dp)
+                    .size(34.dp)
+                    .graphicsLayer {
+                        val progress = (offset.value / threshold).coerceIn(0f, 1f)
+                        rotationZ = if (motion.reducedMotion) 0f else (1f - progress) * if (rtl) 42f else -42f
+                        alpha = progress
+                        scaleX = 0.6f + 0.4f * progress
+                        scaleY = 0.6f + 0.4f * progress
+                    }
+                    .cabochon(CircleShape, raised = false)
+                    .drawBehind {
+                        val sweep = (offset.value / threshold).coerceIn(0f, 1f)
+                        drawArc(accent, -90f, 360f * sweep, useCenter = false, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    AetherIcons.vector(AetherIcon.Reply),
+                    contentDescription = null,
+                    tint = AetherTheme.colors.ink,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
         Box(Modifier.absoluteOffset { IntOffset(((if (rtl) -1 else 1) * offset.value).roundToInt(), 0) }) { content() }
     }

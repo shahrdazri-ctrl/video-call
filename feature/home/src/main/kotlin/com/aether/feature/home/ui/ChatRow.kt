@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -94,6 +96,12 @@ fun ChatRow(
                 },
             )
             .touchLight(RoundedCornerShape(20.dp), depth = 0.025f)
+            // Retain the row artwork while the list translates it under the glass bar.
+            .graphicsLayer {
+                if (row.activity == null && size.width * size.height <= 320_000f) {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+            }
             .testTag(HomeTestTags.row(row.id))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = peekLabel)
             .clearAndSetSemantics {

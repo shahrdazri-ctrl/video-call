@@ -72,6 +72,19 @@ The release check inspects all packaged 64-bit native libraries for 16 KiB page 
 
 The app requests Persian from Android’s on-device speech recognizer. On a phone without Persian recognition, enable captions and check that it offers a one-time download. The [small Persian Vosk model](https://alphacephei.com/vosk/models) is 53,431,220 bytes and published under Apache 2.0. The [model descriptor](../core/common/src/main/kotlin/com/aether/core/common/PersianSpeech.kt) pins the downloaded archive by SHA-256. Model files stay outside the application package. Verify that rejecting the download keeps the call active. After installation, confirm captions work with the model host blocked and that stopping captions releases the recognizer.
 
+## Validate launch and scrolling
+
+The checked-in Android profiles are app-only rules from [the Android 14 profiling run](https://github.com/shahrdazri-ctrl/video-call/actions/runs/50425607922). The startup profile guides DEX layout. The baseline profile also covers opening a chat, scrolling, sending and calling. A regular release build uses those files without requiring a connected device. To refresh after a navigation or UI change, run `./gradlew :app:generateBaselineProfile` on a dedicated Android 14 test device, then keep only application rules in both files.
+
+```sh
+for profile in app/src/main/generated/baselineProfiles/{baseline,startup}-prof.txt; do
+  awk '/^[HSP]*Lcom\/aether\// && !/\/benchmark\//' "$profile" > "$profile.tmp"
+  test -s "$profile.tmp" && mv "$profile.tmp" "$profile"
+done
+```
+
+Run the [performance workflow](../.github/workflows/benchmark.yml) for the emulator comparison. On a midrange phone run the same `StartupBenchmark`, `ScrollBenchmark` and `IdleMemoryBenchmark` classes with the benchmark release variant. Use `python3 scripts/check_benchmark_budgets.py --enforce always` with the output directory. Check the report itself even when the workflow passes. Software-rendered emulator results include host graphics transfer time and cannot establish hardware smoothness. Keep the test corpus, gestures and iteration counts constant.
+
 ## Verify weak links and memory
 
 Run the gateway tests from the repository root. The second command takes several minutes.

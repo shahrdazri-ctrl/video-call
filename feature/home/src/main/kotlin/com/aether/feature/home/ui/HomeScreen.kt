@@ -31,8 +31,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -166,7 +166,7 @@ fun HomeScreen(
     val haze = rememberAetherGlassState()
     val density = LocalDensity.current
     val collapseRange = with(density) { (EXPANDED - COLLAPSED).toPx() }
-    val collapse by remember(listState, collapseRange) {
+    val collapse = remember(listState, collapseRange) {
         derivedStateOf {
             if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / collapseRange).coerceIn(0f, 1f)
         }
@@ -302,7 +302,7 @@ private fun SectionHeader(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun TopBar(
-    collapse: Float,
+    collapse: State<Float>,
     topInset: Dp,
     pills: Dp,
     actions: HomeActions,
@@ -311,11 +311,12 @@ private fun TopBar(
 ) {
     val type = AetherTheme.typography
     val colors = AetherTheme.colors
-    val height = lerp(EXPANDED, COLLAPSED, collapse)
+    val fraction = collapse.value
+    val height = lerp(EXPANDED, COLLAPSED, fraction)
     val headerHeight = topInset + height + pills
     Box(Modifier.fillMaxWidth().height(headerHeight).background(colors.canvas).testTag(HomeTestTags.TOP_BAR)) {
-        if (collapse < 1f) {
-            GardenPanorama(collapse)
+        if (fraction < 1f) {
+            GardenPanorama(fraction)
         }
         Box(
             Modifier.fillMaxSize().background(
@@ -335,7 +336,7 @@ private fun TopBar(
             Text(
                 stringResource(R.string.home_title),
                 style = type.display.copy(
-                    fontSize = lerp(type.display.fontSize, type.title.fontSize, collapse),
+                    fontSize = lerp(type.display.fontSize, type.title.fontSize, fraction),
                     lineHeight = TextUnit.Unspecified,
                     shadow = Shadow(colors.canvas, blurRadius = 12f),
                 ),

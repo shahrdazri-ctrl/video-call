@@ -14,8 +14,10 @@ import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okio.Path.Companion.toOkioPath
 
 /**
@@ -34,6 +36,12 @@ class DeferredInitializer @Inject constructor(
     private val dispatchers: AetherDispatchers,
     private val runtime: Lazy<AppRuntime>,
 ) {
+    private val firstScreenReady = CompletableDeferred<Unit>()
+
+    fun onFirstScreenDrawn() {
+        firstScreenReady.complete(Unit)
+    }
+
     fun start(scope: CoroutineScope) {
         installCoil()
         scope.launch(dispatchers.default) {
@@ -43,6 +51,9 @@ class DeferredInitializer @Inject constructor(
             StartupTrace.measureStep("sqlcipher") { warmDatabase() }
         }
         scope.launch(dispatchers.io) {
+            // Play Services loads a separate DEX. Avoid contending with first-screen class loading.
+            // Headless starts have no activity to report readiness. OkHttp works throughout.
+            withTimeoutOrNull(HEADLESS_TIMEOUT_MS) { firstScreenReady.await() }
             StartupTrace.measureStep("cronet") { installCronetProvider() }
         }
     }
@@ -78,6 +89,7 @@ class DeferredInitializer @Inject constructor(
     }
 
     private companion object {
+        const val HEADLESS_TIMEOUT_MS = 5_000L
         const val HEAP_DIVISOR = 8L
         const val LOW_RAM_CACHE = 8L * 1024 * 1024
         const val NORMAL_CACHE = 32L * 1024 * 1024

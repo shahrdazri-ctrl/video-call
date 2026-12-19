@@ -65,6 +65,9 @@ class MainActivity :
     @Inject
     lateinit var savedMessages: SavedMessages
 
+    @Inject
+    lateinit var initializer: com.aether.app.startup.DeferredInitializer
+
     private val startup: StartupViewModel by viewModels()
     private val deepLink = MutableStateFlow<DeepLinkRequest?>(null)
 
@@ -76,6 +79,7 @@ class MainActivity :
         val splash = installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        fullyDrawnReporter.addOnReportDrawnListener(initializer::onFirstScreenDrawn)
         splash.setKeepOnScreenCondition { startup.route.value == StartRoute.Pending }
         if (savedInstanceState == null) handle(intent)
         // Recents-thumbnail privacy belongs to the app lock (Phase 053), which no settings screen enables yet; without

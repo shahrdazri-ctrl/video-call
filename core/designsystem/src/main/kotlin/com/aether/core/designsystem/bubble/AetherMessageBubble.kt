@@ -31,9 +31,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextLayoutResult
@@ -102,6 +104,7 @@ fun AetherMessageBubble(
             position = model.position,
             isOutgoing = model.isOutgoing,
             geometry = geometry,
+            cacheText = media == null && model.text.length <= 512,
             modifier = Modifier
                 .layout { measurable, constraints ->
                     val max = (constraints.maxWidth * MAX_WIDTH_FRACTION).toInt()
@@ -126,6 +129,7 @@ fun AetherBubbleSurface(
     isOutgoing: Boolean,
     modifier: Modifier = Modifier,
     geometry: BubbleGeometry = LocalAetherBubbleGeometry.current,
+    cacheText: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colors = AetherTheme.colors
@@ -148,7 +152,15 @@ fun AetherBubbleSurface(
         modifier = modifier
             .touchLight(shape, depth = 0.032f)
             .shadow(6.dp, shape, clip = false)
-            .clip(shape)
+            // Keep motion and shadow outside the retained text layer. Media and large
+            // messages draw directly so they cannot allocate an unbounded texture.
+            .graphicsLayer {
+                this.shape = shape
+                clip = true
+                if (cacheText && size.width * size.height <= 320_000f) {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+            }
             .mineralSurface(shape, fill, dark, isOutgoing)
             .padding(start = if (isOutgoing) 0.dp else gutter, end = if (isOutgoing) gutter else 0.dp),
     ) {
